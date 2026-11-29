@@ -1,0 +1,125 @@
+#!/bin/sh
+# shellcheck disable=SC2016 # the awk programs are single-quoted on purpose
+# bthist - summarize bpftrace text output with plain awk, sort and head.
+#
+#   bthist hist [FILE...]      one TSV row per hist() or lhist() map in the output:
+#                              name total p50 p90 p99 max p99_lo
+#   bthist top [N] [FILE...]   the N largest rows (default 10) of the "@map[key]: value"
+#                              lines, as TSV: value map key
+#
+# A percentile is reported as the label of the first bucket whose cumulative count reaches
+# it, for example "[512k, 1M)"; p99_lo is that bucket's lower bound in bytes or nanoseconds,
+# or "-" when the bucket is the unbounded underflow row. Every line that is not part of a
+# map is ignored, so the "Attached N probes" banner and warnings can be mixed in (bpftrace
+# 0.24 and later write them to stderr, older versions to stdout).
+#
+# Environment: AWK names the awk to run (one word; default awk).
+LC_ALL=C
+export LC_ALL
+
+AWK=${AWK:-awk}
+
+usage() {
+  printf 'usage: bthist hist [FILE...] | top [N] [FILE...]\n' >&2
+  exit 64
+}
+
+hist_prog='
+function num(tok,   u, n) {
+  if (tok == "...") return "-"
+  u = substr(tok, length(tok))
+  n = tok
+  if (u ~ /[kKmMgGtT]/) {
+    n = substr(tok, 1, length(tok) - 1)
+    if (u ~ /[kK]/) n = n * 1024
+    else if (u ~ /[mM]/) n = n * 1048576
+    else if (u ~ /[gG]/) n = n * 1073741824
+    else n = n * 1099511627776
+  }
+  return n + 0
+}
+function pick(pct,   j, cum) {
+  cum = 0
+  for (j = 1; j <= nb; j++) {
+    cum += cnt[j]
+    if (cum * 100 >= pct * total) return j
+  }
+  return nb
+}
+function lower(j) { return (lo[j] == "-") ? "-" : sprintf("%.0f", lo[j]) }
+function flush(   last, j) {
+  if (name == "") return
+  if (total == 0) {
+    print name, "0", "-", "-", "-", "-", "-"
+  } else {
+    last = 0
+    for (j = 1; j <= nb; j++) if (cnt[j] > 0) last = j
+    print name, sprintf("%.0f", total), lab[pick(50)], lab[pick(90)], lab[pick(99)], lab[last], lower(pick(99))
+  }
+  name = ""
+}
+BEGIN { OFS = "\t"; print "name", "total", "p50", "p90", "p99", "max", "p99_lo" }
+substr($0, 1, 1) == "@" && substr($0, length($0)) == ":" {
+  flush()
+  name = substr($0, 1, length($0) - 1)
+  nb = 0
+  total = 0
+  next
+}
+name != "" && (substr($1, 1, 1) == "[" || substr($1, 1, 1) == "(") {
+  for (i = 2; i <= NF; i++) if (substr($i, 1, 1) == "|") break
+  if (i > NF || i < 3) next
+  if ($(i - 1) !~ /^[0-9]+$/) next
+  nb++
+  cnt[nb] = $(i - 1) + 0
+  total += cnt[nb]
+  label = $1
+  for (k = 2; k <= i - 2; k++) label = label " " $k
+  lab[nb] = label
+  t = substr($1, 2)
+  c = index(t, ",")
+  if (c > 0) t = substr(t, 1, c - 1)
+  lo[nb] = num(t)
+  next
+}
+END { flush() }
+'
+
+top_prog='
+substr($0, 1, 1) == "@" && NF >= 2 && $NF ~ /^-?[0-9]+$/ && substr($(NF - 1), length($(NF - 1))) == ":" {
+  value = $NF
+  line = $0
+  sub(/: -?[0-9]+$/, "", line)
+  p = index(line, "[")
+  if (p > 0 && substr(line, length(line)) == "]") {
+    map = substr(line, 1, p - 1)
+    key = substr(line, p + 1, length(line) - p - 1)
+  } else {
+    map = line
+    key = ""
+  }
+  print value "\t" map "\t" key
+}
+'
+
+[ "$#" -ge 1 ] || usage
+mode=$1
+shift
+case ${mode} in
+  hist)
+    exec "${AWK}" "${hist_prog}" "$@"
+    ;;
+  top)
+    n=10
+    case ${1-} in
+      '' | *[!0-9]*) ;;
+      *)
+        n=$1
+        shift
+        ;;
+    esac
+    tab=$(printf '\t')
+    "${AWK}" "${top_prog}" "$@" | sort -t "${tab}" -k1,1nr | head -n "${n}"
+    ;;
+  *) usage ;;
+esac

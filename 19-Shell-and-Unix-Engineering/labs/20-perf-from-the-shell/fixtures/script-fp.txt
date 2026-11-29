@@ -1,0 +1,36 @@
+app 4101/4101 [001] 1000.100000:   10000000 cycles:
+	ffffffff81000100 native_queued_spin_lock_slowpath+0x11 ([kernel.kallsyms])
+	ffffffff81000200 _raw_spin_lock+0x22 ([kernel.kallsyms])
+	    7f0000001000 __libc_write+0x14 (/usr/lib/libc.so.6)
+	    55d000000100 write_all+0x24 (/home/lab/app)
+	    55d000000200 main+0x40 (/home/lab/app)
+
+app 4101/4101 [001] 1000.110000:   10000000 cycles:
+	ffffffff81000100 native_queued_spin_lock_slowpath+0x11 ([kernel.kallsyms])
+	ffffffff81000200 _raw_spin_lock+0x22 ([kernel.kallsyms])
+	    7f0000001000 __libc_write+0x14 (/usr/lib/libc.so.6)
+	    55d000000100 write_all+0x24 (/home/lab/app)
+	    55d000000200 main+0x40 (/home/lab/app)
+
+app 4101/4101 [001] 1000.120000:    5000000 cycles:
+	    55d000000300 hash_block+0x8 (/home/lab/app)
+	    55d000000200 main+0x40 (/home/lab/app)
+
+V8 WorkerThread 2200/2201 [002] 1000.200000:    4000000 cycles:
+	    7f0000002000 parse(int, int)+0x10 (/usr/lib/libx.so)
+	    7f0000002100 [unknown] (/usr/lib/libfoo.so)
+	    7f0000002200 [unknown] ([unknown])
+	    55d000000500 net/http.(*Client).Do+0x4 (/home/lab/goapp)
+
+app 4101/4102 [003] 1000.300000:    3000000 cycles:
+	    55d000000600 fib+0x1 (/home/lab/app)
+	    55d000000600 fib+0x9 (/home/lab/app)
+	    55d000000600 fib+0x9 (/home/lab/app)
+	    55d000000200 main+0x40 (/home/lab/app)
+
+app 4101/4101 [001] 1000.400000:          3 instructions:
+	    55d000000300 hash_block+0x8 (/home/lab/app)
+	    55d000000200 main+0x40 (/home/lab/app)
+
+swapper     0/0     [000] 1000.500000:    1000000 cycles:
+

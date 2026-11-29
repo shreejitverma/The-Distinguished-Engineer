@@ -1,0 +1,2 @@
+app;main;write_all;__libc_write;_raw_spin_lock;native_queued_spin_lock_slowpath 20000000
+app;main;hash_block 5000000

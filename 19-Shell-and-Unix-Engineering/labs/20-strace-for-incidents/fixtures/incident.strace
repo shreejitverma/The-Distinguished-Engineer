@@ -1,0 +1,24 @@
+4101  10:15:00.000100 execve("/usr/bin/orders", ["orders", "--serve"], 0x7ffd1c0 /* 24 vars */) = 0 <0.000412>
+4101  10:15:00.001000 openat(AT_FDCWD, "/etc/ld.so.preload", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory) <0.000011>
+4101  10:15:00.001200 openat(AT_FDCWD, "/etc/orders/orders.toml", O_RDONLY) = -1 ENOENT (No such file or directory) <0.000014>
+4101  10:15:00.001400 openat(AT_FDCWD, "/etc/orders/orders.toml", O_RDONLY) = -1 ENOENT (No such file or directory) <0.000012>
+4101  10:15:00.001600 openat(AT_FDCWD, "/usr/share/orders/defaults.toml", O_RDONLY) = 3 <0.000020>
+4101  10:15:00.001800 read(3, "port = 8080\n", 4096) = 12 <0.000009>
+4101  10:15:00.002000 socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0) = 4 <0.000022>
+4101  10:15:00.002200 connect(4, {sa_family=AF_UNIX, sun_path="/run/cache/cache.sock"}, 110) = -1 ENOENT (No such file or directory) <0.000030>
+4101  10:15:00.002400 nanosleep({tv_sec=1, tv_nsec=0}, NULL) = 0 <1.000150>
+4101  10:15:01.002800 connect(4, {sa_family=AF_UNIX, sun_path="/run/cache/cache.sock"}, 110) = -1 ENOENT (No such file or directory) <0.000028>
+4101  10:15:01.003000 nanosleep({tv_sec=1, tv_nsec=0}, NULL) = 0 <1.000140>
+4101  10:15:02.003400 connect(4, {sa_family=AF_UNIX, sun_path="/run/cache/cache.sock"}, 110) = -1 ENOENT (No such file or directory) <0.000031>
+4101  10:15:02.003600 clone(child_stack=0x7f1c2b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM) = 4102 <0.000090>
+4102  10:15:02.004000 futex(0x7f1c2c0, FUTEX_WAIT_PRIVATE, 0, NULL <unfinished ...>
+4101  10:15:02.004200 fsync(5 <unfinished ...>
+4101  10:15:04.504323 <... fsync resumed>)    = 0 <2.500123>
+4102  10:15:04.604500 <... futex resumed>)    = 0 <2.600500>
+4101  10:15:04.604700 read(0, 0x7ffff72cf5cf, 1) = ? ERESTARTSYS (To be restarted)
+4101  10:15:04.604800 --- SIGALRM {si_signo=SIGALRM, si_code=SI_KERNEL} ---
+4101  10:15:04.604900 rt_sigreturn({mask=[]}) = 0 <0.000005>
+4101  10:15:04.605000 write(2, "orders: cache unavailable\n", 26) = 26 <0.000015>
+4101  10:15:04.605200 exit_group(1)           = ?
+4101  10:15:04.605500 +++ exited with 1 +++
+4102  10:15:04.605600 +++ exited with 1 +++

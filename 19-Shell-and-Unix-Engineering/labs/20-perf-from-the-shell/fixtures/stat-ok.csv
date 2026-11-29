@@ -1,0 +1,4 @@
+12.50,msec,task-clock,12500000,100.00,0.998,CPUs utilized
+31,,context-switches,12500000,100.00,2.480,K/sec
+1000000000,,cycles,12500000,100.00,,
+1500000000,,instructions,12500000,100.00,1.50,insn per cycle

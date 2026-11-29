@@ -1,0 +1,142 @@
+#!/bin/sh
+# shellcheck disable=SC2016 # the program text holds bpftrace "$1" and "@" syntax, not shell expansions
+# btl - launch a catalogued bpftrace one-liner with validated parameters.
+#
+#   btl list
+#   btl show NAME
+#   btl check
+#   btl run [-n] [-t SECS] [-p PID] [-m BYTES] [-k COMM] NAME
+#
+# Parameters never reach the program by string pasting, with one validated exception:
+#   -p PID    bpftrace -p PID (the documented per-process filter)
+#   -m BYTES  a positional parameter, read in the program as $1
+#   -k COMM   spliced into the program text after an allowlist check, because a comm
+#             comparison needs a string literal in the probe predicate
+#   -t SECS   spliced into the interval probe that ends the run (digits only)
+#
+# Environment (all optional): BPFTRACE (default bpftrace), BTL_OS and BTL_EUID (override
+# uname -s and id -u; a seam for tests).
+#
+# Exit status: 0 ok, 64 usage or invalid argument, 69 bpftrace or Linux missing; any
+# other status is bpftrace's own.
+LC_ALL=C
+export LC_ALL
+
+BPFTRACE=${BPFTRACE:-bpftrace}
+
+die() {
+  printf 'btl: %s\n' "$1" >&2
+  exit "${2:-64}"
+}
+
+usage() {
+  printf 'usage: btl list | show NAME | check | run [-n] [-t SECS] [-p PID] [-m BYTES] [-k COMM] NAME\n' >&2
+  exit 64
+}
+
+# uint_arg LABEL VALUE MAX: VALUE must be a positive decimal without leading zeros, at most MAX.
+uint_arg() {
+  case $2 in
+    '' | *[!0-9]* | 0*) die "$1 must be a positive integer without leading zeros: $2" ;;
+    *) ;;
+  esac
+  [ "${#2}" -le 9 ] && [ "$2" -le "$3" ] || die "$1 must be at most $3: $2"
+}
+
+# comm_arg VALUE: a task comm is at most 15 bytes (TASK_COMM_LEN is 16, including the NUL).
+comm_arg() {
+  case $1 in
+    '' | -* | *[!A-Za-z0-9_.-]*) die "-k must be 1 to 15 characters of [A-Za-z0-9_.-], not starting with -: $1" ;;
+    *) ;;
+  esac
+  [ "${#1}" -le 15 ] || die "-k must be at most 15 characters: $1"
+}
+
+# program NAME [COMM]: print the one-liner; the text of lessons 3 to 11 is the bpftrace tutorial's.
+program() {
+  case $1 in
+    opens)
+      if [ -n "${2-}" ]; then
+        printf '%s\n' 'tracepoint:syscalls:sys_enter_openat /comm == "'"$2"'"/ { printf("%s %s\n", comm, str(args.filename)); }'
+      else
+        printf '%s\n' 'tracepoint:syscalls:sys_enter_openat { printf("%s %s\n", comm, str(args.filename)); }'
+      fi
+      ;;
+    syscalls) printf '%s\n' 'tracepoint:raw_syscalls:sys_enter { @[comm] = count(); }' ;;
+    readsize) printf '%s\n' 'tracepoint:syscalls:sys_exit_read { @bytes = hist(args.ret); }' ;;
+    readlat) printf '%s\n' 'kprobe:vfs_read { @start[tid] = nsecs; } kretprobe:vfs_read /@start[tid]/ { @ns[comm] = hist(nsecs - @start[tid]); delete(@start, tid); }' ;;
+    blocksize) printf '%s\n' 'tracepoint:block:block_rq_issue /args.bytes > $1/ { @ = hist(args.bytes); }' ;;
+    profile) printf '%s\n' 'profile:hz:99 { @[kstack] = count(); }' ;;
+    sched) printf '%s\n' 'tracepoint:sched:sched* { @[probe] = count(); }' ;;
+    *) die "unknown one-liner: $1 (try: btl list)" ;;
+  esac
+}
+
+# preflight: refuse early, with a precise reason, where bpftrace cannot work at all.
+preflight() {
+  os=${BTL_OS:-$(uname -s)}
+  [ "$os" = Linux ] || die "bpftrace needs Linux; this is $os" 69
+  command -v "$BPFTRACE" >/dev/null 2>&1 || die "$BPFTRACE not found; install bpftrace" 69
+  euid=${BTL_EUID:-$(id -u)}
+  if [ "$euid" != 0 ]; then
+    printf 'btl: warning: not root; bpftrace needs CAP_BPF and CAP_PERFMON (Linux 5.8 and later) or CAP_SYS_ADMIN\n' >&2
+  fi
+}
+
+dry=0
+secs=10
+pid=
+bytes=
+comm=
+
+[ "$#" -ge 1 ] || usage
+cmd=$1
+shift
+case $cmd in
+  list)
+    printf '%s\n' opens syscalls readsize readlat blocksize profile sched
+    ;;
+  show)
+    [ "$#" -eq 1 ] || usage
+    program "$1"
+    ;;
+  check)
+    preflight
+    "$BPFTRACE" --version || exit "$?"
+    exec "$BPFTRACE" --dry-run -e 'BEGIN { }'
+    ;;
+  run)
+    while getopts nt:p:m:k: opt; do
+      case $opt in
+        n) dry=1 ;;
+        t) uint_arg -t "$OPTARG" 86400 && secs=$OPTARG ;;
+        p) uint_arg -p "$OPTARG" 4194303 && pid=$OPTARG ;;
+        m) uint_arg -m "$OPTARG" 2147483647 && bytes=$OPTARG ;;
+        k) comm_arg "$OPTARG" && comm=$OPTARG ;;
+        *) usage ;;
+      esac
+    done
+    shift "$((OPTIND - 1))"
+    [ "$#" -eq 1 ] || usage
+    name=$1
+    text=$(program "$name" "$comm") || exit "$?"
+    if [ -n "$comm" ] && [ "$name" != opens ]; then die "-k applies only to opens"; fi
+    if [ "$name" = blocksize ] && [ -z "$bytes" ]; then die "blocksize needs -m BYTES (its program reads \$1)"; fi
+    if [ -n "$bytes" ] && [ "$name" != blocksize ]; then die "-m applies only to blocksize"; fi
+    set -- "$BPFTRACE"
+    if [ -n "$pid" ]; then set -- "$@" -p "$pid"; fi
+    set -- "$@" -e "$text interval:s:$secs { exit(); }"
+    if [ -n "$bytes" ]; then set -- "$@" "$bytes"; fi
+    if [ "$dry" = 1 ]; then
+      i=0
+      for arg in "$@"; do
+        printf 'argv[%d]=%s\n' "$i" "$arg"
+        i=$((i + 1))
+      done
+      exit 0
+    fi
+    preflight
+    exec "$@"
+    ;;
+  *) usage ;;
+esac

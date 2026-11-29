@@ -1,0 +1,45 @@
+#!/bin/sh
+# shellcheck disable=SC2016 # the dollar signs are bpftrace positional parameters
+# quote-probe MODE - hand one bpftrace program to "$BPFTRACE" in different ways, to show which
+# ways deliver the program text byte for byte.
+#
+#   single          -e 'program' with single quotes, then the positional parameter 1234
+#   double          the same text in double quotes: the shell expands $1 itself
+#   stdin-quoted    program on stdin from a here-document with a quoted delimiter
+#   stdin-unquoted  the same here-document with an unquoted delimiter
+#   echo            echo of the program text into "bpftrace -"
+#   printf          printf '%s\n' of the program text into "bpftrace -"
+#
+# Environment: BPFTRACE names the bpftrace executable (default bpftrace).
+BPFTRACE=${BPFTRACE:-bpftrace}
+
+mode=${1-}
+case ${mode} in
+  single)
+    "${BPFTRACE}" -e 'tracepoint:syscalls:sys_enter_openat /pid == $1/ { printf("%s\n", str(args.filename)); }' 1234
+    ;;
+  double)
+    "${BPFTRACE}" -e "tracepoint:syscalls:sys_enter_openat /pid == $1/ { printf(\"%s\n\", str(args.filename)); }" 1234
+    ;;
+  stdin-quoted)
+    "${BPFTRACE}" - <<'PROGRAM'
+tracepoint:syscalls:sys_enter_openat /pid == $1/ { printf("%s\n", str(args.filename)); }
+PROGRAM
+    ;;
+  stdin-unquoted)
+    "${BPFTRACE}" - <<PROGRAM
+tracepoint:syscalls:sys_enter_openat /pid == $1/ { printf("%s\n", str(args.filename)); }
+PROGRAM
+    ;;
+  echo)
+    # shellcheck disable=SC2028 # the point of this mode is what echo does with a backslash
+    echo 'BEGIN { printf("hello\n"); }' | "${BPFTRACE}" -
+    ;;
+  printf)
+    printf '%s\n' 'BEGIN { printf("hello\n"); }' | "${BPFTRACE}" -
+    ;;
+  *)
+    printf 'usage: quote-probe single|double|stdin-quoted|stdin-unquoted|echo|printf\n' >&2
+    exit 64
+    ;;
+esac

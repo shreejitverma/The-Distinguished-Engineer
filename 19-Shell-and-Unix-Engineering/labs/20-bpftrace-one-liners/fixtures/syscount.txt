@@ -1,0 +1,7 @@
+Attached 1 probe
+^C
+
+@[bpftrace]: 6
+@[systemd]: 24
+@[snmp-pass]: 96
+@[sshd]: 125
