@@ -1,0 +1,33 @@
+#!/bin/sh
+# kubectl stand-in for the lab: prints canned JSON and mimics the exit-status conventions the note cites.
+# It models no API behavior; the lab uses it only to give the shell something that can fail.
+# KUBECTL_STUB: ok (default) | fail    KUBECTL_FIXTURE: pods (default) | pod-web-0 | empty | hostile
+# KUBECTL_DIFF_RC: exit status of "diff" (default 0)    KUBECTL_CANI: yes (default) | no
+here=${0%/*}
+case ${1-} in
+  get)
+    if [ "${KUBECTL_STUB:-ok}" = fail ]; then
+      printf 'The connection to the server localhost:8080 was refused\n' >&2
+      exit 1
+    fi
+    cat "$here/../fixtures/${KUBECTL_FIXTURE:-pods}.json"
+    ;;
+  diff)
+    if [ "${KUBECTL_DIFF_RC:-0}" = 1 ]; then
+      printf -- '-  replicas: 1\n+  replicas: 2\n'
+    fi
+    exit "${KUBECTL_DIFF_RC:-0}"
+    ;;
+  auth)
+    if [ "${KUBECTL_CANI:-yes}" = yes ]; then
+      printf 'yes\n'
+    else
+      printf 'no\n'
+      exit 1
+    fi
+    ;;
+  *)
+    printf 'stub: unsupported command\n' >&2
+    exit 2
+    ;;
+esac

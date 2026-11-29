@@ -1,0 +1,11 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {"metadata": {"name": "a", "annotations": {"note": "$(touch PWNED)"}}},
+    {"metadata": {"name": "b", "annotations": {"note": "it's \"quoted\""}}},
+    {"metadata": {"name": "c", "annotations": {"note": "line1\nline2"}}},
+    {"metadata": {"name": "d", "annotations": {"note": ""}}},
+    {"metadata": {"name": "e", "annotations": {"note": "x; touch PWNED; y"}}}
+  ]
+}
