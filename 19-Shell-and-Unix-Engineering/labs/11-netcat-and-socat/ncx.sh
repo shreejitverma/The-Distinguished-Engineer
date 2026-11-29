@@ -1,0 +1,56 @@
+#!/bin/sh
+# ncx.sh: identify the netcat on PATH and drive it the way each flavor needs.
+#
+#   ncx.sh flavor              print apple, openbsd, ncat, busybox, traditional, or unknown
+#   ncx.sh send PORT SECS      copy stdin to 127.0.0.1:PORT and the reply to stdout, asking the
+#                              flavor to half-close after stdin EOF (OpenBSD needs -N)
+#   ncx.sh send-plain PORT SECS  the same with no EOF option, the way most one-liners are written
+#   ncx.sh listen PORT         accept one connection on loopback PORT and copy it to stdout
+#
+# NC names the command to probe; it defaults to nc and must be a single word.
+set -u
+
+nc=${NC:-nc}
+
+flavor() {
+  out=$(
+    "${nc}" -h 2>&1 </dev/null
+    "${nc}" --version 2>&1 </dev/null
+  ) || true
+  case ${out} in
+    *Ncat*) echo ncat ;;
+    *--apple-*) echo apple ;;
+    *BusyBox*) echo busybox ;;
+    *"OpenBSD netcat"* | *"usage: nc [-46"*) echo openbsd ;;
+    *"[v1.10"*) echo traditional ;;
+    *) echo unknown ;;
+  esac
+}
+
+case ${1-} in
+  flavor) flavor ;;
+  send)
+    [ "$#" -eq 3 ] || exit 64
+    case $(flavor) in
+      openbsd) exec "${nc}" -N -w "$3" 127.0.0.1 "$2" ;;
+      apple | ncat | busybox | traditional) exec "${nc}" -w "$3" 127.0.0.1 "$2" ;;
+      *) echo "ncx.sh: unknown nc flavor" >&2 && exit 2 ;;
+    esac
+    ;;
+  send-plain)
+    [ "$#" -eq 3 ] || exit 64
+    exec "${nc}" -w "$3" 127.0.0.1 "$2"
+    ;;
+  listen)
+    [ "$#" -eq 2 ] || exit 64
+    case $(flavor) in
+      apple | openbsd | ncat) exec "${nc}" -l 127.0.0.1 "$2" ;;
+      busybox | traditional) exec "${nc}" -l -p "$2" ;;
+      *) echo "ncx.sh: unknown nc flavor" >&2 && exit 2 ;;
+    esac
+    ;;
+  *)
+    echo "usage: ncx.sh flavor | send PORT SECS | send-plain PORT SECS | listen PORT" >&2
+    exit 64
+    ;;
+esac
