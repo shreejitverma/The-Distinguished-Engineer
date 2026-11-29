@@ -1,0 +1,36 @@
+#compdef labcmd
+# Completion function for the fictitious command `labcmd`.
+# It records what the completion machinery handed it, then completes with _arguments.
+# $LABOUT is the file the lab reads; this function never writes anywhere else.
+
+local line state
+local -A opt_args
+
+line="CALL curcontext=${curcontext} compstate_context=${compstate[context]} CURRENT=${CURRENT}"
+line+=" words=${(j:,:)words} PREFIX=${PREFIX} SUFFIX=${SUFFIX}"
+print -r -- "$line" >>"$LABOUT"
+
+# What the setup in _main_complete (the _comp_setup string) did to the shell options.
+# `read` returns non-zero at once when stdin is /dev/null, the setup's `exec </dev/null`.
+if read -r -t 1 _ 2>/dev/null; then
+  stdin=data
+else
+  stdin=eof
+fi
+print -r -- "ENV xtrace=${options[xtrace]} shwordsplit=${options[shwordsplit]} extendedglob=${options[extendedglob]} ifslen=${#IFS} stdin=${stdin}" >>"$LABOUT"
+
+_arguments -C \
+  '--mode=[operating mode]:mode:(alpha alpine beta)' \
+  '1:action:->action' \
+  '*::arg:->arg'
+local ret=$?
+
+case $state in
+  action)
+    print -r -- "STATE action curcontext=${curcontext}" >>"$LABOUT"
+    compadd -- start stop status
+    ret=0
+    ;;
+esac
+print -r -- "RET ${ret} nmatches=${compstate[nmatches]}" >>"$LABOUT"
+return ret

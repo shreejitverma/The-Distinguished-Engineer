@@ -1,0 +1,6 @@
+#compdef labalt
+# Two tags in one position, so the tag-order style can choose between them.
+
+_alternative \
+  'fruit:fruit:(apple apricot)' \
+  'veg:vegetable:(avocado artichoke)'

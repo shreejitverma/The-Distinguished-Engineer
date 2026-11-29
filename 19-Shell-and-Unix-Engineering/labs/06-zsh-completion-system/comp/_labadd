@@ -1,0 +1,11 @@
+#compdef labadd
+# Shows compset -P and compadd with a suffix: `labadd color=re` completes the value part only.
+# Records the special parameters before and after compset.
+
+print -r -- "ADD0 PREFIX=${PREFIX} IPREFIX=${IPREFIX}" >>"$LABOUT"
+if compset -P '*='; then
+  print -r -- "ADD1 PREFIX=${PREFIX} IPREFIX=${IPREFIX}" >>"$LABOUT"
+  compadd -- red green
+else
+  compadd -S= -- color size
+fi
