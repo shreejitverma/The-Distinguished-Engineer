@@ -1,0 +1,18 @@
+== split
+argc=1
+== glob
+exception=<unknown wildcard has no match>
+== pipestatus
+caught=external-cmd/exited status=3
+caught=pipeline count=2
+== subshell
+cmdsub-x=2
+cmdsub-cwd=changed
+pipe-first-x=3
+== env
+imported=from-env
+bare-name=<unknown compilation error: [eval 1]:1:6-17: variable $LABIMPORTED not found>
+child-exported=second child-plain=[]
+== errexit
+after-if
+[exit=2]

@@ -1,0 +1,44 @@
+#!/usr/bin/env ysh
+# demo.ysh: the YSH features the note walks through, with deterministic output.
+
+proc greet (name; ; greeting = 'hello') {
+  echo "$greeting $name"
+}
+
+func double(n) {
+  return (n * 2)
+}
+
+var words = :| 'a b' c |
+var pat = '*.nomatch'
+var empty = ''
+
+# Simple word evaluation: each substitution is exactly one word.
+write -- $pat $empty @words
+
+greet world
+greet world (greeting = 'hi')
+echo $[double(21)]
+
+# Errors are fatal unless try handles them; _error.code replaces $?.
+try {
+  /bin/sh -c 'exit 3'
+}
+echo "status=$? code=$[_error.code]"
+
+# boolstatus separates false (1) from error (anything else).
+if boolstatus /bin/sh -c 'exit 1' {
+  echo found
+} else {
+  echo notfound
+}
+
+# Structured data is a first-class output format.
+json write ({name: 'oils', nums: [1, 2]}, space=0)
+
+# cd takes a block, so no subshell is needed to restore the directory.
+var before = $(pwd)
+cd / {
+  echo "inside=$PWD"
+}
+echo "restored=$[PWD === before]"
