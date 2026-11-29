@@ -1,0 +1,33 @@
+#!/bin/sh
+# postinst of the toy package "hello", in the shape Debian Policy 6.5 expects.
+set -e
+
+root=${DPKG_ROOT-}
+conf=$root/etc/hello.conf
+state=$root/var/lib/hello
+
+case $1 in
+  configure)
+    mkdir -p "$state" "$root/etc" "$root/run"
+    # Create the file only when it is absent: idempotent (Policy 6.2) and
+    # it never overwrites the administrator's edits (Policy 10.7.3).
+    if [ ! -e "$conf" ]; then
+      printf '%s\n' 'greeting = hello' >"$conf"
+    fi
+    # $2 is the most recently configured version; dpkg passes an empty argument on first configure.
+    if [ -n "${2-}" ]; then
+      printf 'upgraded-from %s\n' "$2" >"$state/last-configure"
+    else
+      printf 'fresh\n' >"$state/last-configure"
+    fi
+    printf '%s\n' "$#" >"$state/argc"
+    # "Start the service": a pid file stands in for the daemon.
+    printf '%s\n' 1 >"$root/run/hello.pid"
+    ;;
+  abort-upgrade | abort-remove | abort-deconfigure) ;;
+  *)
+    echo "postinst called with unknown argument '$1'" >&2
+    exit 1
+    ;;
+esac
+exit 0

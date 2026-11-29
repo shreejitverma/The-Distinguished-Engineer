@@ -1,0 +1,7 @@
+set -o errexit
+set -o nounset
+set -o pipefail
+
+export PATH="/nix/store/85xccc0wq2nqmp5ivaqbbb36mr5pkxxf-coreutils-9.12/bin:$PATH"
+
+echo "hi $(echo x | tr x y)"

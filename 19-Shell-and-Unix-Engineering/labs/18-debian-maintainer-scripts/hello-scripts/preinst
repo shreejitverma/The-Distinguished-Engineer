@@ -1,0 +1,12 @@
+#!/bin/sh
+# preinst of the toy package "hello", in the shape Debian Policy 6.5 expects.
+set -e
+
+case $1 in
+  install | upgrade | abort-upgrade) ;;
+  *)
+    echo "preinst called with unknown argument '$1'" >&2
+    exit 1
+    ;;
+esac
+exit 0

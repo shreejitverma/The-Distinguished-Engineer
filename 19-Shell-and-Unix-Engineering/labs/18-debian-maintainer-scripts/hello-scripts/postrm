@@ -1,0 +1,22 @@
+#!/bin/sh
+# postrm of the toy package "hello", in the shape Debian Policy 6.5 expects.
+# It may run when only essential packages are available, so it uses only rm and rmdir.
+set -e
+
+root=${DPKG_ROOT-}
+state=$root/var/lib/hello
+
+case $1 in
+  purge)
+    # The config file is not a conffile (the postinst created it), so purge removes it (Policy 10.7.3).
+    rm -f "$root/etc/hello.conf"
+    rm -f "$state/last-configure" "$state/argc"
+    rmdir "$state" 2>/dev/null || true
+    ;;
+  remove | upgrade | failed-upgrade | abort-install | abort-upgrade | disappear) ;;
+  *)
+    echo "postrm called with unknown argument '$1'" >&2
+    exit 1
+    ;;
+esac
+exit 0
