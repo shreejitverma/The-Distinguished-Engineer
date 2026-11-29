@@ -1,0 +1,4 @@
+fact() { if [ "$1" -le 1 ]; then echo 1; else echo $(( $1 * $(fact $(($1-1))) )); fi; }
+fact 5
+fib() { if [ "$1" -lt 2 ]; then echo "$1"; else a=$(fib $(($1-1))); b=$(fib $(($1-2))); echo $((a+b)); fi; }
+fib 10

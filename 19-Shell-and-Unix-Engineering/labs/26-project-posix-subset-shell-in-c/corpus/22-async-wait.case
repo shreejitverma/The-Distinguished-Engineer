@@ -1,0 +1,12 @@
+(exit 5) &
+wait $!
+echo $?
+echo bg &
+wait
+echo done
+(exit 2) & p1=$!
+(exit 4) & p2=$!
+wait $p2
+echo $?
+wait $p1
+echo $?

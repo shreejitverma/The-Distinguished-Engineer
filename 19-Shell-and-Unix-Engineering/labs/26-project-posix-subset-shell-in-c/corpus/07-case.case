@@ -1,0 +1,11 @@
+for w in apple banana cherry 'a b'; do
+  case $w in
+    a*) echo "A:$w" ;;
+    b*|c*) echo "BC:$w" ;;
+  esac
+done
+case x in y) echo no ;; esac
+echo "case-status=$?"
+pat='a*'
+case 'a*' in "$pat") echo literal ;; esac
+case abc in "a*") echo no ;; *) echo quoted-star-is-literal ;; esac

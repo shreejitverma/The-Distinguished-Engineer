@@ -1,0 +1,7 @@
+unset u
+e=
+s=hello.tar.gz
+echo "${u-d1} ${u:-d2} ${e-d3}|${e:-d4} ${s%.gz} ${s%%.*} ${s#*.} ${s##*.} ${#s}"
+echo "${u:+alt}|${s:+alt}"
+echo "${u:=assigned} $u"
+echo "${s%.tar.gz}"

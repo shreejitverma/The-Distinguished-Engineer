@@ -1,0 +1,5 @@
+FOO=bar env | grep '^FOO='
+echo "[${FOO-unset}]"
+BAR=1
+BAR=2 env | grep '^BAR='
+echo "$BAR"

@@ -1,0 +1,12 @@
+i=0
+while [ "$i" -lt 3 ]; do
+  echo "w$i"
+  i=$((i+1))
+done
+until [ "$i" -le 0 ]; do
+  i=$((i-1))
+done
+echo "i=$i"
+if [ "$i" -eq 1 ]; then echo one; elif [ "$i" -eq 0 ]; then echo zero; else echo other; fi
+if false; then echo no; fi
+echo "if-status=$?"

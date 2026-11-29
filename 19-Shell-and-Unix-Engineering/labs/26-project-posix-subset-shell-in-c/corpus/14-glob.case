@@ -1,0 +1,10 @@
+mkdir d
+cd d
+: > a1
+: > a2
+: > b
+echo a*
+echo [ab]?
+echo "a*"
+echo nomatch*
+echo *

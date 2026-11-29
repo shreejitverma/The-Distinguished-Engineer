@@ -1,0 +1,11 @@
+IFS=:
+x='a:b::c'
+set -- $x
+echo $#
+unset IFS
+y='  p   q  '
+set -- $y
+echo $#
+IFS=
+set -- $y
+echo $#

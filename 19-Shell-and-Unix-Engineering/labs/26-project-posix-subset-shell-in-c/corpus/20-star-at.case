@@ -1,0 +1,13 @@
+set -- 'a b' c
+IFS=:
+echo "$*"
+echo "$@"
+unset IFS
+echo "$*"
+set --
+echo "[$@]" "[$*]"
+set -- ''
+echo $#
+set -- x y
+for a in "$@"; do echo "<$a>"; done
+echo "p${@}q"

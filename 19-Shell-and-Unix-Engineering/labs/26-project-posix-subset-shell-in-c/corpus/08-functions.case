@@ -1,0 +1,9 @@
+f() { echo "in f: $1 $#"; return 3; }
+f x y
+echo $?
+g() { f "$@"; echo "g sees $?"; }
+g 1 2 3
+set -- outer
+h() { echo "h:$1"; }
+h inner
+echo "$1"

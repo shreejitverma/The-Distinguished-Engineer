@@ -1,0 +1,9 @@
+cmd='echo $((1+1))'
+eval "$cmd"
+eval 'x=5; echo $x'
+echo $x
+echo 'echo from-dot' > lib
+. ./lib
+echo 'y=set-by-dot' > lib2
+. ./lib2
+echo "$y"

@@ -1,0 +1,12 @@
+echo one > f
+echo two >> f
+cat f
+cat < f | wc -l | tr -d ' '
+{ echo out; echo err >&2; } 2>&1 | sort
+cat nosuch 2>/dev/null
+echo "rc=$?"
+echo hidden > /dev/null
+exec 3> g
+echo via-fd3 >&3
+exec 3>&-
+cat g

@@ -1,0 +1,10 @@
+set -e
+false || echo recovered
+if false; then :; fi
+f() { false; echo after-f; }
+if f; then echo ok; fi
+f || true
+true && false || echo and-or-ok
+echo before
+false
+echo unreachable

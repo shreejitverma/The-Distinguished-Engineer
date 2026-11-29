@@ -1,0 +1,9 @@
+E=2
+export E
+env | grep '^E='
+export F=3
+env | grep '^F='
+readonly R=1
+echo "$R"
+unset F
+env | grep -c '^F=' || true

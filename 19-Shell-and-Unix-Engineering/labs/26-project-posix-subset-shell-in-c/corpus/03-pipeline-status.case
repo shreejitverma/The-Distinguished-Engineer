@@ -1,0 +1,8 @@
+false | true
+echo $?
+true | false
+echo $?
+! true
+echo $?
+! false
+echo $?

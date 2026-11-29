@@ -1,0 +1,13 @@
+v=world
+cat <<EOF1
+hello $v
+EOF1
+cat <<'EOF2'
+hello $v
+EOF2
+cat <<-EOF3
+	tab-stripped
+	EOF3
+cat <<EOF4 | tr a-z A-Z
+shout
+EOF4

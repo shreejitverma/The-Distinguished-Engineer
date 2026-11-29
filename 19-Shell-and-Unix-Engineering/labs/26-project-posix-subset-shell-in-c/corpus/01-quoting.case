@@ -1,0 +1,6 @@
+echo 'a  b' "c  d" e\ f
+x='1  2'
+echo $x
+echo "$x"
+printf "%s\n" "a\$b" 'c\d' "e\\f" "g\"h"
+echo ''"" x

@@ -1,0 +1,11 @@
+(exit 3)
+echo $?
+nosuchcmd_xyz 2>/dev/null
+echo $?
+: > plain
+./plain 2>/dev/null
+echo $?
+./nosuch 2>/dev/null
+echo $?
+true
+echo $?

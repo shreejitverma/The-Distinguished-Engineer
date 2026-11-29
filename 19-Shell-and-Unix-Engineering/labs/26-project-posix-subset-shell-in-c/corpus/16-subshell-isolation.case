@@ -1,0 +1,9 @@
+x=1
+(x=2; cd /; echo "in:$x")
+echo "out:$x"
+pwd > before
+(cd /)
+pwd > after
+cmp before after && echo same-cwd
+y=$(x=3; echo "$x")
+echo "$y $x"

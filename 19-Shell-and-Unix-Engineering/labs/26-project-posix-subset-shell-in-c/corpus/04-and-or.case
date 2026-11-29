@@ -1,0 +1,3 @@
+false && echo no || echo yes
+true || echo no && echo yes
+true && false || echo recovered

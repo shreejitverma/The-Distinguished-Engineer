@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# stash: launcher for the stash CLI, a small key-value store used as the lab's production-grade bash program.
+# Everything up to the guard below is the POSIX sh subset, so any shell that is handed this file reaches the guard.
+# The implementation lives in stash-core.bash, which only bash parses; the guard keeps every other shell away from it.
+
+if [ -z "${BASH_VERSION-}" ]; then
+  printf '%s\n' 'stash: error: this program requires bash 3.2 or newer' >&2
+  exit 2
+fi
+
+# Resolve symlinks by hand: readlink -f is not in POSIX and is missing from old BSD and macOS userlands.
+# The loop ends because the kernel already followed the whole chain to open this file (macOS stops at 32 links).
+stash_self=$0
+while [ -L "$stash_self" ]; do
+  stash_link=$(readlink "$stash_self") || exit 1
+  case $stash_link in
+    /*) stash_self=$stash_link ;;
+    *)
+      case $stash_self in
+        */*) stash_self=${stash_self%/*}/$stash_link ;;
+        *) stash_self=$stash_link ;;
+      esac
+      ;;
+  esac
+done
+case $stash_self in
+  */*) stash_dir=${stash_self%/*} ;;
+  *) stash_dir=. ;;
+esac
+
+# shellcheck source=stash-core.bash
+. "$stash_dir/stash-core.bash" || exit 1
+stash_main "$@"

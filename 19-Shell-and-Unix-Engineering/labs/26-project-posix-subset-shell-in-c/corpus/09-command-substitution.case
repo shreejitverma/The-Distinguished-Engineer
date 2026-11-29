@@ -1,0 +1,8 @@
+x=$(printf 'a\n\n\n')
+echo "[$x]"
+echo "$(echo $(echo nested))"
+y=$(echo one; echo two)
+echo "$y"
+echo "$(printf 'x  y')" $(printf 'x  y')
+z=$(exit 7)
+echo $?
