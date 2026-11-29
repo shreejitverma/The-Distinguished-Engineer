@@ -1,0 +1,16 @@
+[ 1880957.563150] perl invoked oom-killer: gfp_mask=0x280da, order=0, oom_score_adj=0
+[ 1880957.563400] Out of memory: Killed process 18694 (perl) total-vm:1972392kB, anon-rss:1953348kB, file-rss:0kB, shmem-rss:0kB, UID:0 pgtables:3900kB oom_score_adj:0
+[ 1900000.000001] INFO: task jbd2/sda1-8:312 blocked for more than 120 seconds.
+[ 1900000.000002] INFO: task rsync:777 blocked in I/O wait for more than 120 seconds.
+[ 2320864.954447] TCP: request_sock_TCP: Possible SYN flooding on port 0.0.0.0:7001. Sending cookies.
+[ 2320900.000000] nf_conntrack: table full, dropping packet
+[ 2330000.000001] eth0: link up
+[ 2330000.000002] audit: type=1400 audit(1.0:1): apparmor="ALLOWED"
+[ 2330000.000003] eth0: renamed from veth0a1
+[ 2330000.000004] docker0: port 1(veth0a1) entered forwarding state
+[ 2330000.000005] IPv6: ADDRCONF(NETDEV_CHANGE): eth0: link becomes ready
+[ 2330000.000006] audit: type=1400 audit(2.0:2): apparmor="ALLOWED"
+[ 2330000.000007] eth1: link up
+[ 2330000.000008] audit: type=1400 audit(3.0:3): apparmor="ALLOWED"
+[ 2330000.000009] eth2: link up
+[ 2330000.000010] audit: type=1400 audit(4.0:4): apparmor="ALLOWED"

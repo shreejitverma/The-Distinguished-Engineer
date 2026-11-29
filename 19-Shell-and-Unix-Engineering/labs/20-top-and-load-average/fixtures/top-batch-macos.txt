@@ -1,0 +1,13 @@
+Processes: 1002 total, 10 running, 992 sleeping, 6443 threads
+2026/11/28 22:21:35
+Load Avg: 33.23, 27.07, 24.94
+CPU usage: 56.73% user, 37.99% sys, 5.26% idle
+SharedLibs: 1049M resident, 155M data, 145M linkedit.
+PhysMem: 35G used (4013M wired, 6120M compressor), 332M unused.
+
+Processes: 1011 total, 8 running, 2 stuck, 1001 sleeping, 6497 threads
+2026/11/28 22:21:36
+Load Avg: 33.23, 27.07, 24.94
+CPU usage: 49.34% user, 27.37% sys, 23.27% idle
+SharedLibs: 1049M resident, 155M data, 145M linkedit.
+PhysMem: 35G used (4011M wired, 6199M compressor), 291M unused.

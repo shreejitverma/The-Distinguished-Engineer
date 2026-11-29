@@ -1,0 +1,10 @@
+Mem: 100000K used, 900000K free, 0K shrd, 10000K buff, 20000K cached
+CPU:   0% usr   0% sys   0% nic 100% idle   0% io   0% irq   0% sirq
+Load average: 0.50 0.30 0.20 1/100 1234
+  PID  PPID USER     STAT   VSZ %VSZ %CPU COMMAND
+    1     0 root     S     1000   0%   0% init
+Mem: 100100K used, 899900K free, 0K shrd, 10000K buff, 20000K cached
+CPU:  50% usr   0% sys   0% nic  50% idle   0% io   0% irq   0% sirq
+Load average: 0.55 0.31 0.20 2/100 1235
+  PID  PPID USER     STAT   VSZ %VSZ %CPU COMMAND
+ 4242     1 app      R     1000   0%  50% worker

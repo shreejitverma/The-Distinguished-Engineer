@@ -1,0 +1,8 @@
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 3  0      0 812344  20484 901232    0    0    12    30  210  380  5  2 92  1  0  0
+ 2  0      0 812300  20484 901236    0    0     0     0  190  350  4  1 95  0  0  0
+ 9  2   4096 100200  20484 901236  120  300     0  8800 5000 9000 40 20 10 30  0  0
+procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+ r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+ 1  0   4096 100180  20484 901236    0    0     0     0  180  330  3  1 96  0  0  0
