@@ -1,0 +1,8 @@
+#!/bin/sh
+# bin/sh: the SHELL the lab makefiles give to GNU make.
+# It runs the shell under test (LAB_SHELL, default sh) with exactly the arguments make built,
+# so make's "$(SHELL) $(.SHELLFLAGS) RECIPE" becomes "SHELL-UNDER-TEST FLAGS RECIPE".
+# LAB_SHELL is a command plus optional words ("busybox ash"), split on spaces like labs/lib/lab.bash.
+set -f
+# shellcheck disable=SC2086,SC2248 # LAB_SHELL is split on spaces on purpose
+exec ${LAB_SHELL:-sh} "$@"

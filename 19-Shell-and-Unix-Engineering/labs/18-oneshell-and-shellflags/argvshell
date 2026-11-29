@@ -1,0 +1,9 @@
+#!/bin/sh
+# argvshell: a SHELL that runs nothing and prints the argument vector GNU make handed it.
+# Usage: argvshell [ARG...]
+# Example: argvshell -c 'echo one'  ->  2 args: <-c> <echo one>
+printf '%d args:' "$#"
+if [ "$#" -gt 0 ]; then
+  printf ' <%s>' "$@"
+fi
+printf '\n'

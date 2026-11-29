@@ -1,0 +1,6 @@
+/* config.h.in for the mini-configure lab. */
+#undef HAVE_STDIO_H
+#undef HAVE_MINI_NO_SUCH_HEADER_H
+#undef HAVE_PRINTF
+#undef HAVE_MINI_NO_SUCH_FUNC
+#undef SIZEOF_INT

@@ -1,0 +1,516 @@
+#! /bin/sh
+# mini-configure: a miniature of the structure GNU Autoconf generates (lab for Autoconf-and-configure).
+# Usage: mini-configure [--help] [--prefix=DIR] [--srcdir=DIR] [--host=T] [--build=T]
+#   [-C | --cache-file=FILE] [--enable-FEATURE | --disable-FEATURE] [--with-PKG[=ARG]]
+#   [--enable-option-checking=fatal|no] [-n | --no-create] [VAR=VALUE]...
+# Writes config.log and config.status, then runs config.status to make Makefile and config.h.
+# Lab instrumentation that real Autoconf does not have: the sizeof(int) test program
+# creates ran.marker, so a test can prove that a program was (or was not) executed.
+# Not supported (unlike real configure): an option value in a separate word, newlines in values.
+
+# shellcheck disable=SC1090,SC2034,SC2154,SC2329 # variables are set and read through eval and dot; functions run through ac_check
+## ---- 1. Normalize the shell (what M4sh initialization does) ----
+DUALCASE=1
+export DUALCASE
+if test ${ZSH_VERSION+y} && (emulate sh) >/dev/null 2>&1; then
+  emulate sh
+  NULLCMD=:
+  setopt NO_GLOB_SUBST
+else
+  # shellcheck disable=SC3040 # probing for a "posix" option is the point
+  case $( (set -o) 2>/dev/null) in
+    *posix*) set -o posix ;;
+  esac
+fi
+
+as_nl='
+'
+as_tab=$(printf '\t')
+IFS=" $as_tab$as_nl"
+LC_ALL=C
+export LC_ALL
+for as_var in BASH_ENV ENV MAIL MAILPATH CDPATH; do
+  if eval "test \${$as_var+y}"; then
+    unset "$as_var"
+  fi
+done
+
+as_me=${0##*/}
+as_myself=$0
+
+## ---- 2. Re-execute under CONFIG_SHELL, once ----
+as_reexeced=no
+test "${_as_can_reexec-}" = no && as_reexeced=yes
+if test "${_as_can_reexec-}" != no && test -n "${CONFIG_SHELL-}"; then
+  _as_can_reexec=no
+  export _as_can_reexec
+  case $- in
+    *v*x* | *x*v*) as_opts=-vx ;;
+    *v*) as_opts=-v ;;
+    *x*) as_opts=-x ;;
+    *) as_opts= ;;
+  esac
+  # shellcheck disable=SC2086,SC2248 # as_opts is empty or one option; CONFIG_SHELL is one word
+  exec $CONFIG_SHELL $as_opts "$as_myself" "$@"
+  printf '%s\n' "$as_me: could not re-execute with $CONFIG_SHELL" >&2
+  exit 255
+fi
+unset _as_can_reexec
+
+as_fn_error() { # STATUS MESSAGE
+  printf '%s\n' "$as_me: error: $2" >&2
+  if test -n "${ac_log_open-}"; then
+    printf '%s\n' "$as_me: error: $2" >&5
+  fi
+  as_status=$1
+  test "$as_status" -eq 0 && as_status=1
+  exit "$as_status"
+}
+
+as_squote() { printf '%s\n' "$1" | sed "s/'/'\\\\''/g"; }
+
+## ---- 3. Parse options ----
+prefix=NONE
+# shellcheck disable=SC2016 # these are make references that config.status copies unexpanded
+exec_prefix='${prefix}'
+# shellcheck disable=SC2016 # same
+bindir='${exec_prefix}/bin'
+cache_file=/dev/null
+srcdir=
+host_alias=
+build_alias=
+no_create=
+ac_init_help=
+enable_option_checking=
+cross_compiling=no
+ac_unrecognized_opts=
+ac_unrecognized_sep=
+# The features and packages this package knows about, one per line (like ac_user_opts).
+ac_user_opts='
+enable_option_checking
+enable_feature_x
+with_pkg
+'
+ac_configure_args=
+for ac_arg; do
+  ac_configure_args="$ac_configure_args '$(as_squote "$ac_arg")'"
+done
+
+for ac_option; do
+  ac_optarg=
+  case $ac_option in
+    *=*) ac_optarg=${ac_option#*=} ;;
+  esac
+  case $ac_option in
+    -help | --help | -h) ac_init_help=: ;;
+    --prefix=*) prefix=$ac_optarg ;;
+    --srcdir=*) srcdir=$ac_optarg ;;
+    --host=*) host_alias=$ac_optarg ;;
+    --build=*) build_alias=$ac_optarg ;;
+    -C | --config-cache) cache_file=config.cache ;;
+    --cache-file=*) cache_file=$ac_optarg ;;
+    -n | --no-create) no_create=: ;;
+    --enable-option-checking=*) enable_option_checking=$ac_optarg ;;
+    --disable-* | --enable-* | --without-* | --with-*)
+      case $ac_option in
+        --disable-*) ac_kind=enable ac_val=no ac_useropt=${ac_option#--disable-} ;;
+        --enable-*) ac_kind=enable ac_val=${ac_optarg:-yes} ac_useropt=${ac_option#--enable-} ;;
+        --without-*) ac_kind=with ac_val=no ac_useropt=${ac_option#--without-} ;;
+        *) ac_kind=with ac_val=${ac_optarg:-yes} ac_useropt=${ac_option#--with-} ;;
+      esac
+      ac_useropt=${ac_useropt%%=*}
+      case $ac_useropt in
+        '' | *[!-+._A-Za-z0-9]*) as_fn_error 1 "invalid feature name: '$ac_useropt'" ;;
+      esac
+      ac_useropt=$(printf '%s\n' "$ac_useropt" | sed 's/[-+.]/_/g')
+      case $ac_user_opts in
+        *"$as_nl${ac_kind}_$ac_useropt$as_nl"*) ;;
+        *)
+          ac_unrecognized_opts="$ac_unrecognized_opts$ac_unrecognized_sep${ac_option%%=*}"
+          ac_unrecognized_sep=', '
+          ;;
+      esac
+      eval "${ac_kind}_$ac_useropt=\$ac_val"
+      ;;
+    -*) as_fn_error 1 "unrecognized option: '$ac_option'
+Try '$0 --help' for more information" ;;
+    *=*)
+      ac_envvar=${ac_option%%=*}
+      case $ac_envvar in
+        '' | [0-9]* | *[!_A-Za-z0-9]*) as_fn_error 1 "invalid variable name: '$ac_envvar'" ;;
+      esac
+      eval "$ac_envvar=\$ac_optarg"
+      # shellcheck disable=SC2163 # exporting the variable that the name selects is the point
+      export "$ac_envvar"
+      ;;
+    *) printf '%s\n' "$as_me: WARNING: you should use --build, --host, --target" >&2 ;;
+  esac
+done
+
+if test -n "$ac_init_help"; then
+  cat <<EOH
+'$as_me' configures the lab package to adapt to a system.
+Usage: $0 [OPTION]... [VAR=VALUE]...
+  -h, --help              display this help and exit
+  -C, --config-cache      alias for '--cache-file=config.cache'
+      --cache-file=FILE   cache test results in FILE [disabled]
+  -n, --no-create         do not create output files
+      --prefix=PREFIX     install architecture-independent files in PREFIX [/usr/local]
+      --srcdir=DIR        find the sources in DIR [configure dir or '..']
+      --host=HOST         cross-compile to build programs to run on HOST
+      --build=BUILD       configure for building on BUILD
+  --enable-feature-x      optional feature
+  --with-pkg=PKG          optional package
+EOH
+  exit 0
+fi
+
+if test -n "$ac_unrecognized_opts" && test "$enable_option_checking" = fatal; then
+  as_fn_error 1 "unrecognized options: $ac_unrecognized_opts"
+fi
+
+test "$prefix" = NONE && prefix=/usr/local
+
+## ---- 4. Locate the sources and decide whether this is a cross build ----
+if test -z "$srcdir"; then
+  case $as_myself in
+    */*) srcdir=${as_myself%/*} ;;
+    *) srcdir=. ;;
+  esac
+fi
+test -f "$srcdir/Makefile.in" || as_fn_error 1 "cannot find sources (Makefile.in) in $srcdir"
+
+if test -n "$host_alias"; then
+  if test -z "$build_alias"; then
+    cross_compiling=maybe
+  elif test "$build_alias" != "$host_alias"; then
+    cross_compiling=yes
+  fi
+fi
+
+## ---- 5. Open the log, check precious variables, load the cache ----
+exec 5>config.log
+exec 6>&1
+ac_log_open=:
+case $IFS in
+  " $as_tab$as_nl") ac_ifs_ok=yes ;;
+  *) ac_ifs_ok=no ;;
+esac
+ac_cdpath=${CDPATH+set}
+ac_cdpath=${ac_cdpath:-unset}
+ac_x="a  b"
+# shellcheck disable=SC2086,SC2248 # splitting an unquoted expansion is the point
+set -- $ac_x
+{
+  printf '%s\n' "It was created by $as_me, which was run as:"
+  printf '%s\n' "  \$ $0$ac_configure_args"
+  printf '%s\n' "preamble: ifs_ok=$ac_ifs_ok lc_all=$LC_ALL reexeced=$as_reexeced cdpath=$ac_cdpath split=$#"
+} >&5
+
+ac_precious_vars='CC CFLAGS'
+for ac_var in $ac_precious_vars; do
+  eval "ac_env_${ac_var}_set=\${${ac_var}+set}"
+  eval "ac_env_${ac_var}_value=\$${ac_var}"
+  eval "ac_cv_env_${ac_var}_set=\$ac_env_${ac_var}_set"
+  eval "ac_cv_env_${ac_var}_value=\$ac_env_${ac_var}_value"
+done
+
+if test -r "$cache_file"; then
+  if test /dev/null != "$cache_file" && test -f "$cache_file"; then
+    printf '%s\n' "$as_me: loading cache $cache_file" >&5
+    # A bare name would be searched for in PATH (POSIX dot), so anchor relative names with ./
+    case $cache_file in
+      /*) . "$cache_file" ;;
+      *) . "./$cache_file" ;;
+    esac
+  fi
+else
+  printf '%s\n' "$as_me: creating cache $cache_file" >&5
+  : >"$cache_file"
+fi
+
+ac_cache_corrupted=false
+for ac_var in $ac_precious_vars; do
+  eval "ac_old_set=\$ac_cv_env_${ac_var}_set"
+  eval "ac_new_set=\$ac_env_${ac_var}_set"
+  eval "ac_old_val=\$ac_cv_env_${ac_var}_value"
+  eval "ac_new_val=\$ac_env_${ac_var}_value"
+  case $ac_old_set,$ac_new_set in
+    set,)
+      printf '%s\n' "$as_me: error: '$ac_var' was set to '$ac_old_val' in the previous run" >&2
+      ac_cache_corrupted=:
+      ;;
+    ,set)
+      printf '%s\n' "$as_me: error: '$ac_var' was not set in the previous run" >&2
+      ac_cache_corrupted=:
+      ;;
+    ,) ;;
+    *)
+      if test "$ac_old_val" != "$ac_new_val"; then
+        printf '%s\n' "$as_me: error: '$ac_var' has changed since the previous run" >&2
+        ac_cache_corrupted=:
+      fi
+      ;;
+  esac
+done
+if $ac_cache_corrupted; then
+  as_fn_error 1 "changes in the environment can compromise the build
+run 'make distclean' and/or 'rm $cache_file' and start over"
+fi
+
+## ---- 6. Compile, link, and run primitives ----
+ac_cv_names=
+ac_defs=
+: >confdefs.h
+
+ac_log() { printf '%s\n' "$*" >&5; }
+
+ac_define() { # NAME VALUE
+  ac_defs="$ac_defs$as_nl$1 $2"
+  printf '#define %s %s\n' "$1" "$2" >>confdefs.h
+}
+
+ac_clean() { rm -rf conftest conftest.c conftest.o conftest.err conftest.dSYM; }
+
+ac_try() { # COMMAND: run it through eval, and log the command, its diagnostics and its status
+  ac_log "$as_me: $1"
+  (eval "$1") 2>conftest.err
+  ac_status=$?
+  cat conftest.err >&5
+  ac_log "$as_me: \$? = $ac_status"
+  if test "$ac_status" -ne 0; then
+    ac_log "$as_me: failed program was:"
+    sed 's/^/| /' conftest.c >&5
+  fi
+  return "$ac_status"
+}
+
+ac_check() { # DESCRIPTION CACHE-VAR COMMAND [ARG...]  (like AC_CACHE_CHECK)
+  ac_desc=$1 ac_cvar=$2
+  shift 2
+  ac_log "$as_me: checking for $ac_desc"
+  printf '%s' "checking for $ac_desc... " >&6
+  if eval "test \${$ac_cvar+y}"; then
+    printf '%s' '(cached) ' >&6
+  else
+    "$@"
+  fi
+  eval "ac_res=\$$ac_cvar"
+  case " $ac_cv_names " in
+    *" $ac_cvar "*) ;;
+    *) ac_cv_names="$ac_cv_names $ac_cvar" ;;
+  esac
+  ac_log "$as_me: result: $ac_res"
+  printf '%s\n' "$ac_res" >&6
+}
+
+ac_src() { cat confdefs.h - >conftest.c; }
+
+ac_yes_no() { # VAR STATUS: set VAR to yes if STATUS is 0, else no
+  if test "$2" -eq 0; then eval "$1=yes"; else eval "$1=no"; fi
+}
+
+try_header() { # HEADER VAR
+  ac_src <<EOF
+#include <$1>
+int main(void) { return 0; }
+EOF
+  ac_try "$CC $CFLAGS -c conftest.c" && test -s conftest.o
+  ac_yes_no "$2" $?
+  ac_clean
+}
+
+try_func() { # FUNCTION VAR
+  ac_src <<EOF
+char $1 (void);
+int main(void) { return $1 (); }
+EOF
+  ac_try "$CC $CFLAGS conftest.c -o conftest"
+  ac_yes_no "$2" $?
+  ac_clean
+}
+
+try_sizeof_int() { # VAR
+  ac_src <<'EOF'
+#include <stdio.h>
+int main(void) {
+  FILE *f = fopen("ran.marker", "w");
+  if (f) { fputs("ran\n", f); fclose(f); }
+  printf("%d\n", (int) sizeof (int));
+  return 0;
+}
+EOF
+  if ac_try "$CC $CFLAGS conftest.c -o conftest"; then
+    if test "$cross_compiling" = yes; then
+      ac_clean
+      as_fn_error 1 "cannot run test program while cross compiling
+See 'config.log' for more details"
+    fi
+    ac_size=$(./conftest) || as_fn_error 1 "test program failed"
+    eval "$1=\$ac_size"
+  else
+    eval "$1=unknown"
+  fi
+  ac_clean
+}
+
+## ---- 7. The checks ----
+printf '%s' "checking for the C compiler... " >&6
+test -n "${CC-}" || CC=cc
+# shellcheck disable=SC2086,SC2248 # CC may be a command plus options
+set -- $CC
+if command -v "$1" >/dev/null 2>&1; then
+  printf '%s\n' "$CC" >&6
+else
+  printf '%s\n' no >&6
+  as_fn_error 1 "no acceptable C compiler found in \$PATH"
+fi
+ac_src <<'EOF'
+int main(void) { return 0; }
+EOF
+printf '%s' "checking whether the C compiler works... " >&6
+if ac_try "$CC $CFLAGS conftest.c -o conftest"; then
+  printf '%s\n' yes >&6
+else
+  printf '%s\n' no >&6
+  as_fn_error 77 "C compiler cannot create executables
+See 'config.log' for more details"
+fi
+printf '%s' "checking whether we are cross compiling... " >&6
+if test "$cross_compiling" = maybe; then
+  if (./conftest) >/dev/null 2>&1; then
+    cross_compiling=no
+  else
+    as_fn_error 77 "cannot run C compiled programs.
+If you meant to cross compile, use '--host'."
+  fi
+fi
+printf '%s\n' "$cross_compiling" >&6
+ac_clean
+
+ac_check "stdio.h" ac_cv_header_stdio_h try_header stdio.h ac_cv_header_stdio_h
+ac_check "mini_no_such_header.h" ac_cv_header_mini_no_such_header_h try_header mini_no_such_header.h ac_cv_header_mini_no_such_header_h
+ac_check "printf" ac_cv_func_printf try_func printf ac_cv_func_printf
+ac_check "mini_no_such_func" ac_cv_func_mini_no_such_func try_func mini_no_such_func ac_cv_func_mini_no_such_func
+ac_check "size of int" ac_cv_sizeof_int try_sizeof_int ac_cv_sizeof_int
+if test "$ac_cv_header_stdio_h" = yes; then ac_define HAVE_STDIO_H 1; fi
+if test "$ac_cv_header_mini_no_such_header_h" = yes; then ac_define HAVE_MINI_NO_SUCH_HEADER_H 1; fi
+if test "$ac_cv_func_printf" = yes; then ac_define HAVE_PRINTF 1; fi
+if test "$ac_cv_func_mini_no_such_func" = yes; then ac_define HAVE_MINI_NO_SUCH_FUNC 1; fi
+ac_define SIZEOF_INT "$ac_cv_sizeof_int"
+
+## ---- 8. Save the cache and close the log ----
+if test /dev/null != "$cache_file"; then
+  ac_cv_names="$ac_cv_names ac_cv_env_CC_set ac_cv_env_CC_value ac_cv_env_CFLAGS_set ac_cv_env_CFLAGS_value"
+  for ac_var in $ac_cv_names; do
+    eval "ac_val=\$$ac_var"
+    ac_q=$(as_squote "$ac_val")
+    printf "%s='%s'\n" "$ac_var" "$ac_q"
+  done >"$cache_file.tmp$$" && mv "$cache_file.tmp$$" "$cache_file"
+fi
+{
+  printf '%s\n' "## confdefs.h ##"
+  cat confdefs.h
+  printf '%s\n' "configure: exit 0"
+} >&5
+rm -f confdefs.h
+
+## ---- 9. Write config.status, then run it ----
+DEFS=-DHAVE_CONFIG_H
+CFLAGS=${CFLAGS-}
+EXTRA=${EXTRA-}
+ac_subst_vars='CC CFLAGS DEFS prefix exec_prefix bindir srcdir EXTRA'
+as_dquote() { printf '%s\n' "$1" | sed 's/["\\]/\\&/g'; }
+{
+  cat <<'EOS'
+#! /bin/sh
+# Generated by mini-configure. Run it to (re)create the output files.
+EOS
+  ac_q=$(as_squote "$ac_configure_args")
+  printf "ac_configure_args='%s'\n" "$ac_q"
+  ac_q=$(as_squote "$srcdir/mini-configure")
+  printf "ac_mini='%s'\n" "$ac_q"
+  ac_q=$(as_squote "$srcdir")
+  printf "ac_srcdir='%s'\n" "$ac_q"
+  cat <<'EOS'
+SHELL=${CONFIG_SHELL-/bin/sh}
+case ${1-} in
+  --recheck)
+    eval "set x $ac_configure_args"
+    shift
+    echo "running CONFIG_SHELL=$SHELL $ac_mini $* --no-create"
+    CONFIG_SHELL=$SHELL
+    export CONFIG_SHELL
+    exec "$SHELL" "$ac_mini" "$@" --no-create
+    ;;
+esac
+umask 077
+ac_tmp=./conf$$.d
+mkdir "$ac_tmp" || exit 1
+trap 'rm -rf "$ac_tmp"' 0
+cat >"$ac_tmp/subs.awk" <<'EOA'
+BEGIN {
+EOS
+  for ac_var in $ac_subst_vars; do
+    eval "ac_val=\$$ac_var"
+    ac_q=$(as_dquote "$ac_val")
+    printf '  S["%s"] = "%s"\n' "$ac_var" "$ac_q"
+  done
+  cat <<'EOS'
+}
+{
+  line = $0
+  n = split(line, field, "@")
+  len = length(field[1])
+  for (i = 2; i < n; i++) {
+    key = field[i]
+    if (key in S) {
+      line = substr(line, 1, len) S[key] substr(line, len + length(key) + 3)
+      len += length(S[key]) + length(field[++i])
+    } else
+      len += 1 + length(key)
+  }
+  print line
+}
+EOA
+cat >"$ac_tmp/defs.awk" <<'EOA'
+BEGIN {
+EOS
+  printf '%s\n' "$ac_defs" | while read -r ac_name ac_value; do
+    test -n "$ac_name" || continue
+    ac_q=$(as_dquote "$ac_value")
+    printf '  D["%s"] = "%s"\n' "$ac_name" "$ac_q"
+  done
+  cat <<'EOS'
+}
+/^#undef [A-Za-z_0-9]+$/ {
+  if ($2 in D) print "#define " $2 " " D[$2]; else print "/* #undef " $2 " */"
+  next
+}
+{ print }
+EOA
+for ac_file in Makefile config.h; do
+  case $ac_file in
+    Makefile) ac_prog=subs.awk ;;
+    *) ac_prog=defs.awk ;;
+  esac
+  awk -f "$ac_tmp/$ac_prog" "$ac_srcdir/$ac_file.in" >"$ac_tmp/out" || exit 1
+  if test -f "$ac_file" && cmp -s "$ac_tmp/out" "$ac_file"; then
+    echo "config.status: $ac_file is unchanged"
+  else
+    mv "$ac_tmp/out" "$ac_file"
+    echo "config.status: creating $ac_file"
+  fi
+done
+EOS
+} >config.status
+chmod +x config.status
+
+printf '%s\n' "$as_me: creating ./config.status"
+if test -z "$no_create"; then
+  /bin/sh ./config.status || exit 1
+fi
+if test -n "$ac_unrecognized_opts" && test "$enable_option_checking" != no; then
+  printf '%s\n' "$as_me: WARNING: unrecognized options: $ac_unrecognized_opts" >&2
+fi
+exit 0

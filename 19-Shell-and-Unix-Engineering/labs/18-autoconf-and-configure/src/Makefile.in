@@ -1,0 +1,10 @@
+# Makefile.in for the mini-configure lab: @NAME@ tokens are replaced by config.status.
+CC = @CC@
+CFLAGS = @CFLAGS@
+DEFS = @DEFS@
+prefix = @prefix@
+exec_prefix = @exec_prefix@
+bindir = @bindir@
+srcdir = @srcdir@
+EXTRA = @EXTRA@
+UNKNOWN = @NOT_A_SUBST@

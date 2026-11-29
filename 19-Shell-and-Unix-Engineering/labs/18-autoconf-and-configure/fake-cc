@@ -1,0 +1,14 @@
+#!/bin/sh
+# fake-cc: pretend to be a cross compiler. "Linking" succeeds but the output cannot run on this
+# machine, which is what a real cross compiler's output looks like to configure.
+# Usage: fake-cc [OPTION]... [-o OUTPUT] [FILE]...
+out=a.out
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -o ]; then
+    out=$2
+    shift
+  fi
+  shift
+done
+printf '#!/nonexistent/interpreter\n' >"$out"
+chmod +x "$out"
