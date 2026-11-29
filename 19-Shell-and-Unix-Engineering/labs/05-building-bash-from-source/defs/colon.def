@@ -1,0 +1,19 @@
+This file is colon.def, a miniature of bash's builtins/colon.def.
+
+$BUILTIN :
+$FUNCTION colon_builtin
+$SHORT_DOC :
+Null command.
+$END
+
+$BUILTIN true
+$FUNCTION colon_builtin
+$SHORT_DOC true
+Return a successful result.
+$END
+
+$BUILTIN false
+$FUNCTION false_builtin
+$SHORT_DOC false
+Return an unsuccessful result.
+$END

@@ -1,0 +1,4 @@
+/* config.h.in - template for miniconf.sh, in the style of bash's config.h.in. */
+#undef HAVE_GETPID
+#undef HAVE_NO_SUCH_FUNCTION_XYZ
+#undef SIZEOF_INT

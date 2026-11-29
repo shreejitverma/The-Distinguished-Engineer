@@ -1,0 +1,21 @@
+This file is echo.def; exactly one of the two echo entries is compiled in, as in bash.
+
+$BUILTIN echo
+$DEPENDS_ON V9_ECHO
+$FUNCTION echo_builtin
+$SHORT_DOC echo [-neE] [arg ...]
+Write arguments to the standard output, with -e escapes.
+$END
+
+$BUILTIN echo
+$DEPENDS_ON !V9_ECHO
+$FUNCTION echo_builtin
+$SHORT_DOC echo [-n] [arg ...]
+Write arguments to the standard output, without escapes.
+$END
+
+$BUILTIN eval
+$FUNCTION eval_builtin
+$SHORT_DOC eval [arg ...]
+Execute arguments as a shell command.
+$END

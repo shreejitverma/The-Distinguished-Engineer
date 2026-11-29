@@ -1,0 +1,15 @@
+This file is alias.def; both builtins exist only when the ALIAS feature is compiled in.
+
+$BUILTIN alias
+$DEPENDS_ON ALIAS
+$FUNCTION alias_builtin
+$SHORT_DOC alias [-p] [name[=value] ... ]
+Define or display aliases.
+$END
+
+$BUILTIN unalias
+$DEPENDS_ON ALIAS
+$FUNCTION unalias_builtin
+$SHORT_DOC unalias [-a] name [name ...]
+Remove each NAME from the list of defined aliases.
+$END
