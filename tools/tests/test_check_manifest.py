@@ -121,11 +121,15 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_a_note_outside_the_lab_tree_is_still_required(self):
-        # Only the top-level code/ tree is exempt: a note in a pillar folder whose name merely contains "code" counts.
-        notes = {**NOTES, "00-Program-Execution/code-Signing.md": "concept"}
-        result = self.run_tool(self.make_repo(notes, [HEADER, *rows(NOTES)]))
-        self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("00-Program-Execution/code-Signing.md is not in manifest.tsv", result.stdout)
+        # Only Markdown inside a lab (code/<pillar>/<lab>/...) is exempt: a note whose file or folder name merely
+        # contains "code", a nested code/ folder inside a pillar, and a pillar-level note under code/ all count.
+        for extra in ("00-Program-Execution/code-Signing.md", "00-Program-Execution/code/Note.md",
+                      "code-Signing/Note.md", "code/05-Profiling/README.md"):
+            with self.subTest(extra=extra):
+                notes = {**NOTES, extra: "concept"}
+                result = self.run_tool(self.make_repo(notes, [HEADER, *rows(NOTES)]))
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"{extra} is not in manifest.tsv", result.stdout)
 
     def test_archived_notes_are_not_required(self):
         notes = {**NOTES, "00-Program-Execution/_archive/Old.md": "concept"}

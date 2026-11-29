@@ -39,7 +39,7 @@ def tracked_notes(repo: Path, book: str) -> list[str]:
     out = subprocess.run(["git", "ls-files", "-z", "--", f"{book}/"], cwd=repo, check=True, capture_output=True).stdout
     paths = [p for p in out.decode().split("\0") if p.endswith(".md")]
     rels = (PurePosixPath(p).relative_to(book) for p in paths if "/_archive/" not in f"/{p}")
-    return sorted(r.as_posix() for r in rels if not (r.parts[0] == LAB_DIR and len(r.parts) > 2))
+    return sorted(r.as_posix() for r in rels if not (r.parts[0] == LAB_DIR and len(r.parts) > 3))
 
 
 def note_type(text: str) -> str | None:
