@@ -1,0 +1,30 @@
+Processes: 1017 total, 11 running, 1006 sleeping, 6556 threads 
+2026/11/28 22:48:01
+Load Avg: 33.83, 22.94, 21.56 
+CPU usage: 39.15% user, 40.27% sys, 20.57% idle 
+SharedLibs: 1065M resident, 160M data, 149M linkedit.
+MemRegions: 772277 total, 13G resident, 444M private, 4933M shared.
+PhysMem: 35G used (3993M wired, 4997M compressor), 486M unused.
+VM: 521T vsize, 57G framework vsize, 11314824(0) swapins, 17214025(0) swapouts.
+Networks: packets: 195174789/240G in, 78858528/57G out.
+Disks: 243743701/5392G read, 271368585/3618G written.
+
+PID    %CPU STATE    COMMAND         
+99802  0.0  sleeping com.apple.Safari
+99549  0.0  sleeping iCloudNotificati
+99249  0.0  sleeping SetStoreUpdateSe
+Processes: 1018 total, 12 running, 2 stuck, 1004 sleeping, 6567 threads 
+2026/11/28 22:48:02
+Load Avg: 33.83, 22.94, 21.56 
+CPU usage: 41.81% user, 36.53% sys, 21.65% idle 
+SharedLibs: 1065M resident, 160M data, 149M linkedit.
+MemRegions: 127 total, 84M resident, 444M private, 4953M shared.
+PhysMem: 35G used (4019M wired, 4997M compressor), 575M unused.
+VM: 521T vsize, 57G framework vsize, 11314828(4) swapins, 17214025(0) swapouts.
+Networks: packets: 195175506/240G in, 78859440/57G out.
+Disks: 243760356/5392G read, 271374342/3618G written.
+
+PID    %CPU  STATE    COMMAND         
+3008   124.9 running  contactsd       
+63395  76.6  running  spotlightknowled
+41322  65.5  running  MacInCallService
