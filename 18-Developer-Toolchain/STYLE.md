@@ -219,6 +219,6 @@ The file `18-Developer-Toolchain/manifest.tsv` is the single source of truth for
   5. `kind`: Note type (`concept`, `playbook`, `problem`, `case-study`, `paper`, `moc`), equal to the note's frontmatter `type`.
   6. `path`: Relative path from `18-Developer-Toolchain/` (e.g., `11-Arena-and-Capstones/README.md`).
 - **Integrity Constraints:**
-  - Every note in `18-Developer-Toolchain/` must appear in `manifest.tsv` exactly once.
+  - Every note in `18-Developer-Toolchain/` must appear in `manifest.tsv` exactly once; `code/README.md` is a note, but Markdown inside a lab (`code/<pillar>/<lab>/...`, such as a crate `README.md`) is lab content and is not listed.
   - Every file path listed in `manifest.tsv` must exist on disk.
   - No orphaned files or duplicate note IDs are permitted.
