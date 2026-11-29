@@ -1,0 +1,146 @@
+#!/bin/sh
+# Stub gcloud for the lab. It never touches the network and replays only the output shapes that
+# were measured against the real gcloud 594.0.1 (exit codes 0, 1 and 2; "(unset)" on stderr;
+# tab-separated value() rows; a prompt that takes its default at EOF). Every call is appended to
+# $GCLOUD_STUB_LOG, one "arg=" line per argument, so a test can see exactly what reached gcloud.
+log=${GCLOUD_STUB_LOG:-/dev/null}
+{
+  printf 'CALL\n'
+  if [ "$#" -gt 0 ]; then
+    printf 'arg=%s\n' "$@"
+  fi
+  printf 'env CLOUDSDK_CONFIG=%s\n' "${CLOUDSDK_CONFIG-UNSET}"
+  printf 'env CLOUDSDK_CORE_DISABLE_PROMPTS=%s\n' "${CLOUDSDK_CORE_DISABLE_PROMPTS-UNSET}"
+} >>"$log"
+
+quiet=0
+fmt=
+project_flag=
+for a in "$@"; do
+  case $a in
+    --quiet | -q) quiet=1 ;;
+    --format=*) fmt=${a#--format=} ;;
+    --project=*) project_flag=${a#--project=} ;;
+    *) ;;
+  esac
+done
+case ${CLOUDSDK_CORE_DISABLE_PROMPTS-} in
+  1 | true | True) quiet=1 ;;
+  *) ;;
+esac
+
+# gcloud accepts its global flags anywhere; the stub only models them before the command words.
+while :; do
+  case ${1-} in
+    --* | -q) shift ;;
+    *) break ;;
+  esac
+done
+
+case ${1-} in
+  config)
+    if [ "${2-}" = get-value ] && [ "${3-}" = project ]; then
+      case ${CLOUDSDK_ACTIVE_CONFIG_NAME-default} in
+        default) ;;
+        *) printf 'Your active configuration is: [%s]\n' "$CLOUDSDK_ACTIVE_CONFIG_NAME" >&2 ;;
+      esac
+      if [ -n "$project_flag" ]; then
+        printf '%s\n' "$project_flag"
+      elif [ "${CLOUDSDK_CORE_PROJECT+set}" = set ]; then
+        if [ -z "$CLOUDSDK_CORE_PROJECT" ]; then
+          printf '%s\n' 'ERROR: (gcloud.config.get-value) The project property is set to the empty string, which is invalid.' >&2
+          exit 1
+        fi
+        printf '%s\n' "$CLOUDSDK_CORE_PROJECT"
+      else
+        printf '(unset)\n' >&2
+      fi
+      exit 0
+    fi
+    ;;
+  compute)
+    if [ "${2-}" = instances ] && [ "${3-}" = list ]; then
+      case ${GCLOUD_STUB_LIST_RESULT-} in
+        empty) exit 0 ;;
+        partial)
+          printf 'web-1\t34.1.1.1\tus-central1-a\n'
+          printf 'stub: instance listing failed after one row\n' >&2
+          exit 1
+          ;;
+        '') ;;
+        *) exit 64 ;;
+      esac
+      case $fmt in
+        'value(name,networkInterfaces[0].accessConfigs[0].natIP.basename(undefined=-),zone.basename())')
+          printf 'web-1\t34.1.1.1\tus-central1-a\ndb-1\t-\tus-central1-b\n'
+          ;;
+        'value(name,networkInterfaces[0].accessConfigs[0].natIP,zone.basename())')
+          printf 'web-1\t34.1.1.1\tus-central1-a\ndb-1\t\tus-central1-b\n'
+          ;;
+        json) printf '[]\n' ;;
+        *)
+          printf 'ERROR: (gcloud.compute.instances.list) stub does not model format [%s]\n' "$fmt" >&2
+          exit 2
+          ;;
+      esac
+      exit 0
+    fi
+    if [ "${2-}" = instances ] && [ "${3-}" = delete ]; then
+      name=
+      shift 3
+      for a in "$@"; do
+        case $a in
+          -*) ;;
+          *) name=$a ;;
+        esac
+      done
+      if [ "$quiet" -eq 0 ]; then
+        printf 'The following instances will be deleted:\n - [%s]\nDo you want to continue (Y/n)?  ' "$name" >&2
+        line=
+        # EOF leaves line empty: the real PromptContinue returns its default (yes) at EOF.
+        read -r line || line=
+        case $line in
+          '' | y | Y | yes | Yes) ;;
+          n | N | no | No)
+            printf 'ERROR: (gcloud.compute.instances.delete) Aborted by user.\n' >&2
+            exit 1
+            ;;
+          *)
+            printf 'stub: unmodeled answer\n' >&2
+            exit 64
+            ;;
+        esac
+      fi
+      printf 'deleted %s\n' "$name" >>"${GCLOUD_STUB_STATE:-/dev/null}"
+      printf 'Deleted [%s].\n' "$name" >&2
+      exit 0
+    fi
+    ;;
+  stub)
+    case ${2-} in
+      fail)
+        printf 'partial-output\n'
+        printf 'ERROR: (gcloud.stub.fail) simulated failure\n' >&2
+        exit 1
+        ;;
+      flaky)
+        n=0
+        if [ -f "${GCLOUD_STUB_COUNT-}" ]; then
+          read -r n <"$GCLOUD_STUB_COUNT" || n=0
+        fi
+        n=$((n + 1))
+        printf '%s\n' "$n" >"${GCLOUD_STUB_COUNT:?}"
+        if [ "$n" -le "${GCLOUD_STUB_FAILS:-0}" ]; then
+          printf 'ERROR: (gcloud.stub.flaky) transient failure %s\n' "$n" >&2
+          exit 1
+        fi
+        printf 'ok-after-%s\n' "$n"
+        exit 0
+        ;;
+      *) ;;
+    esac
+    ;;
+  *) ;;
+esac
+printf 'ERROR: (gcloud) Invalid choice: '"'%s'"'.\n' "${1-}" >&2
+exit 2

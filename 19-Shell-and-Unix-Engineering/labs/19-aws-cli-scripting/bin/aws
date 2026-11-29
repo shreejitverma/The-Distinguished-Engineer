@@ -1,0 +1,126 @@
+#!/bin/sh
+# Fake `aws`: a stand-in that emulates only the documented behaviors the lab needs.
+# It is NOT the AWS CLI: error text is modelled on the user guide's error-format page, not copied from a live run.
+# State: FAKE_AWS_DIR (required) holds `calls` (counter), `argv.log`, and `env.log`.
+# Scenario: FAKE_AWS_SCENARIO is one of list, empty, throttle2, denied, noconfig, fail254, terminate.
+set -u
+: "${FAKE_AWS_DIR:?FAKE_AWS_DIR must name a scratch directory}"
+scenario=${FAKE_AWS_SCENARIO:-list}
+
+n=0
+if [ -f "$FAKE_AWS_DIR/calls" ]; then
+  read -r n <"$FAKE_AWS_DIR/calls"
+fi
+n=$((n + 1))
+printf '%s\n' "$n" >"$FAKE_AWS_DIR/calls"
+
+{
+  printf 'call %d:' "$n"
+  printf ' <%s>' "$@"
+  printf '\n'
+} >>"$FAKE_AWS_DIR/argv.log"
+
+if [ "${AWS_PAGER+x}" = x ]; then pager="set:$AWS_PAGER"; else pager='unset'; fi
+printf 'call %d: pager=%s profile=%s region=%s default_region=%s endpoint=%s ignore_endpoints=%s auto_prompt=%s error_format=%s\n' \
+  "$n" "$pager" "${AWS_PROFILE-unset}" "${AWS_REGION-unset}" "${AWS_DEFAULT_REGION-unset}" "${AWS_ENDPOINT_URL-unset}" \
+  "${AWS_IGNORE_CONFIGURED_ENDPOINT_URLS-unset}" "${AWS_CLI_AUTO_PROMPT-unset}" "${AWS_CLI_ERROR_FORMAT-unset}" >>"$FAKE_AWS_DIR/env.log"
+
+tab=$(printf '\t')
+service=${1-}
+operation=${2-}
+
+error() { # error CODE OPERATION MESSAGE RC
+  printf '\naws: [ERROR]: An error occurred (%s) when calling the %s operation: %s\n' "$1" "$2" "$3" >&2
+  exit "$4"
+}
+
+case $scenario in
+  throttle2)
+    if [ "$n" -le 2 ]; then
+      error ThrottlingException ListObjectsV2 'Rate exceeded' 254
+    fi
+    ;;
+  denied) error AccessDenied ListObjectsV2 'Access denied for resource ThrottlingException' 254 ;;
+  noconfig)
+    printf 'Unable to locate credentials (stub text)\n' >&2
+    exit 253
+    ;;
+  fail254)
+    printf 'partial output\n'
+    exit 254
+    ;;
+  terminate)
+    # Signal only this process, after the shell has launched it.
+    kill -TERM "$$"
+    exit 99
+    ;;
+  list | empty) ;;
+  *)
+    printf 'fake aws: unknown scenario %s\n' "$scenario" >&2
+    exit 99
+    ;;
+esac
+
+case $service in
+  s3api)
+    [ "$operation" = list-objects-v2 ] || exit 99
+    max=5 start=0 query='' output=json
+    shift 2
+    while [ "$#" -gt 0 ]; do
+      case $1 in
+        --max-items) max=$2 && shift ;;
+        --starting-token) start=${2#tok} && shift ;;
+        --query) query=$2 && shift ;;
+        --output) output=$2 && shift ;;
+        *) ;;
+      esac
+      shift
+    done
+    total=5
+    [ "$scenario" = empty ] && total=0
+    if [ "$query" = 'Contents[0].Key' ] && [ "$output" = text ]; then
+      # The user guide documents that a missing value prints as None in text output.
+      if [ "$total" -gt 0 ]; then printf 'k1\n'; else printf 'None\n'; fi
+      exit 0
+    fi
+    end=$((start + max))
+    [ "$end" -gt "$total" ] && end=$total
+    printf '{\n'
+    [ "$end" -lt "$total" ] && printf '    "NextToken": "tok%d",\n' "$end"
+    printf '    "Contents": [\n'
+    i=$start
+    while [ "$i" -lt "$end" ]; do
+      i=$((i + 1))
+      printf '        {\n            "Key": "k%d"\n        }' "$i"
+      [ "$i" -lt "$end" ] && printf ','
+      printf '\n'
+    done
+    printf '    ]\n}\n'
+    ;;
+  iam)
+    [ "$operation" = list-users ] || exit 99
+    case " $* " in
+      *' --query '*)
+        # Users[].[UserName,PasswordLastUsed]: a missing value prints as None.
+        printf 'Admin%s2016-06-03T18:37:29+00:00\n' "$tab"
+        printf 'backup-user%sNone\n' "$tab"
+        printf 'cli-user%sNone\n' "$tab"
+        ;;
+      *)
+        # Plain text output: columns sorted by key name, an empty field stays empty (user guide, text output format).
+        printf 'USERS%sarn:aws:iam::123456789012:user/Admin%s2014-10-16T16:03:09+00:00%s2016-06-03T18:37:29+00:00%s/%sAIDA1111111111EXAMPLE%sAdmin\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+        printf 'USERS%sarn:aws:iam::123456789012:user/backup/backup-user%s2019-09-17T19:30:40+00:00%s%s/backup/%sAIDA2222222222EXAMPLE%sbackup-user\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+        printf 'USERS%sarn:aws:iam::123456789012:user/cli-user%s2019-09-17T19:11:39+00:00%s%s/%sAIDA3333333333EXAMPLE%scli-user\n' "$tab" "$tab" "$tab" "$tab" "$tab" "$tab"
+        ;;
+    esac
+    ;;
+  configure)
+    [ "$operation" = export-credentials ] || exit 99
+    printf 'export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n'
+    printf 'export AWS_SECRET_ACCESS_KEY=EXAMPLE-SECRET-NOT-REAL\n'
+    printf 'export AWS_SESSION_TOKEN=EXAMPLE-TOKEN-NOT-REAL\n'
+    ;;
+  *)
+    printf 'ok\n'
+    ;;
+esac
