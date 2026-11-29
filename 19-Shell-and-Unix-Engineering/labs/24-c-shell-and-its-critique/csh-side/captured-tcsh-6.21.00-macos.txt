@@ -1,0 +1,46 @@
+# Captured 2026-11-28 on macOS with /bin/csh = tcsh 6.21.00 (Astron) 2019-05-08, run as: csh -f FILE
+# Not asserted by the bats suite: the matrix images ship no csh.
+
+$ csh -f 01-short-circuit.csh
+X: Undefined variable.
+[exit 1]
+
+$ csh -f 02-stderr-redirect.csh
+files: 2
+content of 2: oops
+[exit 0]
+
+$ csh -f 03-untaken-branch.csh
+ran-ok
+[exit 0]
+
+$ csh -f 04-heredoc-terminator.csh
+v=$v
+after
+[exit 0]
+
+$ csh -f 05-foreach-pipe.csh
+a
+[exit 0]
+
+$ csh -f 06-dollar-in-double-quotes.csh
+cost is \ and home is /Users/shreejitverma
+[exit 0]
+
+$ csh -f 07-expression-spacing.csh
+spaced=2
+@: Badly formed number.
+[exit 1]
+
+$ csh -f 08-brace-redirect.csh
+inner-output
+condition-true
+[exit 0]
+
+$ csh -f 09-onintr.csh
+before
+intr-handler-ran
+[exit 0]
+
+$ csh -f -n 03-untaken-branch.csh
+[exit 0]
