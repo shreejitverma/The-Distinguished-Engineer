@@ -1,0 +1,7 @@
+rm -rf $dir
+rm -rf "$a"$b
+rm -rf ${dir}
+# rm -rf $dir
+echo 'price is $5 not $HOME'
+cp "$src" "$dst"
+echo "a $name b"
