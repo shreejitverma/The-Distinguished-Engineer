@@ -1,0 +1,6 @@
+#compdef mytool
+_mytool() {
+  _arguments '1: :->cmd' '*:: :->args'
+  case $state in cmd) compadd build test ;; esac
+}
+_mytool "$@"

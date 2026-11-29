@@ -1,0 +1,11 @@
+#compdef mytool
+_mytool() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  _arguments -C '1: :->cmd' '*:: :->args' && ret=0
+  case $state in
+    cmd) _wanted commands expl 'command' compadd -- build test && ret=0 ;;
+  esac
+  return ret
+}
+_mytool "$@"
