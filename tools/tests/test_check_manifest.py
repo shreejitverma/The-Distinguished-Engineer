@@ -99,6 +99,38 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("header must be", result.stdout)
 
+    def test_markdown_in_the_lab_tree_is_not_a_note(self):
+        # A Rust crate's README.md (named by its Cargo.toml) under code/ is lab content; counting it as a note made
+        # every note in the same wave fail the manifest check (2026-11-29, capstone_polyglot_packaging).
+        repo = self.make_repo(NOTES, [HEADER, *rows(NOTES)])
+        readme = repo / BOOK / "code/11-Arena-and-Capstones/capstone_polyglot_packaging/crates/tensor-core/README.md"
+        readme.parent.mkdir(parents=True)
+        readme.write_text("# tensor-core\n\nA crate readme with no frontmatter.\n")
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+        result = self.run_tool(repo)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(f"{len(NOTES)} rows, {len(NOTES)} tracked notes", result.stdout)
+
+    def test_the_lab_tree_entry_note_is_still_required(self):
+        # code/README.md is the lab tree's own MOC and stays in the manifest; only files inside a lab are exempt.
+        notes = {**NOTES, "code/README.md": "moc"}
+        result = self.run_tool(self.make_repo(notes, [HEADER, *rows(NOTES)]))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("code/README.md is not in manifest.tsv", result.stdout)
+        result = self.run_tool(self.make_repo(notes, [HEADER, *rows(notes)]))
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_a_note_outside_the_lab_tree_is_still_required(self):
+        # Only Markdown inside a lab (code/<pillar>/<lab>/...) is exempt: a note whose file or folder name merely
+        # contains "code", a nested code/ folder inside a pillar, and a pillar-level note under code/ all count.
+        for extra in ("00-Program-Execution/code-Signing.md", "00-Program-Execution/code/Note.md",
+                      "code-Signing/Note.md", "code/05-Profiling/README.md"):
+            with self.subTest(extra=extra):
+                notes = {**NOTES, extra: "concept"}
+                result = self.run_tool(self.make_repo(notes, [HEADER, *rows(NOTES)]))
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"{extra} is not in manifest.tsv", result.stdout)
+
     def test_archived_notes_are_not_required(self):
         notes = {**NOTES, "00-Program-Execution/_archive/Old.md": "concept"}
         result = self.run_tool(self.make_repo(notes, [HEADER, *rows(NOTES)]))

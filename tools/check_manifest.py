@@ -7,7 +7,7 @@ which a later build reads to compile the notes into a book. The manifest is vali
 - the header is exactly: order, pillar_label, pillar_title, note_id, kind, path;
 - `order` runs 1, 2, ..., N with no gaps or repeats;
 - every `path` (relative to the book folder) is a tracked note, listed once;
-- every tracked knowledge note in the folder (outside `_archive/`) is listed;
+- every tracked knowledge note in the folder (outside `_archive/` and inside no lab under `code/`) is listed;
 - `note_id` is the note's path without `.md` (unique by construction, stable for the book build);
 - `kind` equals the note's frontmatter `type`.
 
@@ -28,13 +28,18 @@ from pathlib import Path, PurePosixPath
 
 COLUMNS = ("order", "pillar_label", "pillar_title", "note_id", "kind", "path")
 DEFAULT_BOOK = "18-Developer-Toolchain"
+# The book's lab tree: its own entry note (code/README.md) is a note, but Markdown inside a lab
+# (code/<pillar>/<lab>/..., such as a crate README.md that Cargo.toml names as its readme) is lab content.
+# tools/audit_vault.py LAB_TREES treats the same tree as labs.
+LAB_DIR = "code"
 TYPE_RE = re.compile(r"\A---\n(?:.*\n)*?type:[ \t]*(\S+)[ \t]*\n(?:.*\n)*?---", re.M)
 
 
 def tracked_notes(repo: Path, book: str) -> list[str]:
     out = subprocess.run(["git", "ls-files", "-z", "--", f"{book}/"], cwd=repo, check=True, capture_output=True).stdout
     paths = [p for p in out.decode().split("\0") if p.endswith(".md")]
-    return sorted(PurePosixPath(p).relative_to(book).as_posix() for p in paths if "/_archive/" not in f"/{p}")
+    rels = (PurePosixPath(p).relative_to(book) for p in paths if "/_archive/" not in f"/{p}")
+    return sorted(r.as_posix() for r in rels if not (r.parts[0] == LAB_DIR and len(r.parts) > 3))
 
 
 def note_type(text: str) -> str | None:
