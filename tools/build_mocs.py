@@ -61,7 +61,7 @@ def main() -> int:
     tracked = av.tracked_files(repo)
     resolver = av.Resolver(tracked)
     files = [f for f in tracked if not av.is_private(f)]
-    live = [f for f in files if f.endswith(".md") and not av.ARCHIVED_RE.search(f)]
+    live = [f for f in files if f.endswith(".md") and not av.ARCHIVED_RE.search(f) and not av.is_lab_content(f)]
     names: dict[str, set[str]] = defaultdict(set)
     for f in files:
         names[str(PurePosixPath(f).parent)].add(PurePosixPath(f).name.lower())

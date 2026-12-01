@@ -64,6 +64,24 @@ class BuildMocsTest(unittest.TestCase):
         self.assertIn("[Two](two.md)", generated)
         self.assertNotIn("one.md", generated)
 
+    def test_markdown_inside_a_lab_gets_no_entry_notes(self):
+        book = "18-Developer-Toolchain"
+        lab = f"{book}/code/11-Arena/capstone_polyglot"
+        files = {
+            f"{book}/code/README.md": "# Code\n",
+            f"{lab}/crates/tensor-core/README.md": "# tensor-core\n",
+            f"{lab}/crates/tensor-core/Cargo.toml": "[package]\nname = \"t\"\n",
+        }
+        for rel, text in files.items():
+            (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / rel).write_text(text)
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        run_tool(self.repo)
+        for d in (f"{book}/code/11-Arena", lab, f"{lab}/crates"):
+            self.assertFalse((self.repo / d / "README.md").exists(), d)
+        self.assertEqual((self.repo / f"{book}/code/README.md").read_text(), "# Code\n")
+        self.assertEqual((self.repo / f"{lab}/crates/tensor-core/README.md").read_text(), "# tensor-core\n")
+
 
 if __name__ == "__main__":
     unittest.main()

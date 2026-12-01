@@ -192,6 +192,12 @@ class LabTreeVendoringTest(unittest.TestCase):
             s = audit()
             self.assertEqual(s["no_frontmatter"], 1)
             self.assertEqual(s["orphans"], 1)
+            pillar_note = repo / BOOK / "code/11-Arena/Stray.md"
+            pillar_note.write_text("# pillar stray\n")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            s = audit()
+            self.assertEqual(s["no_frontmatter"], 2)
+            self.assertEqual(s["orphans"], 2)
 
 
 if __name__ == "__main__":
