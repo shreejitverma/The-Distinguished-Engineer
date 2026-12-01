@@ -33,6 +33,7 @@ flowchart TD
 ```
 
 The map is the dependency order between groups of folders, not a runtime dependency.
+The same map, with each folder as a clickable card, is the canvas [Shell-and-Unix-Concept-Map](Shell-and-Unix-Concept-Map.canvas).
 Inside a folder, the Learning order list in its README is the order to read.
 
 ## Folders
