@@ -1,0 +1,68 @@
+=== Phase 1: C++ Library, CMake Package, and Conan 2 ===
+CMake package files: TensorCoreConfig.cmake, TensorCoreConfigVersion.cmake, TensorCoreTargets-release.cmake, TensorCoreTargets.cmake
+CMake package is complete: yes
+Installed library file: libtensor_core.1.2.0.dylib (file)
+Installed library file: libtensor_core.1.dylib (symlink)
+Installed library file: libtensor_core.dylib (symlink)
+Exactly one real library file behind the symlinks: yes
+install name: @rpath/libtensor_core.1.dylib
+compatibility version: 1.0.0
+current version: 1.2.0
+Exported symbols: tensor_core_add, tensor_core_version_major, tensor_core_version_minor, tensor_core_version_patch
+Exports are exactly the C API (hidden helper not exported): yes
+Library loads through ctypes and answers add(40, 2) == 42, version 1.2.0: yes
+Consumer found TensorCore 1.0 via find_package and printed 42: yes
+find_package(TensorCore 2.0) is rejected by SameMajorVersion: yes
+Conan reference: tensor_core/1.2.0
+Conan binary status: Build
+Conan package_type: shared-library
+Conan package_id is a 40 hex digit SHA-1: yes
+Conan package contains the CMake config and the shared library: yes
+
+=== Phase 2: Rust Crate ===
+Declared rust-version: 1.75.0
+Active rustc satisfies the declared rust-version: yes
+Cargo refuses to build when rust-version 99.0.0 exceeds the toolchain: yes
+Crate unit test passes: yes
+cargo package --list:
+  .cargo_vcs_info.json
+  Cargo.lock
+  Cargo.toml
+  Cargo.toml.orig
+  LICENSE
+  README.md
+  src/lib.rs
+Package contains manifest, license, readme, and sources: yes
+Files outside the include list are excluded from the package: yes
+cargo publish --dry-run: ok
+
+=== Phase 3: PyO3 abi3 Wheel ===
+maturin produced exactly one wheel: yes
+Wheel tags: cp311-abi3-macosx_11_0_arm64
+Root-Is-Purelib: false
+Core metadata: Name=tensor-py Version=0.1.0 Requires-Python=>=3.11
+Wheel file name and dist-info directory follow PEP 427: yes
+Wheel is tagged abi3: yes
+RECORD hashes and sizes match the archive contents: yes
+Wheel bundles exactly one native extension: yes
+Native extension dependencies: /usr/lib/libSystem.B.dylib, /usr/lib/libiconv.2.dylib
+Native extension links only system libraries (nothing to relocate): yes
+Extension imports and add(40, 2) == 42, version 0.1.0: yes
+
+=== Phase 4: SBOM and OpenVEX ===
+CycloneDX specVersion: 1.6
+Component PURLs: pkg:conan/tensor_core@1.2.0, pkg:cargo/tensor-core@0.1.0, pkg:pypi/tensor-py@0.1.0
+Component bom-refs are unique and every PURL is well formed: yes
+OpenVEX documents satisfy the required-field rules: yes
+Validator rejects an affected statement without action_statement: yes
+Every OpenVEX product PURL appears in the SBOM: yes
+
+=== Phase 5: Cosign Bundle (key-based) ===
+Bundle media type: application/vnd.dev.sigstore.bundle.v0.3+json
+Verification material: publicKey, timestampVerificationData
+Bundle digest algorithm: SHA2_256
+Bundle digest equals the SHA-256 of the tarball: yes
+Transparency log entries in bundle: 0
+cosign verify-blob accepts the original tarball: yes
+cosign verify-blob rejects a tampered tarball: yes
+Not exercised here (needs GitHub Actions OIDC): keyless signing, Rekor entry, SLSA provenance, trusted publishing

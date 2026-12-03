@@ -1,0 +1,17 @@
+[package]
+name = "tensor-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75.0"
+license = "MIT OR Apache-2.0"
+description = "High-performance polyglot tensor compute engine"
+repository = "https://github.com/example-org/polyglot-core"
+readme = "README.md"
+include = [
+    "src/**/*",
+    "Cargo.toml",
+    "README.md",
+    "LICENSE",
+]
+
+[dependencies]

@@ -1,0 +1,132 @@
+=================================================================
+PubGrub Dependency Resolver: Verification & Benchmark Suite
+=================================================================
+
+=== Step 1: Version Constraint and Term Algebra ===
+SemVer parsed: 1.2.0, next minor: 1.3.0
+Caret ^1.2.0 expanded: >=1.2.0, <2.0.0
+Tilde ~1.2.0 expanded: >=1.2.0, <1.3.0
+Exact =1.5.0 complement: <1.5.0 || >1.5.0
+Intersection (^1.2.0 & [1.5.0, 3.0.0)): >=1.5.0, <2.0.0
+PASS: Term algebra and interval operations validated.
+
+=== Step 2: Scenario A - Standard Compatible Diamond ===
+Resolved solution mapping:
+  pkg-a: 1.0.0
+  pkg-b: 1.0.0
+  pkg-c: 1.3.0
+  root: 1.0.0
+Resolution metrics: decisions=4, derivations=5, conflicts=0, backjumps=0
+PASS: Scenario A selected highest mutually compatible version pkg-c 1.3.0.
+
+=== Step 3: Scenario B - Conflicting Diamond with CDCL Backjumping ===
+Resolved solution mapping:
+  pkg-a: 1.0.0
+  pkg-b: 1.0.0
+  pkg-c: 1.0.0
+  root: 1.0.0
+Resolution metrics: decisions=6, derivations=5, conflicts=1, learned_clauses=0, backjumps=1
+PASS: Scenario B successfully recovered via CDCL backjump.
+
+=== Step 4: Scenario C - Multi-Tier Deep Conflict Graph ===
+Resolved solution mapping:
+  helper: 2.0.0
+  layer1: 1.0.0
+  layer2: 1.0.0
+  root: 1.0.0
+  target: 1.0.0
+Resolution metrics: decisions=9, derivations=11, conflicts=2, learned_clauses=3, backjumps=2
+PASS: Scenario C resolved multi-tier conflict through 1-UIP clause learning.
+
+=== Step 5: Scenario D - Unsolvable Version Incompatibility (Error Explanation) ===
+Captured expected PubGrubResolutionError:
+  Dependency resolution failed:
+    * Root requirement root == 1.0.0
+    * root (1.0.0) requires payment-gateway (>=2.0.0, <3.0.0)
+    * root (1.0.0) requires auth-service (>=1.0.0, <2.0.0)
+    * auth-service (1.0.0) requires crypto-lib (>=2.0.0, <3.0.0)
+    * payment-gateway (2.0.0) requires crypto-lib (>=1.0.0, <2.0.0)
+    These facts cannot all hold, so no version set satisfies the root requirement.
+PASS: Scenario D successfully proved unsatisfiability with human-readable explanation.
+
+=== Step 6: Cross-Tool Agreement on a Path-Dependency Diamond (Cargo & uv) ===
+Tool availability: cargo=True, uv=True
+Cargo offline lockfile generation: exit_code=0, lockfile_exists=True
+Cargo.lock pins lib_c 1.3.0: True
+uv offline lockfile generation: exit_code=0, lockfile_exists=True
+uv.lock pins lib-c 1.3.0: True
+Custom PubGrub selects lib_c 1.3.0
+PASS: Cargo, uv, and the custom solver agree on lib_c 1.3.0 for a single-candidate path-dependency diamond.
+
+=================================================================
+ALL SCENARIOS PASSED DETERMINISTICALLY.
+=================================================================
+
+=== Walkthrough 1: Interval Algebra and Caret Rules ===
+Caret: >=1.2.0, <2.0.0
+Contains 1.2.5: True
+Contains 2.0.0: False
+Complement of =1.5.0: <1.5.0 || >1.5.0
+^1.2.3 parses to: >=1.2.3, <2.0.0
+^0.2.3 parses to: >=0.2.3, <0.3.0
+^0.0.3 parses to: >=0.0.3, <0.0.4
+Partial version ^0.2 raises ValueError: Invalid SemVer string: 0.2
+1.0.0-alpha.10 < 1.0.0-alpha.2 (lexical in this lab): True
+^1.0.0 contains 1.0.1-alpha (no pre-release gate): True
+^1.0.0 contains 1.0.0-alpha: False
+
+=== Walkthrough 2: Three-Valued Term Relation ===
+No assignment: INCONCLUSIVE
+Assigned ^1.0.0: SATISFIED
+Assigned =2.0.0: CONTRADICTED
+Assigned >=1.0.0: INCONCLUSIVE
+Assigned >=1.0.0 with 2.0.0 unpublished: SATISFIED
+
+=== Walkthrough 3: Decisions, Derivations, and Backjump ===
+Level after decide root: 1
+Dep range: >=1.0.0, <2.0.0
+Trail length: 2
+Trail length after backjump(0): 0
+Final trail of a two-package solve:
+  L0: root Derivation(=1.0.0) via [1]
+  L1: root Decision=1.0.0
+  L1: dep Derivation(>=1.0.0, <2.0.0) via [2]
+  L2: dep Decision=1.1.0
+Decision level of root: 1 | of dep: 2
+
+=== Walkthrough 4: Unit Propagation on the Root Incompatibility ===
+Conflict: None
+Root range deduced: =1.0.0
+Derivations count: 1
+
+=== Walkthrough 5: Predict-the-Output Registry (app, alpha, beta, shared) ===
+  alpha: 1.0.0
+  app: 1.0.0
+  beta: 1.0.0
+  shared: 1.0.0
+decisions=6, derivations=5, conflicts=1, learned_clauses=0, backjumps=1
+
+=== Walkthrough 6: A Dependency Cycle Resolves ===
+  app: 1.0.0
+  lib-x: 1.0.0
+  lib-y: 1.0.0
+decisions=3, conflicts=0
+
+=== Walkthrough 7: The Dart Specification Examples Through This Solver ===
+Avoiding Conflict During Decision Making: solved bar 1.1.0, foo 1.0.0, root 1.0.0
+  spec outcome reproduced: True
+  decisions=5, conflicts=1, learned_clauses=0, backjumps=1
+Performing Conflict Resolution: solved foo 1.0.0, root 1.0.0
+  spec outcome reproduced: True
+  decisions=7, conflicts=2, learned_clauses=1, backjumps=2
+Conflict Resolution With a Partial Satisfier: no termination: added 'right has no versions matching <1.0.0 || >1.0.0' more than 50 times
+  spec outcome reproduced: False
+  decisions=6, conflicts=1, learned_clauses=0, backjumps=1
+Linear Error Reporting: unsatisfiable
+  spec outcome reproduced: True
+  decisions=4, conflicts=3, learned_clauses=2, backjumps=2
+Branching Error Reporting: unsatisfiable
+  spec outcome reproduced: True
+  decisions=7, conflicts=4, learned_clauses=2, backjumps=3
+
+WALKTHROUGH COMPLETE.

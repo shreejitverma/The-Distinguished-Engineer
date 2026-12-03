@@ -1,0 +1,32 @@
+=== Pass 1: Cold Monorepo Build (Action Cache Misses) ===
+Action: core_math.compile -> CACHE MISS
+Action: analytics_service.package -> CACHE MISS
+Action: worker_node.link -> CACHE MISS
+Outputs cached: 3 artifacts
+
+=== Pass 2: Warm Monorepo Build (Remote Action Cache Hits) ===
+Action: core_math.compile -> CACHE HIT
+Action: analytics_service.package -> CACHE HIT
+Action: worker_node.link -> CACHE HIT
+Action Cache hit verification: 3/3 actions hit, output digests identical
+
+=== Pass 3: Multi-Runner Bitwise Reproducibility Verification ===
+Action: core_math.compile -> CACHE MISS
+Action: analytics_service.package -> CACHE MISS
+Action: worker_node.link -> CACHE MISS
+Action: core_math.compile -> CACHE MISS
+Action: analytics_service.package -> CACHE MISS
+Action: worker_node.link -> CACHE MISS
+Cross-runner digest comparison:
+  matrix.o: Runner-A == Runner-B (MATCH)
+  analytics_service.pyz: Runner-A == Runner-B (MATCH)
+  worker_node: Runner-A == Runner-B (MATCH)
+Negative control (prefix maps and canonical dfile off):
+  matrix.o: Runner-A vs Runner-B (DIVERGE)
+  analytics_service.pyz: Runner-A vs Runner-B (DIVERGE)
+  worker_node: Runner-A vs Runner-B (DIVERGE)
+
+=== Pass 4: Hermetic Sandboxing Fault Injection ===
+Control, run beside the undeclared file: exit 0
+Relative read inside the scratch sandbox: exit 42 (blocked: file never materialized)
+Absolute read inside the scratch sandbox: exit 0 (NOT blocked: a scratch directory is not a mount namespace)

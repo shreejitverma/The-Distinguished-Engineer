@@ -1,0 +1,14 @@
+=== CAPSTONE POSIX SHELL LAB: VERIFICATION SUITE ===
+[TEST 1] Tokenizer & single-pass pipeline parser: PASS
+[TEST 2] Simple command execution & exit propagation: PASS
+[TEST 3] Multi-stage pipeline orchestration: PASS
+[TEST 4] File descriptor redirection (<, >, >>): PASS
+[TEST 5] Process group isolation & setpgid race immunity: PASS
+[TEST 6] Job control state machine (SIGTSTP/SIGCONT/fg/bg): PASS
+[TEST 7] Pipe descriptor closing & deadlock prevention: PASS
+[TEST 8] High-performance posix_spawn with spawn attributes: PASS
+[TEST 9] Explicit redirection overrides the pipe end: PASS
+[TEST 10] Stopped only when all stages stopped; WCONTINUED clears it: PASS
+[INFO] SIGCHLD raised when a stopped job is continued: no
+[TEST 11] Documented tokenizer and parser limits: PASS
+ALL 11 CAPSTONE SHELL TESTS PASSED.
