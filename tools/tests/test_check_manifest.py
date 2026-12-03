@@ -157,6 +157,48 @@ class LabTreeVendoringTest(unittest.TestCase):
                                  capture_output=True, text=True, check=True).stdout
             self.assertEqual(json.loads(out)["vendored_dirs"], 1)
 
+    def test_markdown_inside_a_lab_is_not_audited_as_a_note(self):
+        # A crate README.md inside a lab has no frontmatter, no inbound links, and sits in folders without entry notes;
+        # it must not count as an orphan, a note without frontmatter, an invalid status, or a folder without README.
+        # A note-like file outside a lab (directly in a pillar folder) still does.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            files = {
+                "README.md": f"# Vault\n\n[book]({BOOK}/README.md)\n",
+                f"{BOOK}/README.md": note("moc") + "\n[code](code/README.md)\n",
+                f"{BOOK}/code/README.md": note("moc"),
+                f"{BOOK}/code/11-Arena/capstone_polyglot/crates/tensor-core/README.md": "# tensor-core\n",
+                f"{BOOK}/code/11-Arena/capstone_polyglot/crates/tensor-core/Cargo.toml": "[package]\nname = \"t\"\n",
+            }
+            for rel, text in files.items():
+                (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+                (repo / rel).write_text(text)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                            "commit", "-q", "--no-gpg-sign", "-m", "fixture"], check=True)
+
+            def audit() -> dict:
+                out = subprocess.run([sys.executable, str(AUDIT_TOOL), "--repo", str(repo), "--out", "-", "--json"],
+                                     capture_output=True, text=True, check=True).stdout
+                return json.loads(out)
+
+            s = audit()
+            for key in ("orphans", "no_frontmatter", "invalid_status", "folders_without_readme"):
+                self.assertEqual(s[key], 0, key)
+            stray = repo / BOOK / "code/Stray-Note.md"
+            stray.write_text("# stray\n")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            s = audit()
+            self.assertEqual(s["no_frontmatter"], 1)
+            self.assertEqual(s["orphans"], 1)
+            pillar_note = repo / BOOK / "code/11-Arena/Stray.md"
+            pillar_note.write_text("# pillar stray\n")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            s = audit()
+            self.assertEqual(s["no_frontmatter"], 2)
+            self.assertEqual(s["orphans"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

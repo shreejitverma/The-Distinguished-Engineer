@@ -63,3 +63,4 @@ CI runs the same `lint` and `test` commands from `.no-mistakes.yaml` (`.github/w
 `AUDIT.md` is generated, so never edit it by hand; re-run the script after structural changes.
 Links resolve the way Obsidian resolves them: wikilinks by vault path or unique basename, Markdown links relative to the note and then to the vault root, and links inside code are ignored.
 Links in `_Templates/` folders are neither checked nor repaired, because Templater placeholders only resolve in the notes a template creates.
+Markdown inside a lab (`18-Developer-Toolchain/code/<pillar>/<lab>/...`, such as a crate `README.md`) is lab content, not a note (`audit_vault.py` `is_lab_content`): its links are still checked, but it is skipped by the orphan, frontmatter, `status`, and entry-note checks, by `build_mocs.py`, and by `add_frontmatter.py`; Markdown directly under `code/` or `code/<pillar>/`, such as `code/README.md`, stays a note.

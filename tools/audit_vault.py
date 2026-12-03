@@ -43,9 +43,17 @@ TEMPLATE_RE = re.compile(r"(^|/)_Templates/")
 NON_KNOWLEDGE_RE = re.compile(r"^(tools|\.github)/|/_Templates/|(^|/)SUMMARY\.md$|^[^/]+$")
 
 
+def is_lab_content(path: str) -> bool:
+    """A file inside a lab of a lab tree (<tree>/<pillar>/<lab>/...), such as a crate README.md its Cargo.toml names:
+    lab content, not a note. The tree's own entry note (<tree>/README.md) is a note; tools/check_manifest.py and
+    18-Developer-Toolchain/STYLE.md draw the same line."""
+    return any(path.startswith(t) and len(PurePosixPath(path[len(t):]).parts) >= 3 for t in LAB_TREES)
+
+
 def is_knowledge_note(path: str) -> bool:
-    """Notes that carry the vault frontmatter schema: not archived, templates, generated, or repo metadata."""
-    return path.endswith(".md") and not ARCHIVED_RE.search(path) and not NON_KNOWLEDGE_RE.search(path)
+    """Notes that carry the vault frontmatter schema: not archived, templates, generated, repo metadata, or lab content."""
+    return (path.endswith(".md") and not ARCHIVED_RE.search(path) and not NON_KNOWLEDGE_RE.search(path)
+            and not is_lab_content(path))
 
 FENCE_RE = re.compile(r"^(\s*)(`{3,}|~{3,})")
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
@@ -333,6 +341,8 @@ def main() -> int:
     # 4. Folders without a README-like entry note (folders that hold notes, depth <= 3).
     note_dirs: set[str] = set()
     for f in md_files:
+        if is_lab_content(f):
+            continue  # a lab's own Markdown does not make its folders note folders that need an entry note
         parts = PurePosixPath(f).parent.parts
         for d in range(1, min(len(parts), 3) + 1):
             note_dirs.add("/".join(parts[:d]))
