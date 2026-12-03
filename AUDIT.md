@@ -1,6 +1,6 @@
 # Vault Audit
 
-Generated 2026-11-29 by `python3 tools/audit_vault.py` over git-tracked files.
+Generated 2026-12-03 by `python3 tools/audit_vault.py` over git-tracked files.
 Re-run the script after every structural change; this file is its output and should not be hand-edited.
 0 files in private locations (`tools/private_paths.py`) are excluded; `tools/audit_pii.py` inventories them into a private path.
 
@@ -8,9 +8,9 @@ Re-run the script after every structural change; this file is its output and sho
 
 | Check | Result |
 | :--- | ---: |
-| Tracked files | 21101 |
-| Markdown notes | 3348 |
-| Internal links checked | 45154 |
+| Tracked files | 21130 |
+| Markdown notes | 3349 |
+| Internal links checked | 45333 |
 | Broken links (links into private locations are not counted) | 0 |
 | Wikilink aliases that split a table cell | 0 |
 | Broken wikilinks fixable by unique basename | 0 |
@@ -30,10 +30,10 @@ Re-run the script after every structural change; this file is its output and sho
 
 | Folder | Files | Notes | Code | Papers | Other | MB | Last touched |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `(root)` | 11 | 6 | 0 | 0 | 5 | 0.1 | 2026-11-09 |
+| `(root)` | 11 | 6 | 0 | 0 | 5 | 0.1 | 2026-12-02 |
 | `.github` | 1 | 0 | 0 | 0 | 1 | 0.0 | 2026-11-08 |
 | `.obsidian` | 45 | 0 | 0 | 0 | 45 | 0.0 | 2026-10-21 |
-| `00-Start-Here` | 6 | 5 | 0 | 0 | 1 | 0.0 | 2026-11-08 |
+| `00-Start-Here` | 6 | 5 | 0 | 0 | 1 | 0.0 | 2026-12-02 |
 | `01-CS-Foundations` | 507 | 262 | 141 | 0 | 104 | 4.7 | 2026-11-06 |
 | `02-Programming-Languages` | 5828 | 818 | 2860 | 466 | 1684 | 112.2 | 2026-11-22 |
 | `03-Data-Structures-Algorithms` | 8293 | 185 | 7988 | 0 | 120 | 17.3 | 2026-10-25 |
@@ -51,11 +51,11 @@ Re-run the script after every structural change; this file is its output and sho
 | `15-Technical-Whitepapers` | 44 | 44 | 0 | 0 | 0 | 0.3 | 2026-10-25 |
 | `16-Interview-Command-Center` | 51 | 51 | 0 | 0 | 0 | 0.1 | 2026-10-25 |
 | `17-Cloud-AI-Engineering` | 162 | 162 | 0 | 0 | 0 | 9.8 | 2026-11-01 |
-| `18-Developer-Toolchain` | 1339 | 343 | 675 | 0 | 321 | 25.0 | 2026-11-28 |
-| `19-Shell-and-Unix-Engineering` | 2061 | 406 | 1018 | 0 | 637 | 26.7 | 2026-11-29 |
-| `20-API-Engineering` | 1231 | 404 | 821 | 0 | 6 | 35.6 | 2026-11-29 |
+| `18-Developer-Toolchain` | 1367 | 344 | 693 | 0 | 330 | 25.5 | 2026-12-03 |
+| `19-Shell-and-Unix-Engineering` | 2062 | 406 | 1018 | 0 | 638 | 26.7 | 2026-12-03 |
+| `20-API-Engineering` | 1231 | 404 | 821 | 0 | 6 | 35.6 | 2026-12-03 |
 | `CS-Subjects` | 1 | 1 | 0 | 0 | 0 | 0.0 | 2026-09-21 |
-| `tools` | 28 | 1 | 25 | 0 | 2 | 0.3 | 2026-11-22 |
+| `tools` | 28 | 1 | 25 | 0 | 2 | 0.3 | 2026-12-02 |
 
 ## 2. Duplicate and overlapping sections
 
@@ -126,7 +126,7 @@ Re-run the script after every structural change; this file is its output and sho
 | `04-System-Design/design-patterns-java` | `04-System-Design/design-questions` | 59 | 44% |
 | `03-Data-Structures-Algorithms/01-Topics` | `03-Data-Structures-Algorithms/02-Practice-Platforms` | 103 | 11% |
 | `02-Programming-Languages/Python` | `03-Data-Structures-Algorithms/01-Topics` | 84 | 9% |
-| `18-Developer-Toolchain/code` | `19-Shell-and-Unix-Engineering/labs` | 25 | 7% |
+| `18-Developer-Toolchain/code` | `19-Shell-and-Unix-Engineering/labs` | 25 | 6% |
 | `02-Programming-Languages/C++` | `03-Data-Structures-Algorithms/01-Topics` | 16 | 3% |
 | `02-Programming-Languages/Python` | `18-Developer-Toolchain/code` | 10 | 3% |
 | `02-Programming-Languages/C++` | `02-Programming-Languages/Python` | 11 | 2% |
