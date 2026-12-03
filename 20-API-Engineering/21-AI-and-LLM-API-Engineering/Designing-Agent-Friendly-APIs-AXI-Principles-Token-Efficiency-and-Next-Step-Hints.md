@@ -766,7 +766,6 @@ Next: [[AI-Gateway-Engineering-Semantic-Caching-Provider-Fallbacks-and-Guardrail
 
 See also:
 
-Across the vault: [[Agent-Friendly-Output-and-Errors]].
 - [[Batch-and-Asynchronous-Inference-APIs-JSONL-Uploads-and-LRO-Completion]]
 - [[Multimodal-API-Design-Chunked-Audio-WebSockets-and-Content-Addressed-Blobs]]
 - [[Propagating-Client-Disconnects-to-Cancel-Upstream-GPU-Inference]]
@@ -775,6 +774,8 @@ Across the vault: [[Agent-Friendly-Output-and-Errors]].
 - [[Structured-Output-Contracts-JSON-Schema-Subsets-for-Constrained-Decoding]]
 - [[Token-Aware-Rate-Limiting-Pre-Flight-Reservation-and-Post-Stream-Reconciliation]]
 - Lab: `labs/tests/f21_ai_and_llm_api_engineering/test_designing_agent_friendly_apis_axi_principles_token_efficiency_and_next_step_hints.py`
+
+Across the vault: [[Agent-Friendly-Output-and-Errors]].
 
 ## Further reading
 

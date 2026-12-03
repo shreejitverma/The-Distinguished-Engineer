@@ -585,7 +585,6 @@ Next: [[Shell-Grammar]]
 
 See also:
 
-Across the vault: [[Shell-Parsing-Tokenization-and-Expansion-Order]].
 - [[Aliases]]
 - [[Quoting-Backslash-Single-and-Double]]
 - [[Dollar-Single-Quotes]]
@@ -598,6 +597,8 @@ Across the vault: [[Shell-Parsing-Tokenization-and-Expansion-Order]].
 - [[Redirection-Order-and-Semantics]]
 - [[Simple-Commands-and-Assignment-Prefixes]]
 - [[POSIX-2024-Changes]]
+
+Across the vault: [[Shell-Parsing-Tokenization-and-Expansion-Order]].
 
 ## Further reading
 

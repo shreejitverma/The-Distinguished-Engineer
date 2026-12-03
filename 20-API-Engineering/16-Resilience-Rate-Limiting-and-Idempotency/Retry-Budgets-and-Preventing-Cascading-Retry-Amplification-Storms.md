@@ -650,7 +650,6 @@ Next:
 
 See also:
 
-Across the vault: [[Retries-Backoff-and-Jitter]].
 - [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/08-Microservices-and-Messaging]]
 - [[Timeout-Taxonomy-Connect-Read-Write-Pool-and-Deadline-Propagation]]
 - [[Load-Shedding-Priority-Traffic-Classes-and-LIFO-Queue-Management]]
@@ -658,6 +657,8 @@ Across the vault: [[Retries-Backoff-and-Jitter]].
 - [[Adaptive-Concurrency-Limits-Littles-Law-Vegas-and-Gradient2]]
 - [[Idempotency-Key-Header-Specification-and-State-Machine-Draft-08]]
 - Lab: `labs/tests/f16_resilience_rate_limiting_and_idempotency/test_retry_budgets_and_preventing_cascading_retry_amplification_storms.py`
+
+Across the vault: [[Retries-Backoff-and-Jitter]].
 
 ## Further reading
 
