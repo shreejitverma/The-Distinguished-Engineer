@@ -146,7 +146,7 @@ sources: []
 
 - The `> [!summary] Scope` callout is one short paragraph, one sentence per line.
 - `## Related` always carries a `Prerequisites:` line.
-- `Next:`, `See also:`, and `Lab:` appear only where they apply: a following note, a real overlapping note, or a runnable lab.
+- `Next:`, `See also:`, `Across the vault:`, and `Lab:` appear only where they apply: a following note, a real overlapping note, an overlapping note in another book, or a runnable lab.
 - A `Lab:` line carries a `(requires: ...)` suffix listing every requirement from section 8 that the lab needs, and none when it runs on the recording platform as is.
 - A seed may leave `sources: []` empty until its prose is written.
 
