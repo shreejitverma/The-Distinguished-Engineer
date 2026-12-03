@@ -527,6 +527,8 @@ Next: [[mktemp]]
 
 See also: [[Four-Userlands-GNU-BSD-BusyBox-uutils]], [[Userland-Portability-Traps]], [[Locale-and-LC_ALL]], [[Simple-Commands-and-Assignment-Prefixes]], [[Bash-3-2-on-macOS]], [[timeout]], [[Command-Injection]]
 
+Across the vault: [[Chapter_35_The_Anatomy_of_Time_datetime_zoneinfo]].
+
 ## Further reading
 
 - [POSIX.1-2024 XCU date](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/date.html) - the whole portable contract, including what is not there.

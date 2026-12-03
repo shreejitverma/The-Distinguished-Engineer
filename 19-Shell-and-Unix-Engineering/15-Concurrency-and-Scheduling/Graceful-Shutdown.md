@@ -443,6 +443,8 @@ Next: [[cron]]
 
 See also: [[Background-Jobs-and-wait]], [[Bounded-Job-Pools]], [[Overlap-Prevention-and-Missed-Runs]], [[systemd-Timers]], [[launchd]]
 
+Across the vault: [[Graceful-Shutdown-SIGTERM-Drain-Windows-and-Kubernetes-PreStop-Hooks]].
+
 ## Further reading
 
 - POSIX.1-2024 XCU 2.12 Signals and Error Handling: the two deferral rules this note rests on (pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html).

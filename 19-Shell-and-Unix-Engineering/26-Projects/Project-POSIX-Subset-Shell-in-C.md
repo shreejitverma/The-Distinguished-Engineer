@@ -568,6 +568,8 @@ Prerequisites: [[Processes-fork-exec-and-wait]], [[Shell-Grammar]], [[Expansion-
 Next: [[Project-Production-CLI-in-Bash]]
 See also: [[How-to-Write-a-Shell]], [[Token-Recognition]], [[Here-Documents]], [[Field-Splitting-and-IFS]], [[Redirection-Order-and-Semantics]], [[Pipelines-and-And-Or-Lists]], [[Special-Built-ins-versus-Utilities]], [[Command-Search-and-PATH]], [[errexit-Semantics-and-Exceptions]], [[Subshells-and-the-Execution-Environment]], [[Signals-Dispositions-Masks-and-Delivery]], [[Close-on-Exec-and-Descriptor-Inheritance]], [[Job-Control-Signals]], [[Posix-Spawn-and-Vfork]], [[Cross-Shell-CI-Matrices]], [[Project-Legacy-Script-Rescue]], [[Project-Multi-Gigabyte-Pipeline]], [[Project-Upstream-Contribution]]
 
+Across the vault: [[Rebuild-a-Minimal-Shell-With-Job-Control]].
+
 ## Further reading
 
 - POSIX.1-2024 XCU chapter 2, Shell Command Language: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html - the normative source for every expansion, redirection, execution, and error rule used here.

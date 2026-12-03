@@ -509,6 +509,8 @@ Next: [[zoxide]]
 
 See also: [[Startup-File-Decision-Table]], [[PATH-Management-and-path_helper]], [[Prompt-Design-and-Performance]], [[Nix-home-manager]], [[Dotfiles-Managers]], [[Dollar-Single-Quotes]], [[The-eval-Builtin]], [[Environment-Variables-and-Inheritance]], [[Variable-Contexts-and-Exported-Functions]]
 
+Across the vault: [[Dotfiles-Nix-Direnv-Mise-and-Devcontainers]].
+
 ## Further reading
 
 - direnv source, tag v2.37.1, `internal/cmd/rc.go`: `Load`, `Allowed`, `findUp`, the whole approval and evaluation path in one file.

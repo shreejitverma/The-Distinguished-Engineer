@@ -556,4 +556,5 @@ Then read [[Drill-Supply-Chain-Exploit-and-Fix-Dependency-Confusion]] for the re
 
 - Prerequisites: [[Reproducible-Builds-as-a-Security-Control]]
 - Next: [[Drill-Supply-Chain-Exploit-and-Fix-Dependency-Confusion]]
+- Across the vault: [[xz-Utils-Backdoor]].
 - Lab: `code/08-Software-Supply-Chain/tarball_backdoor_detection/` (requires: linux)

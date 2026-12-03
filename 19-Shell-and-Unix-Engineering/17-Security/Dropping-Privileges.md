@@ -906,6 +906,8 @@ Next: [[Secrets-in-argv-env-and-History]]
 
 See also: [[setuid-and-Interpreted-Scripts]], [[Shell-Threat-Model]], [[Temporary-File-Attacks]], [[Sandboxing-Scripts]], [[BASH_ENV-and-ENV]]
 
+Across the vault: [[Proc-Filesystem-and-Process-Credentials]].
+
 ## Further reading
 
 - [POSIX.1-2024: setresuid](https://pubs.opengroup.org/onlinepubs/9799919799/functions/setresuid.html) - Formal IEEE/Open Group specification for atomic real, effective, and saved user ID manipulation.

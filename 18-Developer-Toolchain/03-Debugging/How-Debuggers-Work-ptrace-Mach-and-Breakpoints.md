@@ -1144,3 +1144,4 @@ if __name__ == "__main__":
 - Next: [[Remote-Debugging-gdbserver-lldb-server-and-RSP]]
 - Lab: `code/03-Debugging/ptrace_breakpoints/` (requires: linux)
 - See also: [[01-CS-Foundations/Operating-Systems/GIOS/Part-2-Process-Thread-Management/P2L1-Processes-and-Process-Management|P2L1 Processes and Process Management]], [[19-Shell-and-Unix-Engineering/12-Linux-System-Interfaces/System-Calls-and-strace|System Calls and strace]], [[Rebuild-Lab-ptrace-Debugger-with-DWARF-Backtrace]], [[Cpp-GDB-and-LLDB-Expert-Guide]], [[Cpp-Debugging-Optimized-Code]]
+- Across the vault: [[strace-for-Incidents]].

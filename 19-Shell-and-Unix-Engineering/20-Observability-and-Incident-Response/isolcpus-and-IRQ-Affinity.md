@@ -609,6 +609,8 @@ Next: [[Runbooks-as-Tested-Scripts]]
 
 See also: [[14-Low-Latency-Systems/01 - Market & Microstructure Fundamentals/Drill - 05 Diagnosing Production OS Jitter|Drill: diagnosing production OS jitter]], [[perf-from-the-Shell]], [[vmstat-iostat-and-mpstat]], [[The-proc-Filesystem]], [[Kernel Boot Parameters for Core Isolation]], [[Interrupt Routing and MSI-X Tuning]]
 
+Across the vault: [[Lab - 05 Production Core Isolation and Jitter Measurement]].
+
 ## Further reading
 
 - `Documentation/admin-guide/cpu-isolation.rst` (kernel.org): the definition of housekeeping, the isolation features and their costs, the checklist, and a traced full-isolation example.

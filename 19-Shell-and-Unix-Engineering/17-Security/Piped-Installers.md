@@ -467,6 +467,8 @@ Next: [[Supply-Chain-Pinning-and-Verification]]
 
 See also: [[Shell-Threat-Model]], [[xz-Utils-Backdoor]], [[Sandboxing-Scripts]], [[sudo-and-sudoers]], [[Dropping-Privileges]], [[pipefail-and-PIPESTATUS]], [[Pipelines-and-And-Or-Lists]], [[Here-Documents]], [[Pipes-and-FIFOs]], [[SIGPIPE-and-EPIPE]], [[Exit-Status-and-Wait-Status]], [[dev-fd-and-dev-stdin]], [[curl-in-Depth]], [[HTTP-Retries-and-Timeouts-with-curl]]
 
+Across the vault: [[Case-Study-Codecov-Bash-Uploader-and-TJ-Actions]].
+
 ## Further reading
 
 - POSIX.1-2024 Shell Command Language, https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html: XCU 2.3 (execute each `complete_command` before the next is parsed), 2.7.4 (here-document at end of input), 2.8.1 (syntax errors), 2.9.2 (`pipefail`).

@@ -489,6 +489,8 @@ Next: [[Mutual-TLS-mTLS-Handshake-and-SPIFFE-Identity]]
 
 See also: [[API-Authentication-and-Authorization]], [[TLS-1-3-Handshake-Cipher-Suites-and-ALPN-RFC-9846]], [[HTTP-2-Connection-Coalescing-and-421-Misdirected-Request]], [[Outbound-Connection-Pools-Limits-and-DNS-TTL-Staleness]], [[Client-Cert-Header-and-TLS-Terminating-Proxies-RFC-9440]]
 
+Across the vault: [[openssl-s_client-and-TLS-Debugging]].
+
 - Lab: `labs/tests/f02_tls_connections_and_intermediaries/test_x509_certificates_chain_validation_san_and_ocsp_stapling.py`
 
 ## Further reading

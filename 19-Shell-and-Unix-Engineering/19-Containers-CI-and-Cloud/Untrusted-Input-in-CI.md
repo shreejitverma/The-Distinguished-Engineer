@@ -544,6 +544,8 @@ Next: [[AWS-CLI-Scripting]]
 
 See also: [[Command-Injection]], [[Argument-Injection-and-Double-Dash]], [[Hostile-Filenames]], [[BASH_ENV-and-ENV]], [[PATH-Hijacking]], [[eval-and-sh-c]], [[The-eval-Builtin]], [[IFS-Attacks]], [[printf-versus-echo]], [[Field-Splitting-and-IFS]], [[Quoting-Backslash-Single-and-Double]], [[find-print0-and-exec-Plus]], [[xargs-and-Argument-Batching]], [[Entrypoint-Script-Patterns]], [[Zsh-versus-POSIX]]
 
+Across the vault: [[Audit-and-Harden-a-GitHub-Actions-Release-Pipeline]], [[Case-Study-Codecov-Bash-Uploader-and-TJ-Actions]].
+
 ## Further reading
 
 - GitHub docs, "Script injections" (concept page): the authoritative statement that expressions are evaluated and substituted before the script runs, with the `a"; ls $GITHUB_WORKSPACE"` example.

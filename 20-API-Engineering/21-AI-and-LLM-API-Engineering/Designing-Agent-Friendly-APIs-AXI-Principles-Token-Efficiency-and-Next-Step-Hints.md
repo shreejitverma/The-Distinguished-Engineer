@@ -765,6 +765,8 @@ Prerequisites: [[Model-Context-Protocol-MCP-Architecture-JSON-RPC-Transports-and
 Next: [[AI-Gateway-Engineering-Semantic-Caching-Provider-Fallbacks-and-Guardrail-Pipelines]]
 
 See also:
+
+Across the vault: [[Agent-Friendly-Output-and-Errors]].
 - [[Batch-and-Asynchronous-Inference-APIs-JSONL-Uploads-and-LRO-Completion]]
 - [[Multimodal-API-Design-Chunked-Audio-WebSockets-and-Content-Addressed-Blobs]]
 - [[Propagating-Client-Disconnects-to-Cancel-Upstream-GPU-Inference]]

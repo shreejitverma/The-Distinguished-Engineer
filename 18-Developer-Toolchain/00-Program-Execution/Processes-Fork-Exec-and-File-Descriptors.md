@@ -772,4 +772,5 @@ timeout 20 ./drill_fork_deadlock; echo "exit=$?"
 - Prerequisites: none
 - Next: [[Signals-Process-Groups-Sessions-and-Job-Control]]
 - See also: [[01-CS-Foundations/Operating-Systems/GIOS/Part-2-Process-Thread-Management/P2L1-Processes-and-Process-Management|P2L1 Processes and Process Management]], [[19-Shell-and-Unix-Engineering/01-Unix-Process-Model/Processes-fork-exec-and-wait|Processes fork exec and wait]], [[19-Shell-and-Unix-Engineering/01-Unix-Process-Model/Posix-Spawn-and-Vfork|Posix Spawn and Vfork]], [[19-Shell-and-Unix-Engineering/01-Unix-Process-Model/Close-on-Exec-and-Descriptor-Inheritance|Close on Exec and Descriptor Inheritance]]
+- Across the vault: [[File-Descriptors-and-Open-File-Descriptions]].
 - Lab: `code/00-Program-Execution/fork_exec_fd/` (requires: linux)

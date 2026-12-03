@@ -690,6 +690,8 @@ Next: [[Untrusted-Input-in-CI]]
 
 See also: [[Shell-Threat-Model]], [[Command-Injection]], [[eval-and-sh-c]], [[Argument-Injection-and-Double-Dash]], [[Hostile-Filenames]], [[PATH-Hijacking]], [[IFS-Attacks]], [[BASH_ENV-and-ENV]], [[Shellshock]], [[Temporary-File-Attacks]], [[sudo-and-sudoers]], [[Dropping-Privileges]], [[Secrets-in-argv-env-and-History]], [[Piped-Installers]], [[Supply-Chain-Pinning-and-Verification]], [[xz-Utils-Backdoor]], [[Resource-Limits-and-ulimit]], [[Environment-Variables-and-Inheritance]], [[Close-on-Exec-and-Descriptor-Inheritance]], [[Sessions-Process-Groups-and-Controlling-Terminals]], [[seccomp]], [[Namespaces-from-the-Shell-unshare-and-nsenter]], [[Mounts-and-Mount-Namespaces]], [[cgroups-v2-from-the-Shell]], [[Linux-Capabilities]], [[systemd-Units-for-Scripts]], [[Timeouts-in-Scripts]], [[timeout]], [[Permissions-umask-and-Special-Bits]]
 
+Across the vault: [[Sandboxing-and-Hermetic-Execution-Internals]].
+
 ## Further reading
 
 - POSIX.1-2024 XCU 2.13 Shell Execution Environment and 2.9.1.6 Non-built-in Utility Execution (https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): the inherited state a launcher can set, and the unspecified treatment of invalid environment names.

@@ -583,6 +583,8 @@ Next: [[tr-cut-and-paste]]
 
 See also: [[Here-Documents]], [[Command-Substitution]], [[Quoting-Backslash-Single-and-Double]], [[SIGPIPE-and-EPIPE]], [[Signals-Dispositions-Masks-and-Delivery]], [[Exit-Status-and-Wait-Status]], [[Exit-Code-Contracts]], [[pipefail-and-PIPESTATUS]], [[Environment-Variables-and-Inheritance]], [[env-and-Shebang-Tricks]], [[Processes-fork-exec-and-wait]], [[CSV-Quoting-and-Edge-Cases]], [[Command-Injection]], [[Argument-Injection-and-Double-Dash]], [[Locale-and-LC_ALL]], [[Unicode-and-UTF-8-in-Text-Tools]], [[awk-Language]], [[awk-Implementations]], [[POSIX-Leftmost-Longest-Matching]], [[BRE-ERE-and-PCRE]], [[Regex-Engines-NFA-DFA-and-Backtracking]], [[ReDoS]], [[xargs-and-Argument-Batching]], [[When-to-Stop-Using-Text-Tools]]
 
+Across the vault: [[Chapter_37_OS_Services_Signal_Handling_and_Subprocesses]].
+
 ## Further reading
 
 - POSIX.1-2024 Shell Command Language, 2.7.4 Here-Document, 2.6.3 Command Substitution, 2.8.2 Exit Status for Commands, and 2.12 Signals and Error Handling: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html - the contract every claim about here-documents, statuses, and signal inheritance rests on.

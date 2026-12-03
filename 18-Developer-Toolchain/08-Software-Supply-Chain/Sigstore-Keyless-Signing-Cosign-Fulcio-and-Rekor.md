@@ -810,4 +810,5 @@ Move from the deprecated cosign flags to the bundle flow before v4 removes them,
 - Prerequisites: [[In-Toto-Layouts-Link-Metadata-and-DSSE-Attestations]]
 - Next: [[SBOM-Standards-SPDX-CycloneDX-and-VEX]]
 - See also: [[17-Cloud-AI-Engineering/Volume_08_Security_Identity_and_the_Data_Perimeter/Chapter_05_Software_Supply_Chain_Security_SLSA_and_Sigstore|Chapter_05_Software_Supply_Chain_Security_SLSA_and_Sigstore]]
+- Across the vault: [[Supply-Chain-Pinning-and-Verification]].
 - Lab: none

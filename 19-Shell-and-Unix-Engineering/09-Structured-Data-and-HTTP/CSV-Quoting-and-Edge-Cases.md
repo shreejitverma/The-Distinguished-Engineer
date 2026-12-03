@@ -543,6 +543,8 @@ Next: [[Miller]]
 
 See also: [[When-to-Stop-Using-Text-Tools]], [[sqlite3-from-the-Shell]], [[DuckDB-from-the-Shell]], [[xsv-and-qsv]], [[Field-Splitting-and-IFS]]
 
+Across the vault: [[Chapter_40_Delimited_and_Configuration_Files_csv_configparser]].
+
 API Engineering goes deeper in [[20-API-Engineering/README|API Engineering]]: [[20-API-Engineering/01-HTTP-Semantics-and-Wire-Protocols/README|HTTP Semantics and Wire Protocols]], [[20-API-Engineering/05-Pagination-Filtering-and-Query-Patterns/README|Pagination Filtering and Query Patterns]]; start with [[Content-Negotiation-Media-Types-and-Charsets]].
 
 ## Further reading

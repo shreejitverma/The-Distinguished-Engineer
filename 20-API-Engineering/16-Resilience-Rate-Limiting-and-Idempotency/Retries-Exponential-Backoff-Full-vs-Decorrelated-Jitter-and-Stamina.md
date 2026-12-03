@@ -777,6 +777,8 @@ Next: [[Retry-Budgets-and-Preventing-Cascading-Retry-Amplification-Storms]]
 
 See also: [[HTTP-Retries-and-Timeouts-with-curl]], [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/05-REST-API-Design]], [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/16-Asyncio-Deep-Dive]]
 
+Across the vault: [[Retries-Backoff-and-Jitter]].
+
 - Lab: `labs/tests/f16_resilience_rate_limiting_and_idempotency/test_retries_exponential_backoff_full_vs_decorrelated_jitter_and_stamina.py`
 
 ## Further reading

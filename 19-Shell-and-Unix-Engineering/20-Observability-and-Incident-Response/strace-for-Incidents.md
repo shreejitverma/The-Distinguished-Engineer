@@ -525,6 +525,8 @@ Next: [[perf-from-the-Shell]]
 
 See also: [[System-Inspection-and-Syscall-Tracing-From-the-Shell]], [[System-Calls-and-strace]], [[seccomp]], [[bpftrace-One-Liners]], [[ps-and-Process-States]], [[lsof]], [[Runbooks-as-Tested-Scripts]]
 
+Across the vault: [[How-Debuggers-Work-ptrace-Mach-and-Breakpoints]].
+
 ## Further reading
 
 - strace(1), the `strace` development tree manual, https://github.com/strace/strace/blob/master/doc/strace.1.in - the authoritative option list, including `--seccomp-bpf`, tampering, and BUGS.

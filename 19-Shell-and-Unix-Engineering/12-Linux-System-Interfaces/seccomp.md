@@ -501,6 +501,8 @@ Next: [[Init-Systems-SysV-and-systemd]]
 
 See also: [[System-Calls-and-strace]], [[Namespaces-from-the-Shell-unshare-and-nsenter]], [[cgroups-v2-from-the-Shell]], [[systemd-Units-for-Scripts]], [[Exit-Status-and-Wait-Status]], [[The-proc-Filesystem]], [[Signals-Dispositions-Masks-and-Delivery]]
 
+Across the vault: [[Sandboxing-and-Hermetic-Execution-Internals]].
+
 ## Further reading
 
 - `seccomp(2)` (https://man7.org/linux/man-pages/man2/seccomp.2.html): the operations, flags, action precedence, error list, caveats and a complete example filter.

@@ -649,6 +649,8 @@ Next:
 - [[Circuit-Breakers-State-Machines-Half-Open-Probing-and-When-Not-to-Use-Them]]
 
 See also:
+
+Across the vault: [[Retries-Backoff-and-Jitter]].
 - [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/08-Microservices-and-Messaging]]
 - [[Timeout-Taxonomy-Connect-Read-Write-Pool-and-Deadline-Propagation]]
 - [[Load-Shedding-Priority-Traffic-Classes-and-LIFO-Queue-Management]]

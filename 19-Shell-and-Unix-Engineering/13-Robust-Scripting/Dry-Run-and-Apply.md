@@ -704,6 +704,8 @@ Prerequisites: [[Logging-from-Scripts]]
 Next: [[Safe-rm-and-Destructive-Operations]]
 
 See also:
+
+Across the vault: [[Dry-Run-and-Validate-Only-Requests-AIP-163]].
 - [[Idempotent-Scripts]]
 - [[Argument-Parsing-and-CLI-Design]]
 - [[Exit-Code-Contracts]]

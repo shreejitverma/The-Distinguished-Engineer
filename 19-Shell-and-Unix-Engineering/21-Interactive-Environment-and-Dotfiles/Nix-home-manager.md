@@ -528,6 +528,8 @@ Next: [[direnv]]
 
 See also: [[13-Agentic-AI/Agentic-Harness/components/dotfiles-nix|dotfiles-nix]], [[PATH-Management-and-path_helper]], [[Writing-zsh-Completions]], [[Prompt-Design-and-Performance]]
 
+Across the vault: [[Nix-Store-Derivations-and-Flakes-Internals]].
+
 ## Further reading
 
 - Home Manager manual, Activation: https://nix-community.github.io/home-manager/internals/activation.html - the contract between driver and `activate`, `gen-version`, and the module modes.

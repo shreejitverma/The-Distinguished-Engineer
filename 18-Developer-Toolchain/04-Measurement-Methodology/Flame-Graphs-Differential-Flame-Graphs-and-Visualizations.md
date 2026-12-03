@@ -638,3 +638,4 @@ Decision rules:
 - Prerequisites: [[Sampling-vs-Instrumentation-Skid-and-Safepoint-Bias]]
 - Next: [[Performance-Regression-Detection-in-CI]]
 - See also: [[15-Technical-Whitepapers/01-Systems-Performance-and-Tracing/Brendan-Gregg-Performance-Canon|Brendan Gregg Performance Canon]], [[Off-CPU-Analysis-Thread-States-and-Causal-Profiling]], [[Statistics-for-Benchmarks-Coordinated-Omission-and-HDR-Histograms]], [[Linux-perf-in-Depth-and-perf-c2c]], [[Stack-Unwinding-CFI-and-Exception-ABI]], [[Rebuild-Lab-Sampling-Profiler-to-Folded-Stacks]]
+- Across the vault: [[perf-from-the-Shell]].

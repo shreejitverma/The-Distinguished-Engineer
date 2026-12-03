@@ -550,6 +550,8 @@ Next: [[Namespaces-from-the-Shell-unshare-and-nsenter]]
 
 See also: [[How-Debuggers-Work-ptrace-Mach-and-Breakpoints]], [[seccomp]], [[Linux-Capabilities]], [[sysctl-and-proc-sys]], [[File-Descriptors-and-Open-File-Descriptions]], [[Async-Signal-Safety]]
 
+Across the vault: [[System-Inspection-and-Syscall-Tracing-From-the-Shell]], [[Chapter_98_System_Calls_the_vDSO_and_Syscall_Overhead]].
+
 ## Further reading
 
 - [strace(1)](https://man7.org/linux/man-pages/man1/strace.1.html): the authoritative option list, including `--inject`, `--seccomp-bpf`, and the BUGS section.

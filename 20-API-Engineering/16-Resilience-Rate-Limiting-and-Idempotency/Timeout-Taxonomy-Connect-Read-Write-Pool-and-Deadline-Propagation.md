@@ -618,6 +618,8 @@ Next: [[Retries-Exponential-Backoff-Full-vs-Decorrelated-Jitter-and-Stamina]]
 
 See also: [[HTTP-Retries-and-Timeouts-with-curl]], [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/05-REST-API-Design]], [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/16-Asyncio-Deep-Dive]], [[Circuit-Breakers-State-Machines-Half-Open-Probing-and-When-Not-to-Use-Them]], [[Load-Shedding-Priority-Traffic-Classes-and-LIFO-Queue-Management]]
 
+Across the vault: [[Timeouts-in-Scripts]].
+
 - Lab: `labs/tests/f16_resilience_rate_limiting_and_idempotency/test_timeout_taxonomy_connect_read_write_pool_and_deadline_propagation.py`
 
 ## Further reading

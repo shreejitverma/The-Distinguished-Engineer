@@ -590,6 +590,8 @@ Next: [[ps-and-Process-States]]
 
 See also: [[Analyze-Gigabyte-Terminal-Logs]], [[top-and-Load-Average]], [[vmstat-iostat-and-mpstat]], [[ss-and-Socket-States]], [[strace-for-Incidents]], [[perf-from-the-Shell]], [[bpftrace-One-Liners]], [[lsof]], [[journalctl-Queries]], [[macOS-Diagnostics]], [[Runbooks-as-Tested-Scripts]]
 
+Across the vault: [[USE-RED-and-Systems-Performance-Methodologies]].
+
 ## Further reading
 
 - Netflix Performance Engineering (Gregg), "Linux Performance Analysis in 60,000 Milliseconds", 2015-11-30, https://www.brendangregg.com/Articles/Netflix_Linux_Perf_Analysis_60s.pdf - the origin of the ten commands and their reading rules.

@@ -541,6 +541,8 @@ Next: [[isolcpus-and-IRQ-Affinity]]
 
 See also: [[top-and-Load-Average]], [[ps-and-Process-States]], [[perf-from-the-Shell]], [[vmstat-iostat-and-mpstat]], [[Sixty-Second-Linux-Analysis]], [[Runbooks-as-Tested-Scripts]], [[Resource-Limits-and-ulimit]], [[Processes-fork-exec-and-wait]], [[The-proc-Filesystem]], [[Signals-Dispositions-Masks-and-Delivery]]
 
+Across the vault: [[Linux Thread Pinning and Core Affinity]], [[Chapter_96_Threading_Discipline]].
+
 ## Further reading
 
 - `sched_setaffinity(2)` (man7.org): the authoritative statement of per-thread masks, inheritance, the 1024-CPU glibc limit and the cpuset interaction.

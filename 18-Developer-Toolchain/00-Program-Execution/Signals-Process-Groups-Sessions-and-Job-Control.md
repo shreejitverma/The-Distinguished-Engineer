@@ -577,4 +577,5 @@ As software architectures scale from single processes to distributed microservic
 - Prerequisites: [[Processes-Fork-Exec-and-File-Descriptors]]
 - Next: [[Proc-Filesystem-and-Process-Credentials]]
 - See also: [[01-CS-Foundations/Operating-Systems/IPC-Complete-Guide|IPC Complete Guide]], [[19-Shell-and-Unix-Engineering/01-Unix-Process-Model/Signals-Dispositions-Masks-and-Delivery|Signals Dispositions Masks and Delivery]], [[19-Shell-and-Unix-Engineering/01-Unix-Process-Model/Async-Signal-Safety|Async Signal Safety]], [[19-Shell-and-Unix-Engineering/01-Unix-Process-Model/Sessions-Process-Groups-and-Controlling-Terminals|Sessions Process Groups and Controlling Terminals]], [[19-Shell-and-Unix-Engineering/02-Terminals-and-Job-Control/Job-Control-Signals|Job Control Signals]]
+- Across the vault: [[Daemonization]].
 - Lab: `code/00-Program-Execution/signal_job_control/` (requires: linux)

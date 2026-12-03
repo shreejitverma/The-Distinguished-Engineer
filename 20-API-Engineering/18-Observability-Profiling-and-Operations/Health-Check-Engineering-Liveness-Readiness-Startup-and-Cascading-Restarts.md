@@ -559,6 +559,8 @@ Next: [[Load-Testing-APIs-with-Locust-and-Open-vs-Closed-Workload-Models]]
 
 See also: [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/04-FastAPI]], [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/08-Microservices-and-Messaging]], [[Graceful-Shutdown-SIGTERM-Drain-Windows-and-Kubernetes-PreStop-Hooks]], [[ASGI-Lifespan-Protocol-Startup-Shutdown-and-Scope-State]], [[Detecting-Event-Loop-Blocking-Loop-Lag-Monitors-and-Debug-Callbacks]], [[Case-Study-Blocking-Call-Inside-Async-Def-Freezing-the-Entire-Worker-Fleet]], [[Circuit-Breakers-State-Machines-Half-Open-Probing-and-When-Not-to-Use-Them]], [[Load-Shedding-Priority-Traffic-Classes-and-LIFO-Queue-Management]], [[Retry-Budgets-and-Preventing-Cascading-Retry-Amplification-Storms]], [[Envoy-Outlier-Detection-Passive-Health-Checking-and-Panic-Thresholds]], [[Sizing-Connection-Pools-Across-Workers-Pods-and-PgBouncer-Transaction-Mode]], [[SLIs-SLOs-Error-Budgets-and-Multi-Window-Burn-Rate-Alerting]], [[RED-and-USE-Metrics-and-OpenTelemetry-HTTP-Semantic-Conventions]], [[Capacity-Planning-with-Littles-Law-and-the-Universal-Scalability-Law]], [[The-Sixty-Second-API-Incident-Triage-Playbook]], [[Feature-Flags-Dynamic-Configuration-and-Safe-Kill-Switches-in-APIs]]
 
+Across the vault: [[Probes-and-Init-Containers]].
+
 - Lab: `labs/tests/f18_observability_profiling_and_operations/test_health_check_engineering_liveness_readiness_startup_and_cascading_restarts.py`
 
 ## Further reading

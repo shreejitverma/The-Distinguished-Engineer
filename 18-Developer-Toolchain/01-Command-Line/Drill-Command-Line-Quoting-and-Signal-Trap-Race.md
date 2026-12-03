@@ -784,4 +784,5 @@ Standardizing the cleanup trap skeleton ensures that temporary directories creat
 - Prerequisites: [[Shell-Parsing-Tokenization-and-Expansion-Order]], [[Robust-Shell-Scripting-and-ShellCheck]]
 - Next: [[Drill-Command-Line-Catastrophic-Backtracking-and-Stream-Bottleneck]]
 - See also: [[19-Shell-and-Unix-Engineering/03-POSIX-Shell-Language/errexit-Semantics-and-Exceptions|errexit Semantics and Exceptions]]
+- Across the vault: [[Traps-and-EXIT]].
 - Lab: `code/01-Command-Line/drill_quoting_traps/`

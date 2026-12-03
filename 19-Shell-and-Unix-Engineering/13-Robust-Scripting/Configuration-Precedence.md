@@ -499,6 +499,8 @@ Next: [[Logging-from-Scripts]]
 
 See also: [[Null-versus-Unset]], [[Parameter-Expansion]], [[Environment-Variables-and-Inheritance]], [[The-read-Builtin]], [[Argument-Parsing-and-CLI-Design]], [[The-getopts-Builtin]], [[Special-Built-ins-versus-Utilities]], [[Command-Search-and-PATH]], [[Bash-POSIX-Mode]], [[Bash-Startup-Files-and-Modes]], [[Locale-and-LC_ALL]], [[Command-Injection]], [[Atomic-Writes]], [[Dry-Run-and-Apply]]
 
+Across the vault: [[Pydantic-Settings-Environment-Secret-Files-and-Source-Priority]].
+
 ## Further reading
 
 - [POSIX.1-2024 XCU 2, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): 2.5.3 on environment import and `ENV`, 2.6.2 on `:-` and `:=`, 2.8.1 on which errors abort, and 2.15 `dot` with its trojan-horse rationale.

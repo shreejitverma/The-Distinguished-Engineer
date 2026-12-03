@@ -866,4 +866,5 @@ show_args $INJECTED
 - Prerequisites: none
 - Next: [[Pipelines-Subshells-Redirection-and-Process-Substitution]]
 - See also: [[19-Shell-and-Unix-Engineering/03-POSIX-Shell-Language/Expansion-Order|Expansion Order]], [[19-Shell-and-Unix-Engineering/03-POSIX-Shell-Language/Quoting-Backslash-Single-and-Double|Quoting Backslash Single and Double]], [[19-Shell-and-Unix-Engineering/03-POSIX-Shell-Language/Dollar-Single-Quotes|Dollar Single Quotes]], [[19-Shell-and-Unix-Engineering/03-POSIX-Shell-Language/Field-Splitting-and-IFS|Field Splitting and IFS]], [[19-Shell-and-Unix-Engineering/03-POSIX-Shell-Language/Pathname-Expansion|Pathname Expansion]]
+- Across the vault: [[Token-Recognition]].
 - Lab: `code/01-Command-Line/expansion_order/`

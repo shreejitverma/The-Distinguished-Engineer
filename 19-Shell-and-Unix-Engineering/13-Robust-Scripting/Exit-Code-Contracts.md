@@ -608,6 +608,8 @@ Prerequisites: [[Argument-Parsing-and-CLI-Design]]
 Next: [[Configuration-Precedence]]
 
 See also:
+
+Across the vault: [[CLI-Design-and-Agent-Friendly-Interfaces-AXI]].
 - [[Exit-Status-and-Wait-Status]]
 - [[Error-Handling-Patterns]]
 - [[Cleanup-Traps-and-Re-Raising-Signals]]

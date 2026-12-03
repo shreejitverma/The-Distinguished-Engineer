@@ -743,4 +743,5 @@ Under what operational constraints does Flake adoption fail, and how do you desi
 - Prerequisites: [[Dotfiles-Nix-Direnv-Mise-and-Devcontainers]]
 - Next: [[System-Inspection-and-Syscall-Tracing-From-the-Shell]]
 - See also: [[13-Agentic-AI/Agentic-Harness/components/dotfiles-nix|dotfiles nix]]
+- Across the vault: [[Nix-Builders-and-stdenv-Phases]], [[Nix-home-manager]].
 - Lab: `code/01-Command-Line/nix_drv_inspector/`

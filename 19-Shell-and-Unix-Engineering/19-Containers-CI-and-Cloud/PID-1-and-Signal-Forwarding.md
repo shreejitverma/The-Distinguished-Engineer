@@ -563,6 +563,8 @@ Next: [[tini-and-dumb-init]]
 
 See also: [[Entrypoint-Script-Patterns]], [[Probes-and-Init-Containers]], [[Waiting-for-Dependencies]], [[Zombies-and-Orphans]], [[Signals-Dispositions-Masks-and-Delivery]], [[Traps-and-EXIT]], [[Cleanup-Traps-and-Re-Raising-Signals]], [[The-exec-Builtin]], [[Exit-Status-and-Wait-Status]], [[Sessions-Process-Groups-and-Controlling-Terminals]], [[GitHub-Actions-Shells-and-Flags]]
 
+Across the vault: [[Graceful-Shutdown-SIGTERM-Drain-Windows-and-Kubernetes-PreStop-Hooks]].
+
 ## Further reading
 
 - POSIX.1-2024 Shell Command Language, 2.12 Signals and Error Handling and the `trap`, `exec`, and `exit` special built-ins in 2.15 - the normative timing of traps, `wait`, and inherited signal actions: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html

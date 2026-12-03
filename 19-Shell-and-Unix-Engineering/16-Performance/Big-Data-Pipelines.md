@@ -657,6 +657,8 @@ Next: [[LC_ALL-C-for-Speed]]
 
 See also: [[Shell-Cost-Model]], [[Measuring-with-hyperfine]], [[Fork-Avoidance]], [[IO-Bound-versus-CPU-Bound-Stages]], [[Shell-versus-Python-versus-Compiled-Benchmarks]], [[When-to-Stop-Writing-Shell]], [[External-Merge-Sort]], [[xargs-and-Argument-Batching]], [[tee-and-Fan-Out]], [[uniq-and-Counting]], [[sort-Keys-and-Stability]], [[Pipes-and-FIFOs]], [[PIPE_BUF-and-Write-Atomicity]], [[SIGPIPE-and-EPIPE]], [[Pipelines-and-And-Or-Lists]], [[GNU-parallel]], [[xargs-P]], [[Bounded-Job-Pools]]
 
+Across the vault: [[Analyze-Gigabyte-Terminal-Logs]].
+
 ## Further reading
 
 - [POSIX.1-2024 XCU 2.9.2, Pipelines](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html) - the normative text on pipeline construction, waiting, and the `pipefail` exit-status table.

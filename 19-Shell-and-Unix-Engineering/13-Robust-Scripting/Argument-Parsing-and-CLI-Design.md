@@ -569,6 +569,8 @@ Next: [[Exit-Code-Contracts]]
 
 See also: [[13-Agentic-AI/Agentic-Harness/components/axi|AXI principles]], [[Argument-Injection-and-Double-Dash]], [[Hostile-Filenames]], [[Program-Startup-argv-envp-and-ARG_MAX]], [[Configuration-Precedence]], [[Dry-Run-and-Apply]], [[Logging-from-Scripts]], [[Secrets-in-argv-env-and-History]], [[Arithmetic-Expansion]], [[Command-Injection]], [[Designing-Commands-for-Agents]]
 
+Across the vault: [[CLI-Design-and-Agent-Friendly-Interfaces-AXI]], [[Chapter_47_Command_Line_Interfaces_argparse_cmd_shlex]].
+
 ## Further reading
 
 - [POSIX.1-2024 XBD 12, Utility Conventions](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html) - the synopsis notation, the numeric ranges, and the fourteen Utility Syntax Guidelines.

@@ -687,6 +687,8 @@ Next: [[Quoting-Across-Tool-Boundaries]]
 
 See also: [[Command-Safety-Guards]], [[Agent-Shell-Sandboxing-Seatbelt-and-Landlock]], [[Designing-Commands-for-Agents]], [[Agent-Friendly-Output-and-Errors]], [[Pseudo-Terminals]], [[Timeouts-in-Scripts]], [[Background-Jobs-and-wait]], [[Traps-and-EXIT]], [[13-Agentic-AI/Agentic-Harness/components/claude-code-config|Claude Code configuration]]
 
+Across the vault: [[Chapter_07_Code_Execution_As_A_Tool]].
+
 ## Further reading
 
 - POSIX.1-2024 XCU `sh` (https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html): defines `-c`, the `$0` operand rule, the stdin no-read-ahead rule, and `ENV`.

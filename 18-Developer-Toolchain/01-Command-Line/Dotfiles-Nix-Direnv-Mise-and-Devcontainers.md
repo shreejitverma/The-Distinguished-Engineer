@@ -749,4 +749,5 @@ flowchart LR
 - Prerequisites: none
 - Next: [[Nix-Store-Derivations-and-Flakes-Internals]]
 - See also: [[13-Agentic-AI/Agentic-Harness/components/dotfiles-nix|dotfiles nix]], [[Containers-and-VMs-for-macOS-Development]], [[POSIX-sh-Bash-Zsh-and-Fish-Compared]], [[Pipelines-Subshells-Redirection-and-Process-Substitution]]
+- Across the vault: [[direnv]], [[Dotfiles-Managers]].
 - Lab: `code/01-Command-Line/direnv_mise_shim/`

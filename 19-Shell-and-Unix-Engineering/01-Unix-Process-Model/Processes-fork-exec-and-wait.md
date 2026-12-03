@@ -642,6 +642,8 @@ Next: [[Posix-Spawn-and-Vfork]]
 
 See also: [[01-CS-Foundations/Operating-Systems/README|Operating Systems]], [[File-Descriptors-and-Open-File-Descriptions]], [[Close-on-Exec-and-Descriptor-Inheritance]], [[Exit-Status-and-Wait-Status]], [[Signals-Dispositions-Masks-and-Delivery]], [[Async-Signal-Safety]], [[Zombies-and-Orphans]], [[Pipes-and-FIFOs]], [[Sessions-Process-Groups-and-Controlling-Terminals]], [[Processes-Fork-Exec-and-File-Descriptors]]
 
+Across the vault: [[P2L1-Processes-and-Process-Management]].
+
 ## Further reading
 
 - [POSIX.1-2024 Base Specifications (The Open Group)](https://pubs.opengroup.org/onlinepubs/9799919799/): The authoritative standard defining `fork()`, `_Fork()`, `exec`, `wait()`, `waitpid()`, and Shell Command Language execution environments.

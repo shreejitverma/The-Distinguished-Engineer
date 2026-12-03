@@ -629,6 +629,8 @@ Next: [[Keep-Alive-Timeout-Races-Between-Reverse-Proxies-and-Origins]]
 
 See also: [[Outbound-Connection-Pools-Limits-and-DNS-TTL-Staleness]], [[HTTP-1-1-Framing-Keep-Alive-and-Chunked-Encoding]], [[TCP-Head-of-Line-Blocking-Under-Packet-Loss]], [[QUIC-Transport-Streams-and-Connection-Migration-RFC-9000]], [[Hop-by-Hop-vs-End-to-End-Headers-and-Connection-Header-Abuse]], [[Low-Latency TCP for Order Entry]], [[High-Performance-TCP-and-Networking]]
 
+Across the vault: [[ss-and-Socket-States]].
+
 - Lab: `labs/tests/f02_tls_connections_and_intermediaries/test_tcp_connection_lifecycle_keep_alive_and_time_wait.py`
 
 ## Further reading

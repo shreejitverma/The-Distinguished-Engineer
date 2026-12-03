@@ -906,4 +906,5 @@ flowchart LR
 - Prerequisites: [[Processes-Fork-Exec-and-File-Descriptors]], [[Signals-Process-Groups-Sessions-and-Job-Control]], [[TTYs-PTYs-and-Line-Discipline]], [[Pipelines-Subshells-Redirection-and-Process-Substitution]]
 - Next: [[Drill-Command-Line-Quoting-and-Signal-Trap-Race]]
 - See also: [[19-Shell-and-Unix-Engineering/02-Terminals-and-Job-Control/fg-bg-jobs-and-the-Foreground-Process-Group|fg bg jobs and the Foreground Process Group]], [[19-Shell-and-Unix-Engineering/02-Terminals-and-Job-Control/Job-Control-Signals|Job Control Signals]]
+- Across the vault: [[How-to-Write-a-Shell]], [[Job-Table-and-SIGCHLD]], [[Project-POSIX-Subset-Shell-in-C]].
 - Lab: `code/01-Command-Line/rebuild_mini_shell/` (requires: linux)

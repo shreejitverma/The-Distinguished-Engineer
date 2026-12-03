@@ -515,3 +515,4 @@ Decision rules:
 - Prerequisites: none
 - Next: [[Off-CPU-Analysis-Thread-States-and-Causal-Profiling]]
 - See also: [[15-Technical-Whitepapers/01-Systems-Performance-and-Tracing/Brendan-Gregg-Performance-Canon|Brendan Gregg Performance Canon]], [[Statistics-for-Benchmarks-Coordinated-Omission-and-HDR-Histograms]], [[Hardware-Performance-Counters-Top-Down-TMA-and-Roofline]], [[Playbook-Diagnose-a-Production-Tail-Latency-Spike-with-eBPF-and-perf]]
+- Across the vault: [[Sixty-Second-Linux-Analysis]].

@@ -472,6 +472,8 @@ Next: [[Fork-Avoidance]]
 
 See also: [[12-Performance-Engineering/02-Profiling/profiling_guide|Profiling guide]], [[Shell-versus-Python-versus-Compiled-Benchmarks]], [[IO-Bound-versus-CPU-Bound-Stages]], [[while-read-Loops-versus-Single-Pass-Tools]], [[When-to-Stop-Writing-Shell]]
 
+Across the vault: [[Benchmark-Methodology-Noise-and-Environment-Control]].
+
 ## Further reading
 
 - hyperfine README (sharkdp/hyperfine, master, v2.0.0): the authoritative description of warmup, prepare, shell, metrics, and export behavior.

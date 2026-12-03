@@ -765,4 +765,5 @@ cat /sys/devices/system/cpu/cpu0/topology/thread_siblings_list
 - Prerequisites: none
 - Next: [[eBPF-bpftrace-ftrace-uprobes-and-USDT]]
 - See also: [[12-Performance-Engineering/02-Profiling/profiling_guide|profiling_guide]], [[14-Low-Latency-Systems/11 - Participant-Side Systems/Drill - 11 Tick-to-Trade Pipeline Bottleneck Hunting|Drill   11 Tick to Trade Pipeline Bottleneck Hunting]]
+- Across the vault: [[perf-from-the-Shell]].
 - Lab: `code/05-Profiling/perf_c2c_false_sharing/` (requires: linux, pmu)
