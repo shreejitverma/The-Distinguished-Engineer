@@ -840,4 +840,5 @@ Decision rules:
 - Prerequisites: none
 - Next: [[Intel-VTune-AMD-uProf-and-Hardware-Tracing-PT-SPE]]
 - See also: [[Linux-perf-in-Depth-and-perf-c2c]], [[eBPF-bpftrace-ftrace-uprobes-and-USDT]], [[Cpp-CPU-Profiling-perf-samply-Callgrind-and-llvm-mca]], [[Cpp-Memory-Profiling-heaptrack-Massif-DHAT-and-Allocators]], [[Rust-CPU-Profiling-cargo-flamegraph-samply-and-Frame-Pointers]], [[Python-cProfile-Tachyon-and-Sampling-Profilers]], [[Rebuild-Lab-Sampling-Profiler-to-Folded-Stacks]], [[Continuous-Profiling-GWP-Parca-Pyroscope-and-OTel-Profiles]], [[Profiling-Decision-Records]]
+- Across the vault: [[macOS-Diagnostics]].
 - Lab: `code/05-Profiling/xctrace_automation/` (requires: macos)

@@ -545,6 +545,8 @@ Next: [[Restricted-Shells]]
 
 See also: [[Shell-Threat-Model]], [[Piped-Installers]], [[eval-and-sh-c]], [[Command-Injection]], [[Shellshock]], [[Sandboxing-Scripts]], [[Dropping-Privileges]], [[The-eval-Builtin]], [[Pipelines-and-And-Or-Lists]], [[Autoconf-and-configure]], [[Compression-gzip-zstd-xz]], [[tr-cut-and-paste]], [[SSH-Protocol-and-Keys]]
 
+Across the vault: [[Case-Study-XZ-Utils-Backdoor-CVE-2024-3094]], [[Drill-Supply-Chain-Detect-Tarball-vs-Git-Tag-Backdoor]].
+
 ## Further reading
 
 - Andres Freund, "backdoor in upstream xz/liblzma leading to ssh server compromise", oss-security 2024-03-29: the original disclosure, with the decoded script, activation conditions and perf traces.

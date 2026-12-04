@@ -549,6 +549,8 @@ Next: [[Compression-gzip-zstd-xz]]
 
 See also: [[Checksums-and-Integrity]], [[rsync-Algorithm-and-Usage]], [[cp-mv-and-Rename-Semantics]], [[install-and-Atomic-Deployment]], [[find-print0-and-exec-Plus]], [[xargs-and-Argument-Batching]], [[dd-and-Block-IO]], [[Four-Userlands-GNU-BSD-BusyBox-uutils]], [[Userland-Portability-Traps]], [[Pathname-Expansion]], [[Argument-Injection-and-Double-Dash]], [[Hostile-Filenames]], [[Path-Resolution-and-Symlink-Races]], [[Permissions-umask-and-Special-Bits]], [[Atomic-Rename-and-fsync]], [[Temporary-File-Attacks]], [[Dropping-Privileges]], [[Sandboxing-Scripts]], [[Supply-Chain-Pinning-and-Verification]], [[xz-Utils-Backdoor]], [[Exit-Code-Contracts]]
 
+Across the vault: [[Chapter_39_Archive_Formats_zipfile_tarfile]].
+
 ## Further reading
 
 - [POSIX.1-2024 XCU pax](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pax.html): the normative ustar and pax formats, the header table, the checksum rule, and the rationale for the 10240-byte block.

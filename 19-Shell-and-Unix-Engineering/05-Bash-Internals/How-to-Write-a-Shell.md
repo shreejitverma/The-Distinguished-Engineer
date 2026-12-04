@@ -634,6 +634,8 @@ Prerequisites: [[Debugging-Bash-with-lldb]], [[Processes-fork-exec-and-wait]], [
 Next: [[Command-Execution-in-execute_cmd-c]], [[The-Fork-Decision-and-Exec-Optimization]], [[The-Bash-Parser]]
 See also: [[The-Bash-Lexer-and-Here-Documents]], [[Word-Expansion-in-subst-c]], [[Job-Table-and-SIGCHLD]], [[Deferred-Traps-and-Signal-Safety]], [[Variable-Contexts-and-Exported-Functions]], [[Command-Hashing]], [[Building-Bash-from-Source]], [[Pipelines-and-And-Or-Lists]], [[Redirection-Order-and-Semantics]], [[Simple-Commands-and-Assignment-Prefixes]], [[Subshells-and-the-Execution-Environment]], [[Special-Built-ins-versus-Utilities]], [[Command-Search-and-PATH]], [[Exit-Status-and-Wait-Status]], [[SIGPIPE-and-EPIPE]], [[Close-on-Exec-and-Descriptor-Inheritance]], [[Posix-Spawn-and-Vfork]], [[Shellshock]], [[Command-Injection]], [[Bourne-Shell]]
 
+Across the vault: [[Rebuild-a-Minimal-Shell-With-Job-Control]].
+
 ## Further reading
 
 - POSIX.1-2024 Shell Command Language, chapter 2, `https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html`: sections 2.8 (errors and exit status), 2.9.1 to 2.9.3 (simple commands, pipelines, lists), 2.12, 2.13, and 2.15 are the contract a shell is written against.

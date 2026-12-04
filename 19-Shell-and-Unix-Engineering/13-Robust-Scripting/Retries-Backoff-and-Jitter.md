@@ -577,6 +577,8 @@ Next: [[Timeouts-in-Scripts]]
 
 See also: [[Idempotent-Scripts]], [[Exit-Code-Contracts]], [[Error-Handling-Patterns]], [[Cleanup-Traps-and-Re-Raising-Signals]], [[Atomic-Writes]], [[Logging-from-Scripts]], [[Dry-Run-and-Apply]], [[Unofficial-Strict-Mode-Critique]], [[Subshells-and-the-Execution-Environment]], [[Arithmetic-Expansion]]
 
+Across the vault: [[Retries-Exponential-Backoff-Full-vs-Decorrelated-Jitter-and-Stamina]], [[Retry-Budgets-and-Preventing-Cascading-Retry-Amplification-Storms]], [[Chapter_03_Resilient_Communication_Retries_Jitter_and_Circuit_Breakers]].
+
 ## Further reading
 
 - Marc Brooker, "Exponential Backoff And Jitter", AWS Architecture Blog, 2015-03-04: the simulation that made full jitter the default.

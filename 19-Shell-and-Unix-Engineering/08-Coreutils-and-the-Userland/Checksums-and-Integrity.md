@@ -586,6 +586,8 @@ Next: [[rsync-Algorithm-and-Usage]]
 
 See also: [[Supply-Chain-Pinning-and-Verification]], [[Piped-Installers]], [[xz-Utils-Backdoor]], [[install-and-Atomic-Deployment]], [[Atomic-Rename-and-fsync]], [[tar-and-Archives]], [[Hostile-Filenames]], [[Four-Userlands-GNU-BSD-BusyBox-uutils]], [[Userland-Portability-Traps]], [[The-read-Builtin]], [[mktemp]], [[Path-Resolution-and-Symlink-Races]], [[Terminal-Escape-Injection]], [[pipefail-and-PIPESTATUS]], [[printf-versus-echo]], [[curl-in-Depth]], [[When-to-Stop-Writing-Shell]]
 
+Across the vault: [[Symmetric-Crypto-and-Hashes]].
+
 ## Further reading
 
 - [POSIX.1-2024 XCU cksum](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/cksum.html): the normative CRC definition, the C model, and the rationale for rejecting both `sum` algorithms.

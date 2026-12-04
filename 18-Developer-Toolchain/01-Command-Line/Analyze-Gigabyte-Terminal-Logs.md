@@ -829,4 +829,5 @@ Execute this hands-on diagnostic drill to reinforce streaming triage reflexes:
 - Prerequisites: [[Structured-Data-Wrangling-Jq-Yq-and-Coreutils]], [[Ripgrep-Internals-and-Fast-Text-Search]], [[Locale-Collation-and-Unicode-in-CLI-Tools]], [[Pipe-Buffering-and-Stdbuf]]
 - Next: [[Tmux-Architecture-and-Session-Persistence]]
 - See also: [[19-Shell-and-Unix-Engineering/20-Observability-and-Incident-Response/Log-Triage-Pipelines|Log Triage Pipelines]], [[19-Shell-and-Unix-Engineering/20-Observability-and-Incident-Response/Sixty-Second-Linux-Analysis|Sixty Second Linux Analysis]]
+- Across the vault: [[Big-Data-Pipelines]].
 - Lab: `code/01-Command-Line/large_log_pipeline/`

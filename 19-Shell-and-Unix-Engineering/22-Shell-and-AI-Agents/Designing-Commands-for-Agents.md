@@ -575,6 +575,8 @@ Next: [[Agent-Friendly-Output-and-Errors]]
 
 See also: [[13-Agentic-AI/Agentic-Harness/components/axi|AXI principles]], [[AI-Coding-Agents-Sandboxes-Worktrees-and-Ship-Gates]], [[How-Agents-Execute-Shell]], [[Quoting-Across-Tool-Boundaries]], [[Command-Safety-Guards]]
 
+Across the vault: [[CLI-Design-and-Agent-Friendly-Interfaces-AXI]].
+
 ## Further reading
 
 - POSIX.1-2024 XBD 12.1 and 12.2 (https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html): the 14 syntax guidelines every `getopts`-based command inherits.

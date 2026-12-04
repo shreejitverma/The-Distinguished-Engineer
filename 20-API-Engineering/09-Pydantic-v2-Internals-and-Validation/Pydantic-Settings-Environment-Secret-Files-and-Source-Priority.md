@@ -492,6 +492,8 @@ Next: [[Pydantic-v2-Performance-Engineering-vs-MsgSpec-and-ORJSON]]
 
 See also: [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/04-FastAPI]], [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/07-Auth-and-Security]], [[Aliases-AliasPath-AliasChoices-and-Bidirectional-Field-Mapping]], [[Lax-vs-Strict-Validation-Modes-and-Coercion-Tables]], [[Functional-Validators-Before-After-Wrap-and-Plain]], [[Model-Validators-ValidationInfo-Context-and-Cross-Field-Invariants]], [[Discriminated-Unions-Tag-and-Callable-Discriminator-Dispatch]], [[Secrets-in-argv-env-and-History]], [[Remove-Secrets-and-Rewrite-Git-History]]
 
+Across the vault: [[Configuration-Precedence]].
+
 - Lab: `labs/tests/f09_pydantic_v2_internals_and_validation/test_pydantic_settings_environment_secret_files_and_source_priority.py`
 
 ## Further reading

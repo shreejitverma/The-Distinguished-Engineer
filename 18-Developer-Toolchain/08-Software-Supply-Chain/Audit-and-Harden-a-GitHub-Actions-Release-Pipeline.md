@@ -920,5 +920,6 @@ A fleet of thousands cannot, and the controls differ in how safely they can be m
 - Prerequisites: [[OpenSSF-Scorecard-and-CI-CD-Pipeline-Hardening]], [[Sigstore-Keyless-Signing-Cosign-Fulcio-and-Rekor]]
 - Next: [[Drill-Supply-Chain-Detect-Tarball-vs-Git-Tag-Backdoor]]
 - See also: [[19-Shell-and-Unix-Engineering/22-Shell-and-AI-Agents/Agent-Shell-Sandboxing-Seatbelt-and-Landlock|Agent Shell Sandboxing Seatbelt and Landlock]]
+- Across the vault: [[Untrusted-Input-in-CI]].
 - Also related: [[SLSA-Framework-Build-and-Source-Tracks]], [[In-Toto-Layouts-Link-Metadata-and-DSSE-Attestations]], [[Reproducible-Builds-as-a-Security-Control]], [[Case-Study-Codecov-Bash-Uploader-and-TJ-Actions]], [[Respond-to-a-Compromised-Transitive-Dependency]], [[Supply-Chain-Decision-Records]], [[Enterprise-Third-Party-Code-Ingestion-and-Quarantine-Architecture]], [[Drill-Supply-Chain-Verify-and-Reject-Forged-SLSA-Provenance]]
 - Lab: `code/08-Software-Supply-Chain/harden_github_actions/`

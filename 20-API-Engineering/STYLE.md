@@ -46,7 +46,7 @@ A note reaches `status: solid` when it has these sections, in this order:
 9. `## Security and robustness`: threat models, OWASP API Security risks, input validation edge cases, boundary enforcement, and defense in depth.
 10. `## The principal's view`: the architectural decision a staff-plus engineer makes about this topic, its organizational trade-off, and when to choose a different protocol, paradigm, or language.
 11. `## Interview questions`: at least eight across L5, L6, and L7+, each a `> [!question]` callout with a folded `> > [!success]- Answer` and a follow-up, including one predict-the-output question and one debug-this-API question.
-12. `## Related`: `Prerequisites:`, `Next:`, and `See also:` lines of wikilinks, inside this section and across the vault.
+12. `## Related`: `Prerequisites:`, `Next:`, and `See also:` lines of wikilinks, inside this section and across the vault, with an `Across the vault:` line where a note in another book overlaps.
 13. `## Further reading`: primary sources only (RFCs, official specification documents, PEPs, upstream source commits, and author papers), one line each on why it matters.
 
 Notes in `26-Capstone-Projects` and `27-Reference` keep sections 1, 2, 12, and 13 and adapt the rest to their form (an architectural specification and acceptance test plan, or a reference table).

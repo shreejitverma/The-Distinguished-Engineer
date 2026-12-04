@@ -484,6 +484,8 @@ Next: [[CPU-Affinity-and-chrt]]
 
 See also: [[macOS-vs-Linux-Toolchain-Mechanics]], [[Bash-3-2-on-macOS]], [[Sixty-Second-Linux-Analysis]], [[Runbooks-as-Tested-Scripts]]
 
+Across the vault: [[macOS-Instruments-xctrace-and-DTrace]].
+
 ## Further reading
 
 - Apple, "Generating log messages from your code" (https://developer.apple.com/documentation/os/generating-log-messages-from-your-code): the level and persistence table the log section relies on.

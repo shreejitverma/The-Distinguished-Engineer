@@ -540,6 +540,8 @@ Next: [[Checksums-and-Integrity]]
 
 See also: [[pipefail-and-PIPESTATUS]], [[SIGPIPE-and-EPIPE]], [[rsync-Algorithm-and-Usage]], [[Four-Userlands-GNU-BSD-BusyBox-uutils]], [[Userland-Portability-Traps]], [[install-and-Atomic-Deployment]], [[mktemp]], [[Resource-Limits-and-ulimit]], [[Command-Injection]], [[dd-and-Block-IO]]
 
+Across the vault: [[Chapter_37_The_DEFLATE_Algorithm_and_Zlib_zlib_gzip]], [[HTTP-Compression-Gzip-Brotli-Zstandard-and-BREACH]].
+
 ## Further reading
 
 - RFC 1951, DEFLATE: the block types, length and distance codes, and the 32 KiB window that every gzip limit comes from.

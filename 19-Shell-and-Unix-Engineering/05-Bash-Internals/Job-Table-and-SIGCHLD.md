@@ -502,6 +502,8 @@ Next: [[Deferred-Traps-and-Signal-Safety]]
 
 See also: [[Command-Execution-in-execute_cmd-c]], [[How-to-Write-a-Shell]], [[Debugging-Bash-with-lldb]], [[Building-Bash-from-Source]], [[Zombies-and-Orphans]], [[Exit-Status-and-Wait-Status]], [[Signals-Dispositions-Masks-and-Delivery]], [[Async-Signal-Safety]], [[Job-Control-Signals]], [[fg-bg-jobs-and-the-Foreground-Process-Group]], [[Processes-fork-exec-and-wait]], [[BusyBox-ash]], [[mksh]], [[Dash-and-Bashisms]]
 
+Across the vault: [[Rebuild-a-Minimal-Shell-With-Job-Control]].
+
 ## Further reading
 
 - POSIX.1-2024 XCU `wait` (https://pubs.opengroup.org/onlinepubs/9799919799/utilities/wait.html): the normative statement of known pids, the 127 rule, and the rationale about `CHILD_MAX` and `$!`.

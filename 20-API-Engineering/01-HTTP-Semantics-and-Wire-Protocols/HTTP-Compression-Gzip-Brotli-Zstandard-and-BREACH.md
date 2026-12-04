@@ -409,6 +409,8 @@ Next: [[Range-Requests-Partial-Content-and-206-Semantics]]
 
 See also: [[HPACK-Header-Compression-and-Dynamic-Table-Security]], [[HTTP-1-1-Framing-Keep-Alive-and-Chunked-Encoding]], [[HTTP-Message-Abstraction-RFC-9110]], [[Structured-Field-Values-for-HTTP-RFC-9651]]
 
+Across the vault: [[Compression-gzip-zstd-xz]].
+
 - Lab: `labs/tests/f01_http_semantics_and_wire_protocols/test_http_compression_gzip_brotli_zstandard_and_breach.py`
 
 ## Further reading

@@ -633,6 +633,8 @@ Next: [[GitHub-Actions-Shells-and-Flags]]
 
 See also: [[Waiting-for-Dependencies]], [[Entrypoint-Script-Patterns]], [[PID-1-and-Signal-Forwarding]], [[Dockerfile-Shell-and-Exec-Form]], [[tini-and-dumb-init]], [[Untrusted-Input-in-CI]]
 
+Across the vault: [[Health-Check-Engineering-Liveness-Readiness-Startup-and-Cascading-Restarts]].
+
 ## Further reading
 
 - kubernetes master `pkg/kubelet/prober/worker.go` and `probe_result.go`: the whole threshold, gate and hold logic in about 500 lines.

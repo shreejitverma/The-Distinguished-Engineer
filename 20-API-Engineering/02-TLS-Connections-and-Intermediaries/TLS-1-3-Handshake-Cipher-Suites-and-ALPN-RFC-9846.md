@@ -641,6 +641,8 @@ Next: [[TLS-Session-Resumption-0-RTT-Early-Data-and-425-Too-Early]]
 
 See also: [[HTTP-Evolution-HTTP1-HTTP2-HTTP3]], [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/07-Auth-and-Security]], [[X509-Certificates-Chain-Validation-SAN-and-OCSP-Stapling]], [[Mutual-TLS-mTLS-Handshake-and-SPIFFE-Identity]], [[Client-Cert-Header-and-TLS-Terminating-Proxies-RFC-9440]], [[HTTP-2-Connection-Coalescing-and-421-Misdirected-Request]], [[HTTP-2-Binary-Framing-and-Stream-State-Machine]], [[Alt-Svc-and-HTTP-Version-Negotiation]], [[QUIC-Transport-Streams-and-Connection-Migration-RFC-9000]], [[TCP-Connection-Lifecycle-Keep-Alive-and-TIME-WAIT]]
 
+Across the vault: [[openssl-s_client-and-TLS-Debugging]].
+
 - Lab: `labs/tests/f02_tls_connections_and_intermediaries/test_tls_1_3_handshake_cipher_suites_and_alpn_rfc_9846.py`
 
 ## Further reading

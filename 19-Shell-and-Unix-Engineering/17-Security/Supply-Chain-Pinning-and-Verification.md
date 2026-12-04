@@ -644,6 +644,8 @@ Next: [[xz-Utils-Backdoor]]
 
 See also: [[Lockfiles-Vendoring-and-Offline-Mirrors]], [[Dependency-Confusion-Typosquatting-and-Registry-Attacks]]
 
+Across the vault: [[Sigstore-Keyless-Signing-Cosign-Fulcio-and-Rekor]], [[Chapter_05_Software_Supply_Chain_Security_SLSA_and_Sigstore]].
+
 ## Further reading
 
 - POSIX.1-2024 XCU 2.9.2 Pipelines and 2.15 `set` (`-o pipefail`, Austin Group Defect 789): the status rule that makes `fetch | hash` unreliable.

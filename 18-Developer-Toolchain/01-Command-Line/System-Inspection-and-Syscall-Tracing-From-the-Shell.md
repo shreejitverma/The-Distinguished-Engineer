@@ -755,4 +755,5 @@ echo "--- Drill Completed Successfully ---"
 - Prerequisites: [[Proc-Filesystem-and-Process-Credentials]]
 - Next: [[Containers-and-VMs-for-macOS-Development]]
 - See also: [[15-Technical-Whitepapers/01-Systems-Performance-and-Tracing/Linux-Tracing-and-Instrumentation|Linux Tracing and Instrumentation]], [[19-Shell-and-Unix-Engineering/20-Observability-and-Incident-Response/strace-for-Incidents|strace for Incidents]], [[19-Shell-and-Unix-Engineering/20-Observability-and-Incident-Response/lsof|lsof]], [[19-Shell-and-Unix-Engineering/20-Observability-and-Incident-Response/ps-and-Process-States|ps and Process States]]
+- Across the vault: [[System-Calls-and-strace]].
 - Lab: `code/01-Command-Line/strace_sys_inspect/` (requires: linux)

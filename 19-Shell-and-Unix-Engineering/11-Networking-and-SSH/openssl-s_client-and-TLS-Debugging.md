@@ -635,6 +635,8 @@ Next: [[netcat-and-socat]]
 
 See also: [[ip-and-ss]], [[tcpdump-and-tshark]], [[SSH-Protocol-and-Keys]], [[curl-in-Depth]], [[HTTP-Retries-and-Timeouts-with-curl]], [[timeout]], [[Timeouts-in-Scripts]], [[Secrets-in-argv-env-and-History]], [[Terminal-Escape-Injection]], [[Exit-Status-and-Wait-Status]], [[pipefail-and-PIPESTATUS]], [[mktemp]]
 
+Across the vault: [[TLS-1-3-Handshake-Cipher-Suites-and-ALPN-RFC-9846]], [[X509-Certificates-Chain-Validation-SAN-and-OCSP-Stapling]].
+
 ## Further reading
 
 - `openssl-s_client(1)` (https://raw.githubusercontent.com/openssl/openssl/master/doc/man1/openssl-s_client.pod.in): every option, the command letters, and the "Note on Non-Interactive Use" that explains the `-ign_eof` hang.

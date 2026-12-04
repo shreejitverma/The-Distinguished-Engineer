@@ -620,6 +620,8 @@ Next: [[Nix-home-manager]]
 
 See also: [[13-Agentic-AI/Agentic-Harness/components/dotfiles-nix|dotfiles-nix]], [[Git-Expert-Config]], [[Startup-File-Decision-Table]], [[PATH-Management-and-path_helper]], [[cp-mv-and-Rename-Semantics]], [[Atomic-Rename-and-fsync]], [[Atomic-Writes]], [[Idempotent-Scripts]], [[Dry-Run-and-Apply]], [[Inodes-and-Links]], [[Path-Resolution-and-Symlink-Races]], [[Permissions-umask-and-Special-Bits]], [[Special-Parameters]], [[Field-Splitting-and-IFS]]
 
+Across the vault: [[Dotfiles-Nix-Direnv-Mise-and-Devcontainers]].
+
 ## Further reading
 
 - GNU Stow manual and source (`doc/stow.texi`, `lib/Stow.pm.in`, `NEWS`): the tree folding and unfolding rules, the two-phase plan, and the ignore-list semantics, all in the code that defines them.

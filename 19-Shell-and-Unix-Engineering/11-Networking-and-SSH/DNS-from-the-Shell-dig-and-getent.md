@@ -498,6 +498,8 @@ Next: [[openssl-s_client-and-TLS-Debugging]]
 
 See also: [[netcat-and-socat]], [[tcpdump-and-tshark]], [[SSH-Config-and-ProxyJump]]
 
+Across the vault: [[DNS-and-CDN]].
+
 ## Further reading
 
 - BIND 9 manual pages (dig, delv, nslookup): https://bind9.readthedocs.io/en/latest/manpages.html - the authoritative option, query default, and return-code reference for `dig`.

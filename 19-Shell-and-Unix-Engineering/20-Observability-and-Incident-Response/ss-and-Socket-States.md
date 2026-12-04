@@ -467,6 +467,8 @@ Next: [[strace-for-Incidents]]
 
 See also: [[Sixty-Second-Linux-Analysis]], [[ps-and-Process-States]], [[bpftrace-One-Liners]], [[macOS-Diagnostics]], [[Runbooks-as-Tested-Scripts]]
 
+Across the vault: [[TCP-Connection-Lifecycle-Keep-Alive-and-TIME-WAIT]].
+
 ## Further reading
 
 - RFC 9293, Transmission Control Protocol, sections 3.3.2 (state machine) and 3.6.1 (close, TIME-WAIT): the normative state names and the 2xMSL rule.

@@ -665,3 +665,4 @@ Pinned primary sources, each fetched while writing this note, with the claim it 
 - Prerequisites: [[OpenSSF-Scorecard-and-CI-CD-Pipeline-Hardening]]
 - Next: [[Case-Study-PyTorch-torchtriton-and-Dependency-Confusion]]
 - See also: [[Audit-and-Harden-a-GitHub-Actions-Release-Pipeline]], [[Respond-to-a-Compromised-Transitive-Dependency]], [[SLSA-Framework-Build-and-Source-Tracks]], [[Enterprise-Third-Party-Code-Ingestion-and-Quarantine-Architecture]], [[Case-Study-SolarWinds-Orion-SUNBURST]], [[Case-Study-Shai-Hulud-and-Self-Replicating-Registry-Worms]]
+- Across the vault: [[Untrusted-Input-in-CI]], [[Piped-Installers]].

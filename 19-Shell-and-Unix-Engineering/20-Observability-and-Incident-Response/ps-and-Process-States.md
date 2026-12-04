@@ -498,6 +498,8 @@ Next: [[top-and-Load-Average]]
 
 See also: [[System-Inspection-and-Syscall-Tracing-From-the-Shell]], [[Zombies-and-Orphans]], [[The-proc-Filesystem]], [[Sessions-Process-Groups-and-Controlling-Terminals]], [[Job-Control-Signals]], [[Posix-Spawn-and-Vfork]], [[Program-Startup-argv-envp-and-ARG_MAX]], [[Exit-Status-and-Wait-Status]], [[Resource-Limits-and-ulimit]], [[Secrets-in-argv-env-and-History]], [[Terminal-Escape-Injection]], [[Locking-and-Stale-Locks]], [[Runbooks-as-Tested-Scripts]], [[strace-for-Incidents]], [[lsof]], [[vmstat-iostat-and-mpstat]], [[perf-from-the-Shell]], [[macOS-Diagnostics]]
 
+Across the vault: [[Off-CPU-Analysis-Thread-States-and-Causal-Profiling]].
+
 ## Further reading
 
 - POSIX.1-2024 XCU `ps` (https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ps.html): the portable option and `-o` keyword set, and the statement that the snapshot is "only true for an instant".

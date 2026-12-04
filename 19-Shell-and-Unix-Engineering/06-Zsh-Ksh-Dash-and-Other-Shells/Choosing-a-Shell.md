@@ -444,6 +444,8 @@ Next: [[Shell-Style-Guides]]
 
 See also: [[Shell-Landscape-What-Runs-Where]], [[Zsh-versus-POSIX]], [[Zsh-Emulation-Modes]], [[Dash-and-Bashisms]], [[Strict-POSIX-Shells-posh-and-yash]], [[ksh93-Features]], [[mksh]], [[BusyBox-ash]], [[Fish]], [[Bash-3-2-on-macOS]], [[Bash-POSIX-Mode]], [[Bash-Startup-Files-and-Modes]], [[POSIX-2024-Changes]], [[Reading-the-POSIX-Standard]], [[Portable-sh-for-configure]], [[Installer-Script-Design]], [[Cross-Shell-CI-Matrices]], [[Startup-File-Decision-Table]], [[pipefail-and-PIPESTATUS]]
 
+Across the vault: [[POSIX-sh-Bash-Zsh-and-Fish-Compared]].
+
 ## Further reading
 
 - POSIX.1-2024 `sh` utility and Shell Command Language (pubs.opengroup.org): the portable floor, `ENV`, `-c`, and the advice to find `sh` through `getconf PATH`.

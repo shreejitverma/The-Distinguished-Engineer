@@ -1,0 +1,371 @@
+{
+ "nodes": [
+  {
+   "id": "intro",
+   "type": "text",
+   "x": 0,
+   "y": -260,
+   "width": 560,
+   "height": 200,
+   "color": "5",
+   "text": "## Shell and Unix Engineering\n\nEach group is a layer of the book; each card opens a folder's entry note.\nArrows are the dependency order between layers, as in the README concept map.\nInside a folder, read in its Learning order."
+  },
+  {
+   "id": "g-Sub",
+   "type": "group",
+   "label": "Substrate",
+   "x": 0,
+   "y": 0,
+   "width": 420,
+   "height": 530
+  },
+  {
+   "id": "f-01",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/01-Unix-Process-Model/README.md",
+   "x": 40,
+   "y": 40,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-02",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/02-Terminals-and-Job-Control/README.md",
+   "x": 40,
+   "y": 160,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-10",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/10-Files-Filesystems-and-Permissions/README.md",
+   "x": 40,
+   "y": 280,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-12",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/12-Linux-System-Interfaces/README.md",
+   "x": 40,
+   "y": 400,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "g-Lang",
+   "type": "group",
+   "label": "Language",
+   "x": 540,
+   "y": 0,
+   "width": 420,
+   "height": 530
+  },
+  {
+   "id": "f-03",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/03-POSIX-Shell-Language/README.md",
+   "x": 580,
+   "y": 40,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-04",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/04-Bash/README.md",
+   "x": 580,
+   "y": 160,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-05",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/05-Bash-Internals/README.md",
+   "x": 580,
+   "y": 280,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-06",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/06-Zsh-Ksh-Dash-and-Other-Shells/README.md",
+   "x": 580,
+   "y": 400,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "g-Tools",
+   "type": "group",
+   "label": "Userland",
+   "x": 1080,
+   "y": 0,
+   "width": 420,
+   "height": 530
+  },
+  {
+   "id": "f-07",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/07-Regex-and-Text-Processing/README.md",
+   "x": 1120,
+   "y": 40,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-08",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/08-Coreutils-and-the-Userland/README.md",
+   "x": 1120,
+   "y": 160,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-09",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/09-Structured-Data-and-HTTP/README.md",
+   "x": 1120,
+   "y": 280,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-11",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/11-Networking-and-SSH/README.md",
+   "x": 1120,
+   "y": 400,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "g-Eng",
+   "type": "group",
+   "label": "Engineering discipline",
+   "x": 1620,
+   "y": 0,
+   "width": 420,
+   "height": 650
+  },
+  {
+   "id": "f-13",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/13-Robust-Scripting/README.md",
+   "x": 1660,
+   "y": 40,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-14",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/14-Testing-and-Static-Analysis/README.md",
+   "x": 1660,
+   "y": 160,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-15",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/15-Concurrency-and-Scheduling/README.md",
+   "x": 1660,
+   "y": 280,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-16",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/16-Performance/README.md",
+   "x": 1660,
+   "y": 400,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-17",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/17-Security/README.md",
+   "x": 1660,
+   "y": 520,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "g-Prod",
+   "type": "group",
+   "label": "Production",
+   "x": 2160,
+   "y": 0,
+   "width": 420,
+   "height": 650
+  },
+  {
+   "id": "f-18",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/18-Build-Packaging-and-Bootstrap/README.md",
+   "x": 2200,
+   "y": 40,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-19",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/19-Containers-CI-and-Cloud/README.md",
+   "x": 2200,
+   "y": 160,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-20",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/20-Observability-and-Incident-Response/README.md",
+   "x": 2200,
+   "y": 280,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-21",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/21-Interactive-Environment-and-Dotfiles/README.md",
+   "x": 2200,
+   "y": 400,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-22",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/22-Shell-and-AI-Agents/README.md",
+   "x": 2200,
+   "y": 520,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "g-Org",
+   "type": "group",
+   "label": "Organization",
+   "x": 2700,
+   "y": 0,
+   "width": 420,
+   "height": 170
+  },
+  {
+   "id": "f-23",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/23-Shell-at-Organizational-Scale/README.md",
+   "x": 2740,
+   "y": 40,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "g-Mastery",
+   "type": "group",
+   "label": "Mastery",
+   "x": 3240,
+   "y": 0,
+   "width": 420,
+   "height": 530
+  },
+  {
+   "id": "f-24",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/24-History-and-Primary-Sources/README.md",
+   "x": 3280,
+   "y": 40,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-25",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/25-Interview-Drills/README.md",
+   "x": 3280,
+   "y": 160,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-26",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/26-Projects/README.md",
+   "x": 3280,
+   "y": 280,
+   "width": 340,
+   "height": 90
+  },
+  {
+   "id": "f-27",
+   "type": "file",
+   "file": "19-Shell-and-Unix-Engineering/27-Reference/README.md",
+   "x": 3280,
+   "y": 400,
+   "width": 340,
+   "height": 90
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "fromNode": "g-Sub",
+   "fromSide": "right",
+   "toNode": "g-Lang",
+   "toSide": "left"
+  },
+  {
+   "id": "e2",
+   "fromNode": "g-Lang",
+   "fromSide": "right",
+   "toNode": "g-Tools",
+   "toSide": "left"
+  },
+  {
+   "id": "e3",
+   "fromNode": "g-Tools",
+   "fromSide": "right",
+   "toNode": "g-Eng",
+   "toSide": "left"
+  },
+  {
+   "id": "e4",
+   "fromNode": "g-Eng",
+   "fromSide": "right",
+   "toNode": "g-Prod",
+   "toSide": "left"
+  },
+  {
+   "id": "e5",
+   "fromNode": "g-Prod",
+   "fromSide": "right",
+   "toNode": "g-Org",
+   "toSide": "left"
+  },
+  {
+   "id": "e6",
+   "fromNode": "g-Lang",
+   "fromSide": "right",
+   "toNode": "g-Mastery",
+   "toSide": "left"
+  },
+  {
+   "id": "e7",
+   "fromNode": "g-Org",
+   "fromSide": "right",
+   "toNode": "g-Mastery",
+   "toSide": "left"
+  }
+ ]
+}

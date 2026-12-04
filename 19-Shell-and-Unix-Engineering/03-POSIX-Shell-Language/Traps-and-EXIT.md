@@ -626,6 +626,8 @@ Next: [[Subshells-and-the-Execution-Environment]]
 
 See also: [[Signals-Dispositions-Masks-and-Delivery]], [[Exit-Status-and-Wait-Status]], [[Special-Built-ins-versus-Utilities]], [[Compound-Commands]], [[Functions-and-Scope]]
 
+Across the vault: [[Drill-Command-Line-Quoting-and-Signal-Trap-Race]].
+
 ## Further reading
 
 - [POSIX.1-2024 XCU Chapter 2: Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): Official specification governing signal delivery (2.12), subshell environments (2.13), and the `trap` special built-in utility (2.15).

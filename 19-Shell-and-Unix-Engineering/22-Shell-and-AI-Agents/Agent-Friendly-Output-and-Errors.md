@@ -518,6 +518,8 @@ Next: [[Exit-Code-Contracts]]
 
 See also: [[How-Agents-Execute-Shell]], [[Quoting-Across-Tool-Boundaries]], [[Command-Safety-Guards]], [[Agent-Shell-Sandboxing-Seatbelt-and-Landlock]], [[stdio-Buffering-and-stdbuf]], [[Pseudo-Terminals]], [[Terminal-Escape-Injection]], [[pipefail-and-PIPESTATUS]], [[SIGPIPE-and-EPIPE]], [[Exit-Status-and-Wait-Status]], [[Argument-Parsing-and-CLI-Design]], [[Logging-from-Scripts]], [[Four-Userlands-GNU-BSD-BusyBox-uutils]], [[13-Agentic-AI/Agentic-Harness/components/axi|AXI principles]]
 
+Across the vault: [[CLI-Design-and-Agent-Friendly-Interfaces-AXI]], [[Designing-Agent-Friendly-APIs-AXI-Principles-Token-Efficiency-and-Next-Step-Hints]].
+
 ## Further reading
 
 - [POSIX.1-2024 XCU 1.4 Utility Description Defaults](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap01.html): the STDERR, EXIT STATUS and CONSEQUENCES OF ERRORS defaults that every standard utility follows.

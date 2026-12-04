@@ -585,3 +585,4 @@ Decision rules:
 - Prerequisites: [[Sampling-vs-Instrumentation-Skid-and-Safepoint-Bias]]
 - Next: [[Flame-Graphs-Differential-Flame-Graphs-and-Visualizations]]
 - See also: [[15-Technical-Whitepapers/01-Systems-Performance-and-Tracing/Brendan-Gregg-Performance-Canon|Brendan Gregg Performance Canon]], [[Paper-Coz-Causal-Profiling]], [[eBPF-bpftrace-ftrace-uprobes-and-USDT]], [[Linux-perf-in-Depth-and-perf-c2c]], [[macOS-Instruments-xctrace-and-DTrace]], [[USE-RED-and-Systems-Performance-Methodologies]], [[Playbook-Diagnose-a-Production-Tail-Latency-Spike-with-eBPF-and-perf]]
+- Across the vault: [[ps-and-Process-States]].

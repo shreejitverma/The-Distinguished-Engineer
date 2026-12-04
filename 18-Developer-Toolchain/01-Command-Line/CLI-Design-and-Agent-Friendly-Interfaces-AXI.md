@@ -894,4 +894,5 @@ Design an idempotent CLI interface contract for creating, updating, and deleting
 - Prerequisites: [[Pipelines-Subshells-Redirection-and-Process-Substitution]]
 - Next: [[Command-Line-Decision-Records]]
 - See also: [[13-Agentic-AI/Agentic-Harness/components/axi|axi]], [[02-Programming-Languages/Python/Python_Zero_to_Godhood/Chapter_47_Command_Line_Interfaces_argparse_cmd_shlex|Chapter_47_Command_Line_Interfaces_argparse_cmd_shlex]], [[Pipe-Buffering-and-Stdbuf]], [[Robust-Shell-Scripting-and-ShellCheck]], [[Structured-Data-Wrangling-Jq-Yq-and-Coreutils]]
+- Across the vault: [[Argument-Parsing-and-CLI-Design]], [[Exit-Code-Contracts]], [[Agent-Friendly-Output-and-Errors]], [[Designing-Commands-for-Agents]].
 - Lab: `code/01-Command-Line/axi_cli_tool/`

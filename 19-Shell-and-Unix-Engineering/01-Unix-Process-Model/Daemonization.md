@@ -743,6 +743,8 @@ Next: [[Zombies-and-Orphans]]
 
 See also: [[Processes-fork-exec-and-wait]], [[Close-on-Exec-and-Descriptor-Inheritance]], [[File-Descriptors-and-Open-File-Descriptions]], [[Signals-Dispositions-Masks-and-Delivery]], [[Resource-Limits-and-ulimit]], [[The-proc-Filesystem]]
 
+Across the vault: [[Signals-Process-Groups-Sessions-and-Job-Control]].
+
 ## Further reading
 
 - [POSIX.1-2024 Base Specifications: setsid](https://pubs.opengroup.org/onlinepubs/9799919799/functions/setsid.html): The authoritative standard defining session creation, process group leader restrictions, and controlling terminal release.

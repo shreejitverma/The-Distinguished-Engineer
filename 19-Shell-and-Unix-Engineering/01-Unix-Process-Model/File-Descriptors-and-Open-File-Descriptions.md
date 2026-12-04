@@ -471,6 +471,8 @@ Next: [[Close-on-Exec-and-Descriptor-Inheritance]]
 
 See also: [[Processes-fork-exec-and-wait]], [[Posix-Spawn-and-Vfork]], [[Pipes-and-FIFOs]], [[PIPE_BUF-and-Write-Atomicity]], [[The-proc-Filesystem]], [[dev-fd-and-dev-stdin]], [[Resource-Limits-and-ulimit]]
 
+Across the vault: [[Processes-Fork-Exec-and-File-Descriptors]].
+
 ## Further reading
 
 - [POSIX.1-2024 Base Definitions Chapter 3: Definitions](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap03.html#tag_03_141) - Authoritative definitions for File Descriptor (3.141), File Offset (3.148), OFD-Owned File Lock (3.237), and Open File Description (3.241).

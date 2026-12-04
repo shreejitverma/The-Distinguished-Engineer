@@ -574,6 +574,8 @@ Next: [[bpftrace-One-Liners]]
 
 See also: [[12-Performance-Engineering/02-Profiling/profiling_guide|Profiling guide]], [[Sixty-Second-Linux-Analysis]], [[top-and-Load-Average]], [[vmstat-iostat-and-mpstat]], [[macOS-Diagnostics]], [[CPU-Affinity-and-chrt]], [[isolcpus-and-IRQ-Affinity]], [[Runbooks-as-Tested-Scripts]]
 
+Across the vault: [[Linux-perf-in-Depth-and-perf-c2c]], [[Flame-Graphs-Differential-Flame-Graphs-and-Visualizations]].
+
 ## Further reading
 
 - perf_event_open(2) (https://man7.org/linux/man-pages/man2/perf_event_open.2.html): the authoritative description of targets, groups, read formats, the ring buffer, sysctls, and error codes.

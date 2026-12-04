@@ -558,6 +558,8 @@ Next: [[writeShellApplication]]
 
 See also: [[Hermetic-and-Reproducible-Builds]], [[Cpp-Spack-and-Nix-for-Native-Dependencies]]
 
+Across the vault: [[Nix-Store-Derivations-and-Flakes-Internals]].
+
 ## Further reading
 
 - nixpkgs `pkgs/stdenv/generic/setup.sh` - the generic builder itself, including `runHook`, `runPhase`, `findInputs` and the phase functions; read it end to end once.

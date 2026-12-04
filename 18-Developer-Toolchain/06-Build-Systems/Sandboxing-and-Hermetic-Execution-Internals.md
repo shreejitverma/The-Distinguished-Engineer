@@ -627,4 +627,5 @@ Decision rules:
 - Prerequisites: [[Hermetic-and-Reproducible-Builds]]
 - Next: [[Make-and-Ninja-Mechanics]]
 - See also: [[19-Shell-and-Unix-Engineering/22-Shell-and-AI-Agents/Agent-Shell-Sandboxing-Seatbelt-and-Landlock|Agent Shell Sandboxing Seatbelt and Landlock]]
+- Across the vault: [[seccomp]], [[Sandboxing-Scripts]].
 - Lab: `code/06-Build-Systems/linux_sandbox/` (requires: linux)

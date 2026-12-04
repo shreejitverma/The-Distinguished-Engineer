@@ -438,6 +438,8 @@ Next: [[ReDoS]]
 
 See also: [[Regex-Engines-Automata-Backtracking-and-ReDoS]], [[BRE-ERE-and-PCRE]], [[grep-in-Depth]], [[ripgrep-Internals]], [[awk-Implementations]], [[Bash-Regex-and-BASH_REMATCH]], [[Locale-and-LC_ALL]]
 
+Across the vault: [[Automata-and-Computability]].
+
 ## Further reading
 
 - POSIX.1-2024 XBD Chapter 9, Regular Expressions (https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap09.html): the matching rules every POSIX engine must reproduce, and what is left undefined.

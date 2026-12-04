@@ -23,13 +23,14 @@ It has been built and maintained continuously since 2021.
 | Distinguished engineering | Lock-free stack, Raft, consistent hashing, LSM tree, WAL, circuit breaker |
 | Technical whitepapers | Reading notes on ~159 papers (Linux eBPF, memory hierarchies, Windows NT, exploitation, hardening, seminal CS and low-latency/HFT canon), linked to public copies |
 | Cloud AI engineering | 16-volume curriculum on AWS and Google Cloud internals, Kubernetes, IaC, SRE, security, FinOps, and AI infrastructure and serving |
-| Developer toolchain | Atomic notes on program execution, the command line, Git, debugging, profiling, build systems, and packaging and shipping in C++, Python, and Rust, with labs checked by `make verify` |
-| Shell and Unix | Atomic notes from the system call to the organization: POSIX, bash, the userland, networking, security, and incident response, with labs run in a 13-shell matrix |
+| Developer toolchain | About 300 atomic notes on program execution, the command line, Git, debugging, profiling, build systems, and packaging and shipping in C++, Python, and Rust, with labs checked by `make verify` |
+| Shell and Unix | About 375 atomic notes from the system call to the organization: POSIX, bash, the userland, networking, security, and incident response, with labs run in a 13-shell matrix |
+| API engineering | About 375 atomic notes on APIs, HTTP, and the Python API stack, from wire framing and TLS through ASGI, FastAPI, Pydantic, and database transactions, with pytest labs gated by `tools/check_api_labs.py` |
 | Interview prep | Behavioral, resume, mock interview checklists, and a phased roadmap |
 | Interview Command Center | Obsidian mission control: 5 role hubs with skill matrices and question banks, templates, QuickAdd macros, and dashboards; the private application pipeline is kept outside this repo |
 
 
-Roughly 15,000 tracked files. Most of the value is in the code and the long-form notes, not in this README.
+Roughly 21,000 tracked files. Most of the value is in the code and the long-form notes, not in this README.
 Every knowledge note carries typed frontmatter (type, track, level, status), and every folder has an entry note, so the vault can be browsed from any folder or queried with Dataview.
 
 ---

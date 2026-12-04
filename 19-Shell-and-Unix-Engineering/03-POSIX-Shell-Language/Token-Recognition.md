@@ -584,6 +584,7 @@ Prerequisites: [[Reading-the-POSIX-Standard]]
 Next: [[Shell-Grammar]]
 
 See also:
+
 - [[Aliases]]
 - [[Quoting-Backslash-Single-and-Double]]
 - [[Dollar-Single-Quotes]]
@@ -596,6 +597,8 @@ See also:
 - [[Redirection-Order-and-Semantics]]
 - [[Simple-Commands-and-Assignment-Prefixes]]
 - [[POSIX-2024-Changes]]
+
+Across the vault: [[Shell-Parsing-Tokenization-and-Expansion-Order]].
 
 ## Further reading
 

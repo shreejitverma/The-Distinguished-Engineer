@@ -694,6 +694,8 @@ Next: [[Zsh-Expansion-Flags]]
 
 See also: [[Zsh-Emulation-Modes]], [[Zsh-Glob-Qualifiers]], [[Field-Splitting-and-IFS]], [[Pathname-Expansion]], [[Bash-POSIX-Mode]], [[Dash-and-Bashisms]], [[Subshells-and-the-Execution-Environment]], [[Special-Built-ins-versus-Utilities]]
 
+Across the vault: [[POSIX-sh-Bash-Zsh-and-Fish-Compared]].
+
 ## Further reading
 
 - [POSIX.1-2024 Shell Command Language (XCU 2)](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): The authoritative international standard governing portable shell syntax, field splitting, parameter expansion, and execution environments.

@@ -698,4 +698,5 @@ Decision rules:
 - Prerequisites: [[Sampling-vs-Instrumentation-Skid-and-Safepoint-Bias]]
 - Next: [[Statistics-for-Benchmarks-Coordinated-Omission-and-HDR-Histograms]]
 - See also: [[02-Programming-Languages/C++/CPP_Zero_to_Godhood/Volume_08_Advanced_Systems/Chapter_103_Microbenchmarking_and_Tail_Latency/Chapter_103_Microbenchmarking_and_Tail_Latency|Chapter_103_Microbenchmarking_and_Tail_Latency]], [[Design-a-Low-Noise-Benchmark-Harness-Playbook]], [[Drill-Measurement-Methodology-Environment-Size-Bias]], [[Performance-Regression-Detection-in-CI]], [[Hardware-Performance-Counters-Top-Down-TMA-and-Roofline]], [[Program-Startup-C-Runtime-Init-and-Auxiliary-Vectors]], [[Virtual-Memory-Mmap-and-Process-Address-Space]], [[Linkers-LTO-PGO-AutoFDO-and-BOLT]], [[Linux-perf-in-Depth-and-perf-c2c]]
+- Across the vault: [[Measuring-with-hyperfine]].
 - Lab: `code/04-Measurement-Methodology/env_alignment_bias/` (requires: linux)

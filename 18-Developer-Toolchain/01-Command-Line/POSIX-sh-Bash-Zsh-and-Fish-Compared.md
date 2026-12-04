@@ -850,4 +850,5 @@ flowchart TD
 - Prerequisites: [[Shell-Parsing-Tokenization-and-Expansion-Order]]
 - Next: [[Robust-Shell-Scripting-and-ShellCheck]]
 - See also: [[19-Shell-and-Unix-Engineering/27-Reference/Shell-Feature-Portability-Map|Shell Feature Portability Map]], [[19-Shell-and-Unix-Engineering/06-Zsh-Ksh-Dash-and-Other-Shells/Zsh-Startup-Files|Zsh Startup Files]], [[Pipelines-Subshells-Redirection-and-Process-Substitution]], [[Dotfiles-Nix-Direnv-Mise-and-Devcontainers]], [[Command-Line-Decision-Records]], [[CLI-Design-and-Agent-Friendly-Interfaces-AXI]]
+- Across the vault: [[Choosing-a-Shell]], [[Zsh-versus-POSIX]].
 - Lab: `code/01-Command-Line/shell_startup_matrix/`

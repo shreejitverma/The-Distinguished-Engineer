@@ -702,4 +702,5 @@ LD_SHOW_AUXV=1 /bin/true | grep -E "AT_(ENTRY|PAGESZ|BASE|SECURE|RANDOM)"
 - Prerequisites: [[Processes-Fork-Exec-and-File-Descriptors]]
 - Next: [[TTYs-PTYs-and-Line-Discipline]]
 - See also: [[19-Shell-and-Unix-Engineering/01-Unix-Process-Model/The-proc-Filesystem|The proc Filesystem]], [[19-Shell-and-Unix-Engineering/12-Linux-System-Interfaces/Linux-Capabilities|Linux Capabilities]]
+- Across the vault: [[Dropping-Privileges]].
 - Lab: `code/00-Program-Execution/proc_credentials/` (requires: linux)

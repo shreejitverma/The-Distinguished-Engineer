@@ -690,6 +690,8 @@ Next: [[Multipart-Form-Streaming-and-Upload-Memory-Bounds]]
 
 See also: [[02-Programming-Languages/Python/Python-Backend-Interview-Prep/06-SQL-and-SQLAlchemy]], [[Declarative-Friendly-APIs-and-Reconciliation-Loops-AIP-128]], [[Idempotent-Request-Identification-and-Request-ID-Correlation-AIP-155]], [[Criteria-Based-Bulk-Delete-and-Purge-Operations-AIP-165]], [[Atomic-vs-Partial-Batch-Execution-and-207-Multi-Status]], [[Long-Running-Operations-202-Accepted-and-Operation-Resources-AIP-151]], [[Mapping-Pydantic-Validation-Errors-to-RFC-9457-Problem-Details]], [[HTTP-Method-Semantics-Safety-and-Idempotency-Invariants]], [[Request-Scoped-Transaction-Patterns-Commit-As-You-Go-vs-Unit-of-Work]], [[Session-Internals-Identity-Map-Unit-of-Work-Flush-and-Expire-On-Commit]], [[Async-SQLAlchemy-Under-the-Hood-Greenlet-Bridge-and-MissingGreenlet]], [[Transactional-Outbox-Pattern-Solving-Dual-Writes-Between-DB-and-Events]], [[Yield-Dependencies-AsyncExitStack-Cleanup-Timing-and-Scope]]
 
+Across the vault: [[Dry-Run-and-Apply]].
+
 - Lab: `labs/tests/f06_bulk_long_running_and_error_contracts/test_dry_run_and_validate_only_requests_aip_163.py`
 
 ## Further reading

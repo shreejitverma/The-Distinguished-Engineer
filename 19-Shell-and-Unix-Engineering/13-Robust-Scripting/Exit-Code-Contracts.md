@@ -608,6 +608,7 @@ Prerequisites: [[Argument-Parsing-and-CLI-Design]]
 Next: [[Configuration-Precedence]]
 
 See also:
+
 - [[Exit-Status-and-Wait-Status]]
 - [[Error-Handling-Patterns]]
 - [[Cleanup-Traps-and-Re-Raising-Signals]]
@@ -623,6 +624,8 @@ See also:
 - [[Idempotent-Scripts]]
 - [[Logging-from-Scripts]]
 - [[Untrusted-Input-in-CI]]
+
+Across the vault: [[CLI-Design-and-Agent-Friendly-Interfaces-AXI]].
 
 ## Further reading
 

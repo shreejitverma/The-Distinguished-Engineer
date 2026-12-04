@@ -563,6 +563,8 @@ Next: [[Designing-Commands-for-Agents]]
 
 See also: [[Sandboxing-and-Hermetic-Execution-Internals]], [[AI-Coding-Agents-Sandboxes-Worktrees-and-Ship-Gates]], [[OpenSSF-Scorecard-and-CI-CD-Pipeline-Hardening]], [[Audit-and-Harden-a-GitHub-Actions-Release-Pipeline]]
 
+Across the vault: [[Chapter_03_Sandboxing_and_Least_Privilege]].
+
 ## Further reading
 
 - [Landlock: unprivileged access control](https://docs.kernel.org/userspace-api/landlock.html): the maintainer's userspace guide, with the ABI history, the limitations list, the errata and the best-effort example code.

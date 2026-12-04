@@ -591,6 +591,8 @@ Next: [[Argument-Parsing-and-CLI-Design]]
 
 See also: [[Cleanup-Traps-and-Re-Raising-Signals]], [[Exit-Code-Contracts]], [[Error-Handling-Patterns]], [[Locking-and-Stale-Locks]], [[Atomic-Writes]], [[Signals-Dispositions-Masks-and-Delivery]], [[Exit-Status-and-Wait-Status]], [[Sessions-Process-Groups-and-Controlling-Terminals]], [[Zombies-and-Orphans]], [[The-read-Builtin]], [[Traps-and-EXIT]], [[Command-Substitution]], [[Background-Jobs-and-wait]], [[wait-n-and-wait-p]], [[Signal-Propagation-to-Children]], [[PID-1-and-Signal-Forwarding]], [[Waiting-for-Dependencies]], [[Resource-Limits-and-ulimit]], [[POSIX-2024-Changes]]
 
+Across the vault: [[Timeout-Taxonomy-Connect-Read-Write-Pool-and-Deadline-Propagation]].
+
 ## Further reading
 
 - [POSIX.1-2024 XCU timeout](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/timeout.html): the normative contract, and its RATIONALE explains the process-group versus reaper methods, signal mirroring, and disposition inheritance.
