@@ -1,0 +1,2 @@
+# The golden outputs are part of the lab; the vault-wide *.out ignore is for build output.
+!*.out

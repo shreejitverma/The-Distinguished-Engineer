@@ -17,6 +17,7 @@ from sqlalchemy import (
     Column,
     ForeignKey,
     ForeignKeyConstraint,
+    Integer,
     String,
     Table,
     create_engine,
@@ -42,7 +43,7 @@ from sqlalchemy.orm import (
 from sqlalchemy.pool import StaticPool
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator, Generator
 
     from sqlalchemy import Engine, Select
     from sqlalchemy.sql.base import ExecutableOption
@@ -58,8 +59,8 @@ class Base(DeclarativeBase):
 author_tag = Table(
     "author_tag",
     Base.metadata,
-    Column("author_id", ForeignKey("author.id"), primary_key=True),
-    Column("tag_id", ForeignKey("tag.id"), primary_key=True),
+    Column("author_id", Integer, ForeignKey("author.id"), primary_key=True),
+    Column("tag_id", Integer, ForeignKey("tag.id"), primary_key=True),
 )
 
 
@@ -159,7 +160,7 @@ def record_statements(engine: Engine, log: StatementLog) -> None:
 
 
 @contextmanager
-def counting_engine() -> Iterator[tuple[Engine, StatementLog]]:
+def counting_engine() -> Generator[tuple[Engine, StatementLog]]:
     """A private in-memory SQLite engine with the schema created and a statement log attached."""
     engine = create_engine("sqlite://", poolclass=StaticPool)
     Base.metadata.create_all(engine)
@@ -217,7 +218,7 @@ def books_option(strategy: Strategy) -> ExecutableOption:
     return joinedload(Author.books)
 
 
-def authors_with_books(strategy: Strategy) -> Select[tuple[Author]]:
+def authors_with_books(strategy: Strategy) -> Select[Author]:
     return select(Author).order_by(Author.id).options(books_option(strategy))
 
 

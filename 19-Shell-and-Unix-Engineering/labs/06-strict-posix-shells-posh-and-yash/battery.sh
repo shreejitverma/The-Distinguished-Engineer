@@ -15,6 +15,7 @@ case $mode in
   baseline | ext) ;;
   ext-strict)
     if [ -n "${YASH_VERSION-}" ]; then
+      # shellcheck disable=SC3040 # this probe enables the yash-only option after identifying yash
       set -o posixly-correct
     fi
     ;;
@@ -45,7 +46,7 @@ TABLE
 ext_table() {
   cat <<'TABLE'
 arrays @@ a=(x y); [ "${a[*]}" = "x y" ]
-dbracket @@ [[ a = a ]]
+dbracket @@ x=; [[ a = a && -z $x ]]
 function-kw @@ function f { :; }; f
 local @@ f() { local v=1; [ "$v" = 1 ]; }; f
 substr @@ x=abc; [ "${x:1:1}" = b ]

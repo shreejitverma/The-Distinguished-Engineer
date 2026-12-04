@@ -259,18 +259,19 @@ x=' ]
   run_lab "$L/mkorder.sh" "$d" "$BATS_TEST_TMPDIR/param.conf"
   [ "$status" -eq 0 ]
   # exactly the three scripts, each followed by the param.conf line
-  count_in '"\$@"$' "$d/ORDER"
+  count_in '[$]{1+"[$]@"}$' "$d/ORDER"
   [ "$COUNT" -eq 3 ]
   count_in 'param.conf' "$d/ORDER"
   [ "$COUNT" -eq 3 ]
   count_in ghost "$d/ORDER"
   [ "$COUNT" -eq 0 ]
-  # the line format initramfs-tools writes: the script with the caller's arguments, then param.conf
-  line_of "$d/b \"\$@\"" "$d/ORDER"
+  # shellcheck disable=SC2016 # ORDER expands these arguments when sourced
+  forward='${1+"$@"}'
+  line_of "$d/b $forward" "$d/ORDER"
   pb=$LINENO_OF
-  line_of "$d/a \"\$@\"" "$d/ORDER"
+  line_of "$d/a $forward" "$d/ORDER"
   pa=$LINENO_OF
-  line_of "$d/c \"\$@\"" "$d/ORDER"
+  line_of "$d/c $forward" "$d/ORDER"
   pc=$LINENO_OF
   [ -n "$pb" ] && [ -n "$pa" ] && [ -n "$pc" ]
   [ "$pb" -lt "$pa" ]
@@ -289,9 +290,9 @@ x=' ]
   mkdir "$d/adir"
   VERBOSE=y run_lab "$L/mkorder.sh" "$d" "$BATS_TEST_TMPDIR/param.conf"
   [ "$status" -eq 0 ]
-  count_in '"\$@"$' "$d/ORDER"
+  count_in '[$]{1+"[$]@"}$' "$d/ORDER"
   [ "$COUNT" -eq 1 ]
-  grep -q '/good "\$@"$' "$d/ORDER"
+  grep -q '/good [$]{1+"[$]@"}$' "$d/ORDER"
   case $output in *"has space ignored: not alphanumeric"*) ;; *) false ;; esac
   case $output in *"noexec ignored: not executable"*) ;; *) false ;; esac
   case $output in *"broken ignored: bad syntax"*) ;; *) false ;; esac

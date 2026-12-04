@@ -254,12 +254,17 @@ gnu_at_least() {
   esac
 }
 
-@test "a command killed at the limit loses output still in its stdio buffer" {
-  # grep has matched "line" but holds it in a block buffer (stdout is a pipe) while it waits for
-  # more input; SIGTERM's default action ends it without the flush that exit() would do.
+@test "timeout loses buffered grep output but preserves a match already written" {
+  local grep_help
+  # BusyBox identifies itself through --help; BSD grep may reject the option.
+  grep_help=$(grep --help 2>&1) || :
   run_lab_c 'out=$({ echo line; /bin/sleep 3; } | "$T" 1 grep line); echo "[$out]"'
+  [ "$status" -eq 0 ]
   last
-  [ "$LAST" = "[]" ]
+  case $grep_help in
+    BusyBox*) [ "$LAST" = "[line]" ] ;;
+    *) [ "$LAST" = "[]" ] ;;
+  esac
 }
 
 @test "deadline.sh passes a normal exit through as exit N" {

@@ -439,6 +439,7 @@ When writing a shell yourself, store the index of the `PATH` element (dash's cho
 > > [!success]- Answer
 > > Both call `phash_insert` with the given path and return 0; neither checks that the file exists (`(bash-5.3 builtins/hash.def, hash_builtin)`).
 > > `ghost` then fails at `execve` with 127 and `No such file or directory` in default bash, or `command not found` in POSIX mode, where the stored path is stat'ed first and dropped.
+> > The hashed name, not the file's name, becomes `argv[0]`, so on Alpine, where `/bin/echo` is a link to BusyBox, `hash -p /bin/echo myecho; myecho pinned` prints `myecho: applet not found` instead of `pinned` (lab).
 > > The only validation is yours, with `hash -t` or `test -x`.
 > >
 > > Follow-up: Which `BASH_CMDS` operation is not the inverse of assignment?

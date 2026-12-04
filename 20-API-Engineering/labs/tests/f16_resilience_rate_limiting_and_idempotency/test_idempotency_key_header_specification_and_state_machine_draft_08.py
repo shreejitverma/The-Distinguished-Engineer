@@ -162,6 +162,55 @@ def test_parse_rejects_everything_else(lines: list[bytes]) -> None:
         parse_idempotency_key(lines)
 
 
+@pytest.mark.unit
+def test_structured_parameters_preserve_the_key_and_parse_each_bare_type() -> None:
+    item = parse_idempotency_key(
+        [
+            b'"abc"; count=-42;rate=12.34;mode=app:read/v1;bin=:YQ==:;'
+            b'last=@1700000000;label=%"caf%c3%a9 au lait";*flag=?0;flag=?1;count=-43'
+        ]
+    )
+    assert item.value == "abc"
+    assert item.params == {
+        "count": -43,
+        "rate": 12.34,
+        "mode": "app:read/v1",
+        "bin": b"YQ==",
+        "last": 1_700_000_000,
+        "label": "caf\u00e9 au lait",
+        "*flag": False,
+        "flag": True,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("parameter", "message"),
+    [
+        (b"x=-", "number must start"),
+        (b"x=1234567890123456", "Integer longer than 15"),
+        (b"x=1234567890123.4", "Decimal integer part"),
+        (b"x=123456789012.1234", "Decimal longer than 16"),
+        (b"x=1.", "1 to 3 fractional"),
+        (b"x=1.1234", "1 to 3 fractional"),
+        (b"x=:@:", "invalid base64 character"),
+        (b"x=:YQ==", "unexpected end of input"),
+        (b"x=?2", "Boolean must be"),
+        (b"x=@1.5", "Date must be an Integer"),
+        (b"x=%x", "Display String must start"),
+        (b'x=%"%FF"', "escapes use lowercase hex"),
+        (b'x=%"%ff"', "not valid UTF-8"),
+        (b'x=%"\x01"', "characters must be"),
+        (b'x="\x01"', "String characters must be"),
+        (b'x="a\\', "unexpected end of input"),
+        (b"x=~", "unrecognized bare item"),
+    ],
+)
+def test_invalid_parameter_does_not_get_ignored(parameter: bytes, message: str) -> None:
+    with pytest.raises(SfParseError, match=message):
+        parse_idempotency_key([b'"abc";' + parameter])
+
+
 # --- Draft-08 Section 2.7 error handling --------------------------------------------------
 
 

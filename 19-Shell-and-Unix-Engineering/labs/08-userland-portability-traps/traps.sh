@@ -69,8 +69,10 @@ case $mode in
   which_builtin)
     # Tests resolution of a shell builtin (echo) with which vs command -v.
     # which inspects PATH on disk; command -v recognizes shell builtins.
-    # "command which" skips a shell's own "which" builtin (zsh has one) and runs the external program.
-    which_out=$(command which echo 2>/dev/null || echo "<none>")
+    # "env which" always runs the external program. "command which" is not enough: native zsh
+    # skips its own "which" builtin there, but zsh --emulate sh (POSIX_BUILTINS) runs the builtin,
+    # which answers "echo: shell built-in command".
+    which_out=$(env which echo 2>/dev/null || echo "<none>")
     command_out=$(command -v echo 2>/dev/null || echo "<none>")
     case $which_out in
       /*) echo "which_finds_disk_binary=yes" ;;

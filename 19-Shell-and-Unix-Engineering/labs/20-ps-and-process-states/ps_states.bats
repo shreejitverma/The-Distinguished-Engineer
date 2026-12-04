@@ -24,7 +24,23 @@ detect_flavor() {
 
 # field KEY: print the value of the key=value line KEY from the last run's output.
 field() {
-  printf '%s\n' "$output" | sed -n "s/^$1=//p"
+  local line
+  for line in "${lines[@]}"; do
+    case $line in
+      "$1="*)
+        printf '%s\n' "${line#*=}"
+        return 0
+        ;;
+      *) ;;
+    esac
+  done
+  return 1
+}
+
+expect_field() {
+  local actual
+  actual=$(field "$1") || return 1
+  [ "$actual" = "$2" ]
 }
 
 @test "the ps flavor matches the kernel: macos on Darwin, procps or busybox on Linux" {
@@ -41,42 +57,42 @@ field() {
 @test "a process blocked in sleep(1) is state S" {
   run_lab "$DEMO" sleeping
   [ "$status" -eq 0 ]
-  [ "$(field mode)" = sleeping ]
-  [ "$(field state)" = S ]
+  expect_field mode sleeping
+  expect_field state S
 }
 
 @test "a process spinning in a shell loop is state R" {
   run_lab "$DEMO" running
   [ "$status" -eq 0 ]
-  [ "$(field state)" = R ]
+  expect_field state R
 }
 
 @test "SIGSTOP moves a process to state T" {
   run_lab "$DEMO" stopped
   [ "$status" -eq 0 ]
-  [ "$(field state)" = T ]
+  expect_field state T
 }
 
 @test "SIGCONT moves a stopped process back to S" {
   run_lab "$DEMO" continued
   [ "$status" -eq 0 ]
-  [ "$(field stopped)" = T ]
-  [ "$(field resumed)" = S ]
+  expect_field stopped T
+  expect_field resumed S
 }
 
 @test "a child its parent never waits for is state Z, and each ps marks its command differently" {
   detect_flavor
   run_lab "$DEMO" zombie
   [ "$status" -eq 0 ]
-  [ "$(field state)" = Z ]
+  expect_field state Z
   case $FLAVOR in
     procps)
       # procps-ng 4.0.5 and later append <defunct> to comm; 4.0.4 (Debian 13) marks only args, as [sleep] <defunct>.
       c=$(field comm)
-      [ "$c" = 'sleep <defunct>' ] || { [ "$c" = sleep ] && [ "$(field args)" = '[sleep] <defunct>' ]; }
+      [ "$c" = 'sleep <defunct>' ] || { [ "$c" = sleep ] && expect_field args '[sleep] <defunct>'; }
       ;;
-    macos) [ "$(field comm)" = '<defunct>' ] ;;
-    busybox) [ "$(field comm)" = sleep ] ;;
+    macos) expect_field comm '<defunct>' ;;
+    busybox) expect_field comm sleep ;;
     *) false ;;
   esac
 }
@@ -85,17 +101,17 @@ field() {
   detect_flavor
   run_lab "$DEMO" named 'a) R 9 (b'
   [ "$status" -eq 0 ]
-  [ "$(field ps_state)" = S ]
+  expect_field ps_state S
   case $FLAVOR in
     procps | busybox)
-      [ "$(field proc_state)" = S ]
-      [ "$(field naive_state)" = R ]
-      [ "$(field proc_comm)" = 'a) R 9 (b' ]
-      [ "$(field ps_comm)" = 'a) R 9 (b' ]
+      expect_field proc_state S
+      expect_field naive_state R
+      expect_field proc_comm 'a) R 9 (b'
+      expect_field ps_comm 'a) R 9 (b'
       ;;
     macos)
-      [ "$(field proc_state)" = n/a ]
-      [ "$(field ps_comm)" = /bin/sh ]
+      expect_field proc_state n/a
+      expect_field ps_comm /bin/sh
       ;;
     *) false ;;
   esac
@@ -107,11 +123,11 @@ field() {
   [ "$status" -eq 0 ]
   case $FLAVOR in
     procps | busybox)
-      [ "$(field proc_comm)" = a_really_long_s ]
-      [ "$(field ps_comm)" = a_really_long_s ]
+      expect_field proc_comm a_really_long_s
+      expect_field ps_comm a_really_long_s
       ;;
     macos)
-      [ "$(field ps_comm)" = /bin/sh ]
+      expect_field ps_comm /bin/sh
       ;;
     *) false ;;
   esac
@@ -123,19 +139,19 @@ field() {
   [ "$status" -eq 0 ]
   case $FLAVOR in
     procps)
-      [ "$(field ps_args)" = RENAMED-TITLE ]
-      [ "$(field ps_comm)" = ps_probe ]
-      [ "$(field proc_comm)" = ps_probe ]
+      expect_field ps_args RENAMED-TITLE
+      expect_field ps_comm ps_probe
+      expect_field proc_comm ps_probe
       ;;
     busybox)
       # BusyBox read_cmdline prefixes {comm} when the basename of argv[0] no longer matches comm.
-      [ "$(field ps_args)" = '{ps_probe} RENAMED-TITLE' ]
-      [ "$(field ps_comm)" = ps_probe ]
-      [ "$(field proc_comm)" = ps_probe ]
+      expect_field ps_args '{ps_probe} RENAMED-TITLE'
+      expect_field ps_comm ps_probe
+      expect_field proc_comm ps_probe
       ;;
     macos)
-      [ "$(field ps_args)" = RENAMED-TITLE ]
-      [ "$(field ps_comm)" = RENAMED-TITLE ]
+      expect_field ps_args RENAMED-TITLE
+      expect_field ps_comm RENAMED-TITLE
       ;;
     *) false ;;
   esac
@@ -168,6 +184,7 @@ field() {
   detect_flavor
   case $FLAVOR in
     procps | macos)
+      # shellcheck disable=SC2016 # expand the variables in the shell under test
       run_lab_c '/bin/sleep 0 & p=$!; wait "$p"; ps -p "$p" >/dev/null 2>&1; echo $?'
       [ "$status" -eq 0 ]
       [ "$output" = 1 ]

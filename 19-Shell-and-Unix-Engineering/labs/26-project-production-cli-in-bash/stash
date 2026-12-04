@@ -28,6 +28,6 @@ case $stash_self in
   *) stash_dir=. ;;
 esac
 
-# shellcheck source=stash-core.bash
+# shellcheck source=SCRIPTDIR/stash-core.bash
 . "$stash_dir/stash-core.bash" || exit 1
 stash_main "$@"

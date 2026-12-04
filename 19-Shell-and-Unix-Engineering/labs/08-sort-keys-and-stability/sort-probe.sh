@@ -17,9 +17,11 @@ run_sort() {
 }
 
 # report LABEL TEXT: print "LABEL: " and the lines of TEXT joined by "|".
+# The "|" in the pattern is quoted: ksh93 and mksh read a bare | there as pattern alternation
+# (empty or empty), so ${joined%|} removes nothing in those shells.
 report() {
   joined=$(printf '%s\n' "$2" | tr '\n' '|')
-  printf '%s: %s\n' "$1" "${joined%|}"
+  printf '%s: %s\n' "$1" "${joined%"|"}"
 }
 
 # try LABEL INPUT [OPTION...]: sort INPUT (a printf %b string) and print
@@ -42,9 +44,9 @@ check() {
   input=$2
   shift 2
   err=$(printf '%b' "$input" | run_sort "$@" 2>&1 >/dev/null)
-  status=$?
+  rc=$? # not "status": native zsh makes $status a read-only alias of $?
   if [ -n "$err" ]; then said=yes; else said=no; fi
-  printf '%s: status=%s stderr=%s\n' "$label" "$status" "$said"
+  printf '%s: status=%s stderr=%s\n' "$label" "$rc" "$said"
 }
 
 case $mode in

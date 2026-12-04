@@ -10,7 +10,7 @@ window become a single ``WHERE author_id IN (...)`` query.
 """
 
 from collections import defaultdict
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -114,7 +114,7 @@ class Database:
 @asynccontextmanager
 async def database(
     *, authors: int = 50, books_per_author: int = 3, reviews_per_book: int = 2
-) -> AsyncIterator[Database]:
+) -> AsyncGenerator[Database]:
     """Create and seed an in-memory SQLite database, then start counting queries.
 
     ``sqlite+aiosqlite://`` uses ``StaticPool``, so every session shares one DBAPI connection.

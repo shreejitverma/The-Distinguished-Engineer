@@ -89,7 +89,8 @@ last_line() {
 @test "a startup probe that exhausts failureThreshold commits failure and holds" {
   run_lab "$LAB/probe-sim.sh" startup 1 2 FFF
   [ "$status" -eq 0 ]
-  [ "$(last_line)" = 'published=failure held=yes last_commit=2' ]
+  actual_last_line=$(last_line)
+  [ "$actual_last_line" = 'published=failure held=yes last_commit=2' ]
 }
 
 @test "probe-sim rejects an unknown kind and a malformed result letter with status 2" {
@@ -115,8 +116,7 @@ last_line() {
 # ---- kexpand.sh: the kubelet's $(VAR) expansion happens before any shell sees the command ----
 
 @test "kexpand replaces bound references, keeps unbound ones, and turns a double dollar into one" {
-  export KX_FOO=bar KX_EMPTY=
-  run_lab "$LAB/kexpand.sh" 'a$(FOO)b' 'echo $$' 'echo $(MISSING)' 'echo $(cat /x)' '$$(FOO)' \
+  KX_FOO=bar KX_EMPTY='' run_lab "$LAB/kexpand.sh" 'a$(FOO)b' 'echo $$' 'echo $(MISSING)' 'echo $(cat /x)' '$$(FOO)' \
     '$FOO ${FOO}' 'cost$' 'x$(FOO' 'a$(EMPTY)b'
   [ "$status" -eq 0 ]
   expected=$(printf '%s\n' '<abarb>' '<echo $>' '<echo $(MISSING)>' '<echo $(cat /x)>' '<$(FOO)>' \
@@ -125,18 +125,15 @@ last_line() {
 }
 
 @test "every installed awk gives the same kexpand output" {
-  export KX_FOO=bar
   count=0
+  awks=$(lab_awks)
   while IFS= read -r awk_cmd; do
     count=$((count + 1))
-    export AWK=$awk_cmd
-    run_lab "$LAB/kexpand.sh" 'a$(FOO)b' 'echo $$' 'echo $(MISSING)'
+    AWK=$awk_cmd KX_FOO=bar run_lab "$LAB/kexpand.sh" 'a$(FOO)b' 'echo $$' 'echo $(MISSING)'
     [ "$status" -eq 0 ]
     expected=$(printf '%s\n' '<abarb>' '<echo $>' '<echo $(MISSING)>')
     [ "$output" = "$expected" ]
-  done <<EOF
-$(lab_awks)
-EOF
+  done <<<"$awks"
   [ "$count" -ge 1 ]
 }
 
@@ -171,7 +168,8 @@ EOF
 @test "a command line passed as one word is looked up as a program name and is not found (127)" {
   run_lab "$LAB/exec-probe.sh" 'echo a && echo b'
   [ "$status" -eq 0 ]
-  [ "$(last_line)" = 'failure status=127' ]
+  actual_last_line=$(last_line)
+  [ "$actual_last_line" = 'failure status=127' ]
   if printf '%s\n' "$output" | grep -qx 'a'; then
     false
   fi
@@ -257,7 +255,9 @@ EOF
 @test "init-render writes the config and leaves no temp file" {
   run_lab "$LAB/init-render.sh" "$STATE" db 5432
   [ "$status" -eq 0 ]
-  [ "$(cat "$STATE/app.conf")" = "$(printf 'host=db\nport=5432')" ]
+  actual=$(cat "$STATE/app.conf")
+  expected=$(printf 'host=db\nport=5432')
+  [ "$actual" = "$expected" ]
   [ ! -e "$STATE/.app.conf.tmp" ]
 }
 
@@ -282,11 +282,17 @@ EOF
   [ "$status" -eq 0 ]
   run_lab "$LAB/init-render.sh" "$STATE" db2 6543 crash
   [ "$status" -eq 70 ]
-  [ "$(cat "$STATE/app.conf")" = "$(printf 'host=db\nport=5432')" ]
-  [ "$(cat "$STATE/.app.conf.tmp")" = "$(printf 'host=db2\nport=6543')" ]
+  actual=$(cat "$STATE/app.conf")
+  expected=$(printf 'host=db\nport=5432')
+  [ "$actual" = "$expected" ]
+  actual=$(cat "$STATE/.app.conf.tmp")
+  expected=$(printf 'host=db2\nport=6543')
+  [ "$actual" = "$expected" ]
   run_lab "$LAB/init-render.sh" "$STATE" db2 6543
   [ "$status" -eq 0 ]
-  [ "$(cat "$STATE/app.conf")" = "$(printf 'host=db2\nport=6543')" ]
+  actual=$(cat "$STATE/app.conf")
+  expected=$(printf 'host=db2\nport=6543')
+  [ "$actual" = "$expected" ]
   [ ! -e "$STATE/.app.conf.tmp" ]
 }
 

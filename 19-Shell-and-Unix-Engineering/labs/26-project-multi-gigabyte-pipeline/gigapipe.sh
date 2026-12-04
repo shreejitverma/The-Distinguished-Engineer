@@ -51,8 +51,8 @@ gp_usage() {
 gp_uint() {
   case $1 in
     '' | *[!0-9]*) return 1 ;;
+    *) [ "${#1}" -le 9 ] ;;
   esac
-  [ "${#1}" -le 9 ]
 }
 
 # Big numbers are compared in awk (doubles, exact below 2^53), never with shell arithmetic:
@@ -89,6 +89,7 @@ gp_acquire_lock() {
     fi
     case $holder in
       '' | *[!0-9]*) gp_die 1 "lock $lock exists and its pid is unreadable; remove it if no run is active" ;;
+      *) ;;
     esac
     if kill -0 "$holder" 2>/dev/null; then
       gp_die 1 "another run (pid $holder) holds $lock"

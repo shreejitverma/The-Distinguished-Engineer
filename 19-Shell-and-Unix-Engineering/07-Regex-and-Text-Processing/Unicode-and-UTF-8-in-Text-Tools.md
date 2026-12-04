@@ -159,6 +159,7 @@ C libraries differ on what counts as invalid, and the difference is observable:
 glibc's UTF-8 decoder (`utf8_internal_loop` in `iconv/gconv_simple.c`) has branches for lead bytes `F8..FD` that expect five and six bytes, rejects overlong forms with `(ch >> (5 * cnt - 4)) == 0`, and rejects surrogates, but it has no check that the value is at most U+10FFFF.
 That is consistent with the glibc UTF-8 charmap declaring `<mb_cur_max> 6` (`localedata/charmaps/UTF-8`), where the macOS probe reports `mb_cur_max=4`.
 musl's `mbrtowc` (`src/multibyte/mbrtowc.c`) accepts only lead bytes in `C2..F4` (`SA 0xc2`, `SB 0xf4` in `internal.h`) and narrows the second byte with the table in `internal.c` (`80..9F` after `ED`, `A0..BF` after `E0`, `90..BF` after `F0`, `80..8F` after `F4`), so it follows RFC 3629 exactly.
+musl's `setlocale` accepts any locale name, even `no_SUCH.UTF-8`, and gives it UTF-8 character handling (`MB_CUR_MAX` 4; lab asserts), so on Alpine a misspelled locale cannot be detected by `setlocale` failing, as it is on glibc and macOS.
 The glibc and musl rows are read from source, asserted by the lab per C library, and were measured with `utf8probe decode C.UTF-8` in the shell matrix's Debian image (glibc 2.41, which also decoded the six-byte `FC 84 80 80 80 80` as U+4000000) and in its Alpine image for musl (as of 2026-11).
 The consequence is practical: "the C library decoded it" does not mean "it is valid UTF-8".
 A trust boundary needs a validator that implements Table 3-7 itself, which is what `utf8-validate.sh` in the lab does.
@@ -343,11 +344,13 @@ All shell rows use the string "caf" plus `U+00E9` (4 characters, 5 bytes).
 
 On mksh, the matrix recorded that Alpine's mksh R59 (2020/10/31) counts bytes until `set -U` (shell matrix, 2026-10), while Debian's R59 2025/04/26 counted characters by default under `LC_ALL=C.UTF-8` (measured in the Debian image, 2026-11); the lab accepts either count by default and asserts only that the two options flip it.
 On BusyBox ash, the matrix recorded that it counts characters in both images unless `LC_ALL=C` (shell matrix, 2026-10).
+Under `LC_ALL=C`, `printf '%.1s'` cuts one byte in every shell except zsh on glibc: glibc's C locale cannot decode bytes above `0x7F`, and zsh 5.9's `printf` stops counting at the first such byte and copies the rest of the argument, so `%.1s` of e-acute followed by `x` prints all three bytes in Debian's zsh, native and `--emulate sh` (lab asserts), while zsh on musl and on macOS cuts one byte.
 
 | Utility | `.` or length in `C.UTF-8` | Invalid byte | `cut -c4` on "caf" plus `U+00E9` | `tr` case classes on `U+00E9` |
 | --- | --- | --- | --- | --- |
 | GNU sed 4.10 | character (M) | not matched, byte survives (M; S: manual) | n/a | n/a |
 | BSD and macOS sed | character (M) | error, no output (M) | n/a | n/a |
+| BusyBox 1.37.0 sed on musl | character (L; X: Alpine) | no match anywhere on the line, so `a`, `FF`, `b` passes through unchanged (L; X: Alpine) | n/a | n/a |
 | GNU grep | character (S: manual) | binary file notice (S: manual) | n/a | n/a |
 | BSD and macOS grep 2.6.0-FreeBSD | character (M) | not matched (M) | n/a | n/a |
 | GNU coreutils 9.12 | `wc -m` 4 (M) | `wc -m` skips it (S: `wc.c`) | whole character (M) | unchanged bytes (M) |

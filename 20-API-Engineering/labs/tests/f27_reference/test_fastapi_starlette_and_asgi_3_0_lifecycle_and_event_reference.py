@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
@@ -158,14 +158,14 @@ async def test_starlette_http_events_conform_to_the_spec() -> None:
     app = build_app()
     sent: list[Message] = []
     received: list[Message] = []
-    for kwargs in (
-        {"path": "/"},
-        {"path": "/stream"},
-        {"path": "/body", "method": "POST", "body_chunks": [b"ab", b"cd"]},
-        {"path": "/nope"},
-        {"path": "/", "method": "DELETE"},
+    for method, path, chunks in (
+        ("GET", "/", ()),
+        ("GET", "/stream", ()),
+        ("POST", "/body", (b"ab", b"cd")),
+        ("GET", "/nope", ()),
+        ("DELETE", "/", ()),
     ):
-        exchange = await run_http(app, **kwargs)  # type: ignore[arg-type]
+        exchange = await run_http(app, method=method, path=path, body_chunks=chunks)
         assert exchange.error is None
         sent += exchange.sent
         received += exchange.received
@@ -342,13 +342,13 @@ async def test_fastapi_include_router_nests_lifespans_and_app_state_wins() -> No
     log: list[str] = []
 
     @asynccontextmanager
-    async def outer(app: FastAPI) -> AsyncIterator[dict[str, Any]]:
+    async def outer(app: FastAPI) -> AsyncGenerator[dict[str, Any]]:
         log.append("outer:start")
         yield {"k": "outer", "o": 1}
         log.append("outer:stop")
 
     @asynccontextmanager
-    async def inner(app: FastAPI) -> AsyncIterator[dict[str, Any]]:
+    async def inner(app: FastAPI) -> AsyncGenerator[dict[str, Any]]:
         log.append("inner:start")
         yield {"k": "inner", "i": 1}
         log.append("inner:stop")
@@ -622,7 +622,7 @@ async def _probe_server(http: str) -> tuple[dict[str, Any], dict[str, Any], dict
         host="127.0.0.1",
         port=0,
         lifespan="on",
-        http=http,  # type: ignore[arg-type]
+        http=http,
         loop="asyncio",
         ws="none",
         log_level="warning",

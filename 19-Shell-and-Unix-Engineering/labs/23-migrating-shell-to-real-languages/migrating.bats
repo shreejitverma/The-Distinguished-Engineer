@@ -41,6 +41,7 @@ script_run() {
 
 # Append a sentinel so Bats retains the exact number of newlines from wc.
 wc_run() {
+  # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'input=$1; shift; "$@" -c <"$input" && printf .' sh "$FX/plain/alpha" "$@"
 }
 
@@ -54,6 +55,7 @@ wc_run() {
 }
 
 @test "the shell reports a signal death as a number above 128 that depends on the shell" {
+  # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c '{ "$1" raise 15; echo "$?"; } 2>/dev/null' sh "$PROBE"
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
@@ -108,6 +110,7 @@ wc_run() {
   local family
   family=$(lab_shell_family)
   # Convert option rejection to a portable verdict without depending on its diagnostic or code.
+  # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c '(exec -a migration-alias "$1" argv "with space") 2>/dev/null || printf "rejected\n"' sh "$PROBE"
   [ "$status" -eq 0 ]
   case $family in
@@ -143,6 +146,7 @@ wc_run() {
 }
 
 @test "an ignored SIGPIPE is inherited, so the child sees EPIPE instead of dying" {
+  # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'trap "" PIPE; { "$1" epipe; echo "rc=$?"; } 2>/dev/null' sh "$PROBE"
   [ "$status" -eq 0 ]
   [ "$output" = "sigpipe=ignored
@@ -151,6 +155,7 @@ rc=0" ]
 }
 
 @test "with SIGPIPE at its default the same write kills the child" {
+  # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c '{ "$1" epipe; echo "rc=$?"; } 2>/dev/null' sh "$PROBE"
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
@@ -218,9 +223,11 @@ done" ]
 }
 
 @test "the replacement keeps a name with a space as one entry and skips hidden files" {
+  # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c '"$1" "$2"' sh "$SIZES" "$FX/spaced"
   [ "$status" -eq 0 ]
   [ "$output" = "5 with space" ]
+  # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c '"$1" "$2"' sh "$SIZES" "$FX/plain"
   [ "$status" -eq 0 ]
   [ "$output" = "3 alpha

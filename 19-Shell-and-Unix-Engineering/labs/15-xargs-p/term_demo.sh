@@ -22,7 +22,8 @@ seen_count() {
 
 rm -f "$dir/seen.log" "$dir/slow.done"
 printf '%s\n' slow slow >"$dir/in"
-"$x" -P 2 -n 1 "$here/exit_worker.sh" "$dir" <"$dir/in" &
+# (exec ...) & makes $! the xargs process itself, also in yash (see signal_demo.sh).
+(exec "$x" -P 2 -n 1 "$here/exit_worker.sh" "$dir" <"$dir/in") &
 pid=$!
 tries=100
 seen=$(seen_count)
@@ -36,9 +37,9 @@ kill -TERM "$pid"
 # Some shells (bash 3.2) print a "Terminated" notice when they reap the job; keep stderr clean.
 {
   wait "$pid"
-  status=$?
+  rc=$?
 } 2>/dev/null
-if [ "$status" -gt 128 ]; then killed=yes; else killed=no; fi
+if [ "$rc" -gt 128 ]; then killed=yes; else killed=no; fi
 survived=no
 if [ ! -e "$dir/slow.done" ]; then
   tries=100

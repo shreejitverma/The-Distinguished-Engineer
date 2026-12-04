@@ -70,7 +70,12 @@ async def micro(client: NetworkRedis, tenant: str) -> int | None:
 
 @pytest.mark.unit
 def test_estimator_rounds_up_by_utf8_bytes_and_reservation_counts_every_choice() -> None:
-    assert [estimate_prompt_tokens(s) for s in ("", "abcd", "abcde", "\u00e9\u00e9")] == [0, 1, 2, 1]
+    assert [estimate_prompt_tokens(s) for s in ("", "abcd", "abcde", "\u00e9\u00e9")] == [
+        0,
+        1,
+        2,
+        1,
+    ]
     assert reservation_amount(100, 50, choices=3) == 250
     with pytest.raises(ValueError, match="required"):
         reservation_amount(0, 0)

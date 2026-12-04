@@ -201,11 +201,27 @@ teardown() {
 
   # The same script as the leak test, with 9>&- on the background sleep
   # shellcheck disable=SC2016 # the script belongs to the shell under test
-  "$FD_LOCK" flock "$lockfile" "${LAB_SHELL_WORDS[@]}" -c '/bin/sleep 3 </dev/null >/dev/null 2>&1 9>&- & exit 0'
+  "$FD_LOCK" flock "$lockfile" "${LAB_SHELL_WORDS[@]}" -c '/bin/sleep 5 </dev/null >/dev/null 2>&1 9>&- & exit 0'
 
-  run "$FD_LOCK" flock "$lockfile" /bin/echo "second"
-  [ "$status" -eq 0 ]
-  [ "$output" = "second" ]
+  case $(lab_shell_family) in
+    yash)
+      # yash 2.58.1 runs a background command that has redirections in a child shell, which keeps a
+      # saved copy of descriptor 9 (at 100 or above) while the command runs, so the lock stays held.
+      run "$FD_LOCK" flock "$lockfile" /bin/echo "second"
+      [ "$status" -eq 75 ]
+      [ "$output" = "BUSY" ]
+      # Closing it with exec inside an explicit subshell leaves no saved copy behind.
+      lockfile="$BATS_TEST_TMPDIR/noleak2.lock"
+      # shellcheck disable=SC2016 # the script belongs to the shell under test
+      "$FD_LOCK" flock "$lockfile" "${LAB_SHELL_WORDS[@]}" -c '(exec 9>&- </dev/null >/dev/null 2>&1; exec /bin/sleep 5) & exit 0'
+      lab_poll 3 "$FD_LOCK" flock "$lockfile" true
+      ;;
+    *)
+      # The child closes 9 between fork and exec, which can land just after the parent's exit, so poll;
+      # a leaked descriptor would keep the lock for the whole 5 seconds of the sleep.
+      lab_poll 3 "$FD_LOCK" flock "$lockfile" true
+      ;;
+  esac
 }
 
 @test "unlinking a flock lock file lets a second holder in while the first still runs" {

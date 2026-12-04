@@ -11,6 +11,9 @@ setup() {
   RUN="$LAB/run-make.sh"
   GEN="$LAB/gen-makefile.sh"
   export LAB_SHELL="${LAB_SHELL:-sh}"
+  # Where no make is installed (the matrix images do not install it yet) every test is reported as
+  # skipped with the reason, never as a pass; a make without the oneshell feature still fails (run-make.sh exits 99).
+  command -v gmake >/dev/null 2>&1 || command -v make >/dev/null 2>&1 || skip "GNU make is not installed here"
   cd "$BATS_TEST_TMPDIR" || return 1
 }
 
@@ -57,11 +60,15 @@ count_lines_with() {
   pid_a=$(kv "${lines[0]}" pid)
   pid_b=$(kv "${lines[1]}" pid)
   [ "$pid_a" != "$pid_b" ]
-  [ "$(kv "${lines[0]}" x)" = "[1]" ]
-  [ "$(kv "${lines[1]}" x)" = "[]" ]
-  [ "$(kv "${lines[0]}" cwd)" = "/" ]
+  actual=$(kv "${lines[0]}" x)
+  [ "$actual" = "[1]" ]
+  actual=$(kv "${lines[1]}" x)
+  [ "$actual" = "[]" ]
+  actual=$(kv "${lines[0]}" cwd)
+  [ "$actual" = "/" ]
   here=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
-  [ "$(kv "${lines[1]}" cwd)" = "$here" ]
+  actual=$(kv "${lines[1]}" cwd)
+  [ "$actual" = "$here" ]
 }
 
 @test ".ONESHELL gives the whole recipe one shell: one pid, and cd and variables persist across lines" {
@@ -71,14 +78,17 @@ count_lines_with() {
   pid_a=$(kv "${lines[0]}" pid)
   pid_b=$(kv "${lines[1]}" pid)
   [ "$pid_a" = "$pid_b" ]
-  [ "$(kv "${lines[1]}" x)" = "[1]" ]
-  [ "$(kv "${lines[1]}" cwd)" = "/" ]
+  actual=$(kv "${lines[1]}" x)
+  [ "$actual" = "[1]" ]
+  actual=$(kv "${lines[1]}" cwd)
+  [ "$actual" = "/" ]
 }
 
 @test ".ONESHELL is global: make --eval can switch it on for a makefile that never mentions it" {
   run_lab "$RUN" "$MK/state.mk" "--eval=.ONESHELL:"
   [ "$status" -eq 0 ]
-  [ "$(kv "${lines[1]}" cwd)" = "/" ]
+  actual=$(kv "${lines[1]}" cwd)
+  [ "$actual" = "/" ]
 }
 
 @test ".ONESHELL as a target with a prerequisite still applies to every recipe" {
@@ -202,21 +212,34 @@ count_lines_with() {
 
 # --- .SHELLFLAGS contents ---
 
-@test ".SHELLFLAGS without -c makes the shell read the recipe as a script file name, so nothing runs" {
+@test ".SHELLFLAGS without -c makes the shell read the recipe as a script file name, so nothing runs, except in ksh93" {
   run_lab "$RUN" "$MK/badflags.mk"
-  [ "$status" -ne 0 ]
-  [ ! -e ranfile ]
+  case $(lab_shell_family) in
+    ksh93)
+      # ksh93 (93u+ 2012 and 93u+m 1.0.10) runs an operand that has no slash and names no file
+      # as a command string, so the recipe runs after all and make sees success.
+      [ "$status" -eq 0 ]
+      read -r ran <ranfile
+      [ "$ran" = ran ]
+      ;;
+    *)
+      [ "$status" -ne 0 ]
+      [ ! -e ranfile ]
+      ;;
+  esac
 }
 
 @test ".SHELLFLAGS -x traces the commands of a .ONESHELL recipe" {
   run_lab "$RUN" "$MK/flags.mk" FLAGS=-ec
   [ "$status" -eq 0 ]
   has_line reached
-  [ "$(count_lines_with traced-marker)" -eq 1 ]
+  actual=$(count_lines_with traced-marker)
+  [ "$actual" -eq 1 ]
   run_lab "$RUN" "$MK/flags.mk" FLAGS=-xec
   [ "$status" -eq 0 ]
   has_line reached
-  [ "$(count_lines_with traced-marker)" -eq 2 ]
+  actual=$(count_lines_with traced-marker)
+  [ "$actual" -eq 2 ]
 }
 
 @test ".SHELLFLAGS -o pipefail lets -e see a failing pipeline stage in shells that support it" {
@@ -299,6 +322,11 @@ count_lines_with() {
 # --- Limits ---
 
 @test "a recipe may have at most 65535 lines without .ONESHELL, and any number with it" {
+  # make's stack use grows with the number of recipe lines: Debian's GNU make 4.4.1 dies of SIGSEGV
+  # from about 65462 lines under the default 8 MiB stack (arm64), so the soft stack limit is raised
+  # to the hard limit to reach the line limit itself.
+  hard=$(ulimit -H -s)
+  ulimit -S -s "$hard"
   run_lab "$GEN" lines 65535 "$BATS_TEST_TMPDIR/ok.mk"
   [ "$status" -eq 0 ]
   run_lab "$RUN" "$BATS_TEST_TMPDIR/ok.mk"

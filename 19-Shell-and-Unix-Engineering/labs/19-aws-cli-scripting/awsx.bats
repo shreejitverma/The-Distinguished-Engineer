@@ -40,69 +40,77 @@ count_lines() { # count_lines PATTERN: how many lines of $output match the fixed
 }
 
 @test "retry rides out two throttling errors and stops at the first success" {
-  export FAKE_AWS_SCENARIO=throttle2
-  run_lab "$AWSX" retry 5 aws s3api list-objects-v2 --bucket b
+  FAKE_AWS_SCENARIO=throttle2 run_lab "$AWSX" retry 5 aws s3api list-objects-v2 --bucket b
   [ "$status" -eq 0 ]
-  [ "$(calls)" = 3 ]
-  [ "$(count_lines 'ThrottlingException')" -eq 2 ]
-  [ "$(count_lines 'awsx: retry in')" -eq 2 ]
-  [ "$(count_lines '(cap 1s)')" -eq 1 ]
-  [ "$(count_lines '(cap 2s)')" -eq 1 ]
-  [ "$(count_lines 'awsx: attempts=3 rc=0')" -eq 1 ]
-  [ "$(grep -c 'error_format=legacy$' "$FAKE_AWS_DIR/env.log")" -eq 3 ]
+  call_count=$(calls)
+  [ "$call_count" = 3 ]
+  line_count=$(count_lines 'ThrottlingException')
+  [ "$line_count" -eq 2 ]
+  line_count=$(count_lines 'awsx: retry in')
+  [ "$line_count" -eq 2 ]
+  line_count=$(count_lines '(cap 1s)')
+  [ "$line_count" -eq 1 ]
+  line_count=$(count_lines '(cap 2s)')
+  [ "$line_count" -eq 1 ]
+  line_count=$(count_lines 'awsx: attempts=3 rc=0')
+  [ "$line_count" -eq 1 ]
+  line_count=$(grep -c 'error_format=legacy$' "$FAKE_AWS_DIR/env.log")
+  [ "$line_count" -eq 3 ]
 }
 
 @test "retry gives up at the attempt limit and returns the last exit status" {
-  export FAKE_AWS_SCENARIO=throttle2
-  run_lab "$AWSX" retry 2 aws s3api list-objects-v2 --bucket b
+  FAKE_AWS_SCENARIO=throttle2 run_lab "$AWSX" retry 2 aws s3api list-objects-v2 --bucket b
   [ "$status" -eq 254 ]
-  [ "$(calls)" = 2 ]
-  [ "$(count_lines 'awsx: attempts=2 rc=254')" -eq 1 ]
+  call_count=$(calls)
+  [ "$call_count" = 2 ]
+  line_count=$(count_lines 'awsx: attempts=2 rc=254')
+  [ "$line_count" -eq 1 ]
 }
 
 @test "retry rejects AccessDenied even when the message mentions a throttling code" {
-  export FAKE_AWS_SCENARIO=denied
-  run_lab "$AWSX" retry 5 aws s3api list-objects-v2 --bucket b
+  FAKE_AWS_SCENARIO=denied run_lab "$AWSX" retry 5 aws s3api list-objects-v2 --bucket b
   [ "$status" -eq 254 ]
-  [ "$(calls)" = 1 ]
-  [ "$(count_lines '(AccessDenied)')" -eq 1 ]
-  [ "$(count_lines 'awsx: attempts=1 rc=254')" -eq 1 ]
+  call_count=$(calls)
+  [ "$call_count" = 1 ]
+  line_count=$(count_lines '(AccessDenied)')
+  [ "$line_count" -eq 1 ]
+  line_count=$(count_lines 'awsx: attempts=1 rc=254')
+  [ "$line_count" -eq 1 ]
 }
 
 @test "retry does not repeat a configuration error" {
-  export FAKE_AWS_SCENARIO=noconfig
-  run_lab "$AWSX" retry 5 aws s3api list-objects-v2 --bucket b
+  FAKE_AWS_SCENARIO=noconfig run_lab "$AWSX" retry 5 aws s3api list-objects-v2 --bucket b
   [ "$status" -eq 253 ]
-  [ "$(calls)" = 1 ]
+  call_count=$(calls)
+  [ "$call_count" = 1 ]
 }
 
 @test "list-keys follows NextToken across three pages and passes each token back" {
-  export FAKE_AWS_SCENARIO=list
-  run_lab "$AWSX" list-keys b
+  FAKE_AWS_SCENARIO=list run_lab "$AWSX" list-keys b
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'k1\nk2\nk3\nk4\nk5\npages=3')" ]
-  [ "$(calls)" = 3 ]
-  [ "$(sed -n 2p "$FAKE_AWS_DIR/argv.log")" = 'call 2: <s3api> <list-objects-v2> <--bucket> <b> <--max-items> <2> <--starting-token> <tok2> <--output> <json>' ]
-  [ "$(sed -n 3p "$FAKE_AWS_DIR/argv.log")" = 'call 3: <s3api> <list-objects-v2> <--bucket> <b> <--max-items> <2> <--starting-token> <tok4> <--output> <json>' ]
+  call_count=$(calls)
+  [ "$call_count" = 3 ]
+  log_line=$(sed -n 2p "$FAKE_AWS_DIR/argv.log")
+  [ "$log_line" = 'call 2: <s3api> <list-objects-v2> <--bucket> <b> <--max-items> <2> <--starting-token> <tok2> <--output> <json>' ]
+  log_line=$(sed -n 3p "$FAKE_AWS_DIR/argv.log")
+  [ "$log_line" = 'call 3: <s3api> <list-objects-v2> <--bucket> <b> <--max-items> <2> <--starting-token> <tok4> <--output> <json>' ]
 }
 
 @test "first-key returns the key of a non-empty bucket" {
-  export FAKE_AWS_SCENARIO=list
-  run_lab "$AWSX" first-key b
+  FAKE_AWS_SCENARIO=list run_lab "$AWSX" first-key b
   [ "$status" -eq 0 ]
   [ "$output" = 's3://b/k1' ]
 }
 
 @test "first-key treats the text-output sentinel None as no result" {
-  export FAKE_AWS_SCENARIO=empty
-  run_lab "$AWSX" first-key b
+  FAKE_AWS_SCENARIO=empty run_lab "$AWSX" first-key b
   [ "$status" -eq 1 ]
   [ "$output" = 'awsx: no objects in b' ]
 }
 
 @test "first-key-naive turns the sentinel None into an object name" {
-  export FAKE_AWS_SCENARIO=empty
-  run_lab "$AWSX" first-key-naive b
+  FAKE_AWS_SCENARIO=empty run_lab "$AWSX" first-key-naive b
   [ "$status" -eq 0 ]
   [ "$output" = 's3://b/None' ]
 }
@@ -123,13 +131,14 @@ count_lines() { # count_lines PATTERN: how many lines of $output match the fixed
     'name=<backup-user> last=<> path=</backup/> id=<AIDA2222222222EXAMPLE>' \
     'name=<cli-user> last=<> path=</> id=<AIDA3333333333EXAMPLE>')
   seen=0
+  awks=$(lab_awks)
   while IFS= read -r cmd; do
     read -r -a words <<<"$cmd"
     run_lab "$AWSX" users-awk "${words[@]}"
     [ "$status" -eq 0 ]
     [ "$output" = "$expected" ]
     seen=$((seen + 1))
-  done < <(lab_awks)
+  done <<<"$awks"
   [ "$seen" -ge 1 ]
   run_lab "$AWSX" users-awk printf '%s\n' 'selected awk'
   [ "$status" -eq 0 ]
@@ -149,50 +158,49 @@ count_lines() { # count_lines PATTERN: how many lines of $output match the fixed
 }
 
 @test "checked text readers return the AWS status without emitting rows on failure" {
-  export FAKE_AWS_SCENARIO=fail254
   for mode in users-awk users-query; do
-    run_lab "$AWSX" "$mode"
+    FAKE_AWS_SCENARIO=fail254 run_lab "$AWSX" "$mode"
     [ "$status" -eq 254 ]
     [ -z "$output" ]
   done
 }
 
 @test "hermetic pins the region and disables the pager, auto-prompt and configured endpoints" {
-  export AWS_PROFILE=leak AWS_DEFAULT_REGION=elsewhere AWS_ENDPOINT_URL=https://endpoint.invalid AWS_PAGER=less
-  export AWS_CLI_AUTO_PROMPT=on AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=false
-  run_lab "$AWSX" hermetic eu-west-1 aws sts get-caller-identity
+  AWS_PROFILE=leak AWS_DEFAULT_REGION=elsewhere AWS_ENDPOINT_URL=https://endpoint.invalid AWS_PAGER=less \
+    AWS_CLI_AUTO_PROMPT=on AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=false run_lab "$AWSX" hermetic eu-west-1 aws sts get-caller-identity
   [ "$status" -eq 0 ]
-  [ "$(cat "$FAKE_AWS_DIR/env.log")" = 'call 1: pager=set: profile=unset region=eu-west-1 default_region=unset endpoint=unset ignore_endpoints=true auto_prompt=off error_format=unset' ]
+  actual=$(cat "$FAKE_AWS_DIR/env.log")
+  [ "$actual" = 'call 1: pager=set: profile=unset region=eu-west-1 default_region=unset endpoint=unset ignore_endpoints=true auto_prompt=off error_format=unset' ]
 }
 
 @test "without hermetic the same inherited environment reaches the CLI" {
-  export AWS_PROFILE=leak AWS_DEFAULT_REGION=elsewhere AWS_ENDPOINT_URL=https://endpoint.invalid AWS_PAGER=less
-  export AWS_CLI_AUTO_PROMPT=on AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=false
-  run_lab_c 'aws sts get-caller-identity'
+  AWS_PROFILE=leak AWS_DEFAULT_REGION=elsewhere AWS_ENDPOINT_URL=https://endpoint.invalid AWS_PAGER=less \
+    AWS_CLI_AUTO_PROMPT=on AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=false run_lab_c 'aws sts get-caller-identity'
   [ "$status" -eq 0 ]
-  [ "$(cat "$FAKE_AWS_DIR/env.log")" = 'call 1: pager=set:less profile=leak region=unset default_region=elsewhere endpoint=https://endpoint.invalid ignore_endpoints=false auto_prompt=on error_format=unset' ]
+  actual=$(cat "$FAKE_AWS_DIR/env.log")
+  [ "$actual" = 'call 1: pager=set:less profile=leak region=unset default_region=elsewhere endpoint=https://endpoint.invalid ignore_endpoints=false auto_prompt=on error_format=unset' ]
 }
 
 @test "creds-env evaluates the exported variables and reports the AWS access key length" {
-  export FAKE_AWS_SCENARIO=list
-  run_lab "$AWSX" creds-env
+  FAKE_AWS_SCENARIO=list run_lab "$AWSX" creds-env
   [ "$status" -eq 0 ]
   [ "$output" = 'access-key-length=20' ]
 }
 
 @test "creds-env stops with the CLI's status when export-credentials fails" {
-  export FAKE_AWS_SCENARIO=noconfig
-  run_lab "$AWSX" creds-env
+  FAKE_AWS_SCENARIO=noconfig run_lab "$AWSX" creds-env
   [ "$status" -eq 253 ]
-  [ "$(count_lines 'awsx: export-credentials failed (bad-configuration)')" -eq 1 ]
-  [ "$(count_lines 'access-key-length')" -eq 0 ]
+  line_count=$(count_lines 'awsx: export-credentials failed (bad-configuration)')
+  [ "$line_count" -eq 1 ]
+  line_count=$(count_lines 'access-key-length')
+  [ "$line_count" -eq 0 ]
 }
 
 @test "eval of an unchecked command substitution masks the failure and runs on without credentials" {
-  export FAKE_AWS_SCENARIO=noconfig
-  run_lab "$AWSX" creds-env-naive
+  FAKE_AWS_SCENARIO=noconfig run_lab "$AWSX" creds-env-naive
   [ "$status" -eq 0 ]
-  [ "$(count_lines 'access-key-length=0')" -eq 1 ]
+  line_count=$(count_lines 'access-key-length=0')
+  [ "$line_count" -eq 1 ]
 }
 
 @test "a failing stage upstream of a pipe is invisible without pipefail and visible with it" {
@@ -236,11 +244,13 @@ count_lines() { # count_lines PATTERN: how many lines of $output match the fixed
 @test "ec2-filter delivers a value with a space, a glob character and a leading hyphen as one argument" {
   run_lab "$AWSX" ec2-filter 'my key*'
   [ "$status" -eq 0 ]
-  [ "$(cat "$FAKE_AWS_DIR/argv.log")" = 'call 1: <ec2> <describe-instances> <--filters> <Name=tag:Name,Values=my key*> <--key-name=my key*>' ]
+  actual=$(cat "$FAKE_AWS_DIR/argv.log")
+  [ "$actual" = 'call 1: <ec2> <describe-instances> <--filters> <Name=tag:Name,Values=my key*> <--key-name=my key*>' ]
   rm -f "$FAKE_AWS_DIR/argv.log" "$FAKE_AWS_DIR/calls"
   run_lab "$AWSX" ec2-filter '-mykey'
   [ "$status" -eq 0 ]
-  [ "$(cat "$FAKE_AWS_DIR/argv.log")" = 'call 1: <ec2> <describe-instances> <--filters> <Name=tag:Name,Values=-mykey> <--key-name=-mykey>' ]
+  actual=$(cat "$FAKE_AWS_DIR/argv.log")
+  [ "$actual" = 'call 1: <ec2> <describe-instances> <--filters> <Name=tag:Name,Values=-mykey> <--key-name=-mykey>' ]
 }
 
 @test "an unknown mode prints usage and exits 64" {
@@ -249,6 +259,7 @@ count_lines() { # count_lines PATTERN: how many lines of $output match the fixed
 }
 
 @test "two adjacent tabs in IFS are one separator, except in native zsh which does not split" {
+  # shellcheck disable=SC2016 # the code runs in the shell under test, which expands it
   run_lab_c 'tab=$(printf "\t"); x="a${tab}${tab}b"; IFS=$tab; set -- $x; echo "$#"'
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
@@ -273,16 +284,18 @@ count_lines() { # count_lines PATTERN: how many lines of $output match the fixed
     *) false ;;
   esac
 
+  # shellcheck disable=SC2016 # the code runs in the shell under test, which expands it
   run_lab_c 'set -u; set --; count() { printf "argc=%s\n" "$#"; }; count ${1+"$@"}; set -- "" "a b"; count ${1+"$@"}'
   [ "$status" -eq 0 ]
   [ "$output" = $'argc=0\nargc=2' ]
 }
 
 @test "wait reports the shell's SIGTERM status for the fake AWS process" {
-  export FAKE_AWS_SCENARIO=terminate
-  run_lab_c '{ aws sts get-caller-identity & wait "$!"; result=$?; } 2>/dev/null; printf "wait=%s\n" "$result"'
+  # shellcheck disable=SC2016 # the code runs in the shell under test, which expands it
+  FAKE_AWS_SCENARIO=terminate run_lab_c '{ aws sts get-caller-identity & wait "$!"; result=$?; } 2>/dev/null; printf "wait=%s\n" "$result"'
   [ "$status" -eq 0 ]
-  [ "$(calls)" = 1 ]
+  call_count=$(calls)
+  [ "$call_count" = 1 ]
   family=$(lab_shell_family)
   case $family in
     ksh93) [ "$output" = 'wait=271' ] ;;

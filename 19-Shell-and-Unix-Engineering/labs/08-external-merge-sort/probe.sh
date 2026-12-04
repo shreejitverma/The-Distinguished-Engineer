@@ -98,8 +98,13 @@ case ${1-} in
     printf 'victim=%s\n' "$v"
     ;;
   batch-limit)
+    # posh 0.14.1 has no ulimit builtin, so it sets the same limit with util-linux prlimit.
     # shellcheck disable=SC3045 # POSIX.1-2024 XCU ulimit specifies -n
-    (ulimit -n 20 && exec sort --batch-size=100 "$scratch/in") >"$scratch/out" 2>"$scratch/err"
+    if (ulimit -n 20) 2>/dev/null; then
+      (ulimit -n 20 && exec sort --batch-size=100 "$scratch/in") >"$scratch/out" 2>"$scratch/err"
+    else
+      prlimit --nofile=20 sort --batch-size=100 "$scratch/in" >"$scratch/out" 2>"$scratch/err"
+    fi
     st=$?
     printf 'status=%s\n' "$st"
     sed -n 's/.*\(with current rlimit is [0-9]*\).*/\1/p' "$scratch/err"

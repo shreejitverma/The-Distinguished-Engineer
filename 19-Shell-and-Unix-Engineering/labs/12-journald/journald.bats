@@ -23,12 +23,14 @@ bytes_equal() {
 # --- native protocol, client side -------------------------------------------------------------
 
 @test "encode writes plain fields as NAME=VALUE newline" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" encode PRIORITY=3 MESSAGE=hello >"$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   bytes_equal 'PRIORITY=3\nMESSAGE=hello\n' "$BATS_TEST_TMPDIR/dg"
 }
 
 @test "encode writes a value with a newline as name, newline, 64-bit little-endian size, data, newline" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" encode "MESSAGE=$2" >"$3"' -- "$PROBE" $'foo\nbar' "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   bytes_equal 'MESSAGE\n\007\000\000\000\000\000\000\000foo\nbar\n' "$BATS_TEST_TMPDIR/dg"
@@ -36,6 +38,7 @@ bytes_equal() {
 
 @test "encode puts the size in little-endian byte order (300 is 0x2c 0x01)" {
   value=$(awk 'BEGIN { while (i++ < 299) printf "x" }')
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" encode "MESSAGE=$2
 " >"$3"' -- "$PROBE" "$value" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
@@ -45,6 +48,7 @@ bytes_equal() {
 }
 
 @test "encode reproduces the example datagram of the native protocol document" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" encode PRIORITY=3 SYSLOG_FACILITY=3 CODE_FILE=src/foobar.c CODE_LINE=77 "BINARY_BLOB=$2" CODE_FUNC=some_func SYSLOG_IDENTIFIER=footool "MESSAGE=Something happened." >"$3"' -- "$PROBE" $'xx\nx' "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   bytes_equal 'PRIORITY=3\nSYSLOG_FACILITY=3\nCODE_FILE=src/foobar.c\nCODE_LINE=77\nBINARY_BLOB\n\004\000\000\000\000\000\000\000xx\nx\nCODE_FUNC=some_func\nSYSLOG_IDENTIFIER=footool\nMESSAGE=Something happened.\n' "$BATS_TEST_TMPDIR/dg"
@@ -54,12 +58,14 @@ bytes_equal() {
 
 @test "parse stores an accepted entry and appends _TRANSPORT=journal" {
   printf 'PRIORITY=3\nMESSAGE=hi\n' >"$BATS_TEST_TMPDIR/dg"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" parse <"$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   [ "$output" = $'PRIORITY=3\nMESSAGE=hi\n_TRANSPORT=journal' ]
 }
 
 @test "parse drops client-supplied trusted fields and invalid names" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" encode _PID=1 _TRANSPORT=forged lower=1 9X=1 GOOD=1 >"$2" && "$1" parse <"$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   [ "$output" = $'GOOD=1\n_TRANSPORT=journal' ]
@@ -67,6 +73,7 @@ bytes_equal() {
 
 @test "parse accepts a 64 character name and rejects a 65 character name" {
   name64=$(awk 'BEGIN { while (i++ < 64) printf "A" }')
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" encode "${2}=ok" "${2}B=bad" >"$3" && "$1" parse <"$3"' -- "$PROBE" "$name64" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   [ "$output" = "${name64}=ok"$'\n_TRANSPORT=journal' ]
@@ -74,6 +81,7 @@ bytes_equal() {
 
 @test "parse skips comment lines and control lines" {
   printf '# comment\n.control\nA=1\n' >"$BATS_TEST_TMPDIR/dg"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" parse <"$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   [ "$output" = $'A=1\n_TRANSPORT=journal' ]
@@ -81,6 +89,7 @@ bytes_equal() {
 
 @test "parse treats an empty line as an entry separator and reads the next entry of the datagram" {
   printf 'A=1\n\nB=2\n' >"$BATS_TEST_TMPDIR/dg"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" parse <"$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   [ "$output" = $'A=1\n_TRANSPORT=journal\n\nB=2\n_TRANSPORT=journal' ]
@@ -88,6 +97,7 @@ bytes_equal() {
 
 @test "parse ignores trailing text without a newline" {
   printf 'A=1\nB=2' >"$BATS_TEST_TMPDIR/dg"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" parse <"$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   [ "$output" = $'A=1\n_TRANSPORT=journal' ]
@@ -95,16 +105,19 @@ bytes_equal() {
 
 @test "parse stops at the first entry that has no accepted field" {
   printf 'lower=1\n\nA=1\n' >"$BATS_TEST_TMPDIR/dg"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" parse <"$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
 @test "parse accepts 1024 fields and drops an entry with 1025" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" encode --gen=1024 >"$2" && "$1" parse <"$2" >"$3"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg" "$BATS_TEST_TMPDIR/out"
   [ "$status" -eq 0 ]
   n_eq=$(grep -c = "$BATS_TEST_TMPDIR/out")
   [ "$n_eq" -eq 1025 ]
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" encode --gen=1025 >"$2" && "$1" parse <"$2" >"$3"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg" "$BATS_TEST_TMPDIR/out"
   [ "$status" -eq 0 ]
   [ ! -s "$BATS_TEST_TMPDIR/out" ]
@@ -112,6 +125,7 @@ bytes_equal() {
 
 @test "parse exports a value with a control byte in the binary form" {
   printf 'X=a\001b\n' >"$BATS_TEST_TMPDIR/dg"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" parse <"$2" >"$3"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg" "$BATS_TEST_TMPDIR/out"
   [ "$status" -eq 0 ]
   bytes_equal 'X\n\003\000\000\000\000\000\000\000a\001b\n_TRANSPORT=journal\n\n' "$BATS_TEST_TMPDIR/out"
@@ -119,6 +133,7 @@ bytes_equal() {
 
 @test "parse keeps a TAB in the text form" {
   printf 'X=a\tb\n' >"$BATS_TEST_TMPDIR/dg"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" parse <"$2" >"$3"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg" "$BATS_TEST_TMPDIR/out"
   [ "$status" -eq 0 ]
   bytes_equal 'X=a\tb\n_TRANSPORT=journal\n\n' "$BATS_TEST_TMPDIR/out"
@@ -126,6 +141,7 @@ bytes_equal() {
 
 @test "parse drops a binary field whose length is not followed by a newline" {
   printf 'A=1\nB\n\003\000\000\000\000\000\000\000abcX' >"$BATS_TEST_TMPDIR/dg"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" parse <"$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/dg"
   [ "$status" -eq 0 ]
   [ "$output" = $'A=1\n_TRANSPORT=journal' ]
@@ -135,6 +151,7 @@ bytes_equal() {
 
 @test "roundtrip delivers one datagram over an AF_UNIX SOCK_DGRAM socket unchanged" {
   mkdir "$BATS_TEST_TMPDIR/sock"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" roundtrip "$2" PRIORITY=4 MESSAGE=hello' -- "$PROBE" "$BATS_TEST_TMPDIR/sock"
   [ "$status" -eq 0 ]
   [ "$output" = $'PRIORITY=4\nMESSAGE=hello\n_TRANSPORT=journal' ]
@@ -142,6 +159,7 @@ bytes_equal() {
 
 @test "roundtrip preserves a multi-line MESSAGE and two entries in one datagram" {
   mkdir "$BATS_TEST_TMPDIR/sock"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" roundtrip "$2" "MESSAGE=$3" --entry MESSAGE=second >"$4"' -- "$PROBE" "$BATS_TEST_TMPDIR/sock" $'line1\nline2' "$BATS_TEST_TMPDIR/out"
   [ "$status" -eq 0 ]
   bytes_equal 'MESSAGE\n\013\000\000\000\000\000\000\000line1\nline2\n_TRANSPORT=journal\n\nMESSAGE=second\n_TRANSPORT=journal\n\n' "$BATS_TEST_TMPDIR/out"
@@ -149,6 +167,7 @@ bytes_equal() {
 
 @test "a 16 MiB datagram is refused with EMSGSIZE, the case that needs the memfd fallback" {
   mkdir "$BATS_TEST_TMPDIR/sock"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" send-big "$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/sock"
   [ "$status" -eq 0 ]
   [ "$output" = "send: EMSGSIZE" ]
@@ -158,12 +177,14 @@ bytes_equal() {
 
 @test "export-dump reads text, binary and address fields and splits entries at an empty line" {
   printf '__CURSOR=s=1;i=1\n__REALTIME_TIMESTAMP=1\nMESSAGE\n\007\000\000\000\000\000\000\000foo\nbar\nPRIORITY=4\n\n__CURSOR=s=2\nMESSAGE=x\n\n' >"$BATS_TEST_TMPDIR/export"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" export-dump <"$2"' -- "$PROBE" "$BATS_TEST_TMPDIR/export"
   [ "$status" -eq 0 ]
   [ "$output" = $'__CURSOR meta 7\n__REALTIME_TIMESTAMP meta 1\nMESSAGE binary 7\nPRIORITY text 1\n--\n__CURSOR meta 3\nMESSAGE text 1\n--\nentries=2' ]
 }
 
 @test "a multi-line message survives encode, parse and export-dump as one binary field" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" encode "MESSAGE=$2" A=1 >"$3" && "$1" parse <"$3" >"$4" && "$1" export-dump <"$4"' -- "$PROBE" $'a\nb' "$BATS_TEST_TMPDIR/dg" "$BATS_TEST_TMPDIR/out"
   [ "$status" -eq 0 ]
   [ "$output" = $'MESSAGE binary 3\nA text 1\n_TRANSPORT text 7\n--\nentries=1' ]
@@ -171,11 +192,14 @@ bytes_equal() {
 
 # --- per-unit rate limiter (model of journal_ratelimit_test) ---------------------------------
 
+# shellcheck disable=SC2016 # $3 is the third field in this awk program
 AWK_RESULTS='{ printf "%s%s", sep, $3; sep = " " } END { print "" }'
+# shellcheck disable=SC2016 # $3 is the third field in this awk program
 AWK_PERMITTED='$3 > 0 { n++ } END { print n + 0 }'
 
 # results INTERVAL BURST AVAIL: read "TS PRIO" lines on stdin, print the results on one line.
 results() {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" ratelimit "$3" "$4" "$5" | awk "$2"' -- "$PROBE" "$AWK_RESULTS" "$@"
 }
 
@@ -200,6 +224,7 @@ results() {
   for pair in 0:10 1048575:10 1048576:10 2097152:12 16777216:20 1073741824:35 4294967296:40; do
     avail=${pair%%:*}
     want=${pair##*:}
+    # shellcheck disable=SC2016 # the expansion belongs to the shell under test
     run_lab_c '"$1" ratelimit 30000000 10 "$3" <"$4" | awk "$2"' -- "$PROBE" "$AWK_PERMITTED" "$avail" "$BATS_TEST_TMPDIR/in"
     [ "$status" -eq 0 ]
     [ "$output" = "$want" ]
@@ -208,6 +233,7 @@ results() {
 
 @test "ratelimit with interval 0 disables limiting" {
   awk 'BEGIN { for (i = 1; i <= 50; i++) print 1000000 + i, 6 }' >"$BATS_TEST_TMPDIR/in"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '"$1" ratelimit 0 10 0 <"$3" | awk "$2"' -- "$PROBE" "$AWK_PERMITTED" "$BATS_TEST_TMPDIR/in"
   [ "$status" -eq 0 ]
   [ "$output" = "50" ]

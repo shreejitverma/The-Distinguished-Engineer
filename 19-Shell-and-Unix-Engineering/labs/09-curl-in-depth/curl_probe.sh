@@ -10,20 +10,20 @@ shift 2 2>/dev/null || true
 
 case "$mode" in
   probe_status)
-    path="${1:-/status/200}"
+    url_path="${1:-/status/200}"
     flag="${2:-none}"
     body_file="$(mktemp "${TMPDIR:-/tmp}/curl_body.XXXXXX")"
 
     rc=0
     case "$flag" in
       fail)
-        curl -s -f -o "$body_file" "http://127.0.0.1:$port$path" >/dev/null 2>&1 || rc=$?
+        curl -s -f -o "$body_file" "http://127.0.0.1:$port$url_path" >/dev/null 2>&1 || rc=$?
         ;;
       fail_with_body)
-        curl -s --fail-with-body -o "$body_file" "http://127.0.0.1:$port$path" >/dev/null 2>&1 || rc=$?
+        curl -s --fail-with-body -o "$body_file" "http://127.0.0.1:$port$url_path" >/dev/null 2>&1 || rc=$?
         ;;
       none)
-        curl -s -o "$body_file" "http://127.0.0.1:$port$path" >/dev/null 2>&1 || rc=$?
+        curl -s -o "$body_file" "http://127.0.0.1:$port$url_path" >/dev/null 2>&1 || rc=$?
         ;;
       *)
         rm -f "$body_file"

@@ -42,7 +42,7 @@ lazy() { _ran "$@"; }
 ccmd() { _ran "$@"; }
 hcmd() { _ran "$@"; }
 
-# shellcheck source=demo-completion.bash
+# shellcheck source=SCRIPTDIR/demo-completion.bash
 . "$PROBE_DIR/demo-completion.bash"
 
 _p_demo() {

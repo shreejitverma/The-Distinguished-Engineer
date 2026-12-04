@@ -317,11 +317,11 @@ usage() {
   exit 2
 }
 
-# is_uint WORD: succeed if WORD is a non-empty string of decimal digits.
-is_uint() {
+# require_uint WORD: reject anything other than a non-empty string of decimal digits.
+require_uint() {
   case $1 in
-    '' | *[!0-9]*) return 1 ;;
-    *) return 0 ;;
+    '' | *[!0-9]*) usage ;;
+    *) ;;
   esac
 }
 
@@ -338,8 +338,9 @@ case $mode in
     [ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
     field=$1
     n=${2:-10}
-    is_uint "$field" && [ "$field" -ge 1 ] || usage
-    is_uint "$n" || usage
+    require_uint "$field"
+    [ "$field" -ge 1 ] || usage
+    require_uint "$n"
     if [ "$mode" = top ]; then
       # uniq compares a line only with the line before it, so sort must come first.
       # uniq -c pads the count (width 7 in GNU, 4 in BSD); sed trims the padding and inserts a tab.
@@ -359,8 +360,10 @@ case $mode in
     [ "$#" -eq 2 ] || usage
     p=$1
     field=$2
-    is_uint "$p" && [ "$p" -ge 1 ] && [ "$p" -le 100 ] || usage
-    is_uint "$field" && [ "$field" -ge 1 ] || usage
+    require_uint "$p"
+    [ "$p" -ge 1 ] && [ "$p" -le 100 ] || usage
+    require_uint "$field"
+    [ "$field" -ge 1 ] || usage
     awk -v f="$field" '
       $f ~ /^[0-9]+(\.[0-9]+)?$/ { print $f; next }
       { skipped++ }

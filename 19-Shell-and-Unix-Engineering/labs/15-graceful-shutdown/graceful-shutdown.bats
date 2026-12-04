@@ -170,7 +170,7 @@ expect_log_before() {
   observe -t TERM -n 2 -i 1 -- "$SERVICE" foreground "$W" 4
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
-    bash | dash | ksh93)
+    bash | dash | ksh93 | mksh | yash | busybox | posh)
       expect_line "exited 0"
       expect_log_count "term-received" 1
       log_lacks "force-requested"
@@ -188,7 +188,7 @@ expect_log_before() {
       log_has "exit forced 1"
       log_lacks "start 2"
       ;;
-    *) skip "no measured result for shell family $(lab_shell_family)" ;;
+    *) false ;;
   esac
   # The stop waited for the job: it had about 3 s left when the first signal arrived.
   expect_field_ge elapsed_ms 1000
@@ -236,7 +236,7 @@ expect_log_before() {
   [ "$status" -eq 0 ]
   expect_line "exited 0"
   case $(lab_shell_family) in
-    bash | zsh | zsh-sh | dash)
+    bash | zsh | zsh-sh | dash | mksh | yash | busybox | posh)
       # POSIX.1-2024 XCU 2.12: wait returns immediately with a status above 128.
       expect_line "first_wait status=gt128 child_alive=yes trap_ran=1"
       ;;
@@ -244,7 +244,7 @@ expect_log_before() {
       # An interrupted wait returns 1 in ksh93 (job_wait sets exitval = 1), not 128 + N.
       expect_line "first_wait status=other:1 child_alive=yes trap_ran=1"
       ;;
-    *) skip "no measured result for shell family $(lab_shell_family)" ;;
+    *) false ;;
   esac
   expect_line "second_wait status=zero"
 }

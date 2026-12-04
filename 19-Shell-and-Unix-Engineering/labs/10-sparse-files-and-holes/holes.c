@@ -8,6 +8,8 @@
  *   holes edges PATH                     show the virtual hole at EOF and ENXIO at EOF
  *   holes punch PATH OFFSET LENGTH       deallocate a range, keeping the file size
  *   holes minhole PATH                   print pathconf(_PC_MIN_HOLE_SIZE) where it exists
+ *   holes cfr SRC DST                    copy SRC to a new DST with copy_file_range(2) (Linux),
+ *                                        the call GNU cat 9.0 and later uses between regular files
  *
  * Exit status: 0 success, 1 system call failure, 2 usage error, 3 unsupported here.
  */
@@ -23,13 +25,11 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
-
-#if defined(__linux__)
-#include <linux/falloc.h>
-#endif
+/* No <linux/falloc.h>: with _GNU_SOURCE, glibc's <fcntl.h> includes it and musl's <fcntl.h>
+ * defines FALLOC_FL_KEEP_SIZE and FALLOC_FL_PUNCH_HOLE itself, so Alpine needs no kernel headers. */
 
 static int usage(void) {
-  fprintf(stderr, "usage: holes fill|stat|map|edges|punch|minhole PATH [ARGS]\n");
+  fprintf(stderr, "usage: holes fill|stat|map|edges|punch|minhole|cfr PATH [ARGS]\n");
   return 2;
 }
 
@@ -194,6 +194,41 @@ static int do_minhole(const char *path) {
   return 0;
 }
 
+static int do_cfr(const char *src, const char *dst) {
+#if defined(__linux__)
+  int in = open(src, O_RDONLY);
+  int out;
+  ssize_t n;
+  if (in < 0)
+    return fail("open", src);
+  out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (out < 0) {
+    close(in);
+    return fail("open", dst);
+  }
+  /* The kernel decides how to copy: a reflink, a sparse-aware copy, or a splice that fills holes. */
+  do {
+    n = copy_file_range(in, NULL, out, NULL, (size_t)1 << 30, 0);
+  } while (n > 0);
+  if (n < 0) {
+    int saved = errno;
+    close(in);
+    close(out);
+    errno = saved;
+    return fail("copy_file_range", src);
+  }
+  close(in);
+  close(out);
+  printf("cfr=ok\n");
+  return 0;
+#else
+  (void)src;
+  (void)dst;
+  fprintf(stderr, "holes: cfr: copy_file_range is Linux only\n");
+  return 3;
+#endif
+}
+
 int main(int argc, char **argv) {
   off_t a, b;
   if (argc < 3)
@@ -216,5 +251,7 @@ int main(int argc, char **argv) {
   }
   if (strcmp(argv[1], "minhole") == 0 && argc == 3)
     return do_minhole(argv[2]);
+  if (strcmp(argv[1], "cfr") == 0 && argc == 4)
+    return do_cfr(argv[2], argv[3]);
   return usage();
 }

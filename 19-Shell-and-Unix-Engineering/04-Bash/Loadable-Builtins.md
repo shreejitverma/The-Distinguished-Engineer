@@ -178,7 +178,7 @@ macOS process creation is slower than Linux's, so the ratio on Linux will be sma
 | bash 5.3 | No current-directory fallback when the path misses; shorthand blocked in restricted mode | Lab; bash-5.3 `enable.def` |
 | zsh (native and `--emulate sh`) | `zmodload` modules; `enable -f` means functions | Lab |
 | ksh93 | `builtin -f LIB NAME`, symbol `b_NAME`, needs `plugin_version()` | Lab (ksh93u+ 2012 on macOS measured; ksh93u+m 1.0.10 from source) |
-| dash, mksh, yash, posh, BusyBox ash | None: no `enable -f`, no `builtin -f`, no `zmodload` | Lab (dash measured on the host); mksh, yash, posh and BusyBox ash from their builtin tables in source, not yet run in the matrix |
+| dash, mksh, yash, posh, BusyBox ash | None: no `enable -f`, no `builtin -f`, no `zmodload`; posh and mksh treat `builtin` as a special builtin, so a failed `builtin -f` ends the script with status 1 instead of returning to an `\|\|` | Lab (dash measured on the host; mksh, yash, posh and BusyBox ash in the shell matrix, 2026-12-02), backed by their builtin tables in source |
 | BusyBox ash, build time | NOFORK applets run in-process when `CONFIG_FEATURE_SH_NOFORK` is set | BusyBox `shell/ash.c` |
 | Loader: glibc | A name without a slash is searched in `DT_RPATH`, `LD_LIBRARY_PATH`, `DT_RUNPATH`, the `ld.so.cache`, then `/lib` and `/usr/lib`, never the current directory | dlopen(3) |
 | Loader: musl | A name without a slash is searched in `LD_LIBRARY_PATH`, the run paths of the calling objects, then `/etc/ld-musl-ARCH.path` or `/lib:/usr/local/lib:/usr/lib`; no cache, and never the current directory | musl `ldso/dynlink.c`, `load_library` |

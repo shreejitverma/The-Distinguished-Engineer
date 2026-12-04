@@ -74,7 +74,7 @@ flowchart TD
 The trace is produced after expansion is complete, so it shows the words the command really receives, never the source text.
 Before writing, bash expands `PS4` like a prompt with `-x` temporarily off, so a command substitution inside `PS4` is never itself traced, and it repeats the first character of the result once per nesting level of `parse_and_execute` (each `eval`, `$( )`, `source`, trap action, and the top-level script).
 Each word is then re-quoted so the line could be pasted back as input.
-The line goes to one stdio stream: `stderr`, which bash makes line buffered at startup, or a stream `fdopen`ed on the descriptor named by `BASH_XTRACEFD`, which bash flushes after every line, so in both cases a short line reaches the kernel as one `write(2)`.
+The line goes to one stdio stream: `stderr`, which bash makes line buffered at startup, or a stream `fdopen`ed on the descriptor named by `BASH_XTRACEFD`, which bash flushes after every line, so in both cases a short line reaches the kernel as one `write(2)`, except on musl, where `stderr` stays unbuffered and each word is its own write.
 Only then are the command's own redirections applied, which is why `cmd 2>/dev/null` still shows `cmd` in the trace.
 
 ## How it works
@@ -140,11 +140,13 @@ bash does not set close-on-exec on the trace descriptor, so every command the sc
 ### bash: how many writes one line costs
 
 `shell_initialize` in bash-5.3 shell.c calls `sh_setlinebuf (stderr)`, and lib/sh/setlinebuf.c sets `_IOLBF` with a buffer of `LBUF_BUFSIZE`, which is 2016 bytes when bash uses its own malloc and `BUFSIZ` otherwise.
+Without bash's malloc it passes a NULL buffer and leaves the allocation to libc: glibc and macOS allocate one, but musl's `setvbuf` allocates nothing and its `stderr` has `buf_size = 0`, so the stream stays unbuffered on Alpine.
 `xtrace_print_word_list` issues one `fprintf` per word and then `fflush`, so a trace line reaches the kernel as one `write(2)` until it outgrows the buffer, and then as one write per buffer-full.
 The `fdopen` stream behind `BASH_XTRACEFD` is fully buffered but flushed after every line, with the same effect.
 The lab measures this with a datagram socket as the trace descriptor, because a datagram socket keeps write boundaries that a pipe or a file would merge: `+ : one two three` is one 18-byte write in bash on `stderr` and on `BASH_XTRACEFD`, and six writes in dash (`+ `, `:`, ` one`, ` two`, ` three`, newline).
+On Alpine every bash in the matrix (3.2 to 5.3, all musl builds) also writes the `stderr` line in six pieces, split after each word instead of before it (`+ `, `: `, `one `, `two `, `three`, newline), while its `BASH_XTRACEFD` line stays one write because the `fdopen` stream gets a real buffer (lab).
 Measured here with a 3006-byte line on macOS, bash on `stderr` wrote 1024, 1024, and 958 bytes, consistent with `BUFSIZ` of 1024, and on `BASH_XTRACEFD` wrote 2048 and 958; on Debian (glibc, `BUFSIZ` 8192) bash wrote the same line in one 3006-byte call (measured here, 2026-11).
-This matters when several background jobs trace to one pipe or one `O_APPEND` file: only a single `write(2)` of at most `PIPE_BUF` bytes is atomic on a pipe (see [[PIPE_BUF-and-Write-Atomicity]]), so short bash trace lines interleave whole, long ones can be cut at buffer boundaries, and dash, BusyBox, or yash on musl lines interleave word by word.
+This matters when several background jobs trace to one pipe or one `O_APPEND` file: only a single `write(2)` of at most `PIPE_BUF` bytes is atomic on a pipe (see [[PIPE_BUF-and-Write-Atomicity]]), so short bash trace lines interleave whole, long ones can be cut at buffer boundaries, and dash, BusyBox, or bash and yash on musl lines interleave word by word.
 
 ### Other shells
 
@@ -181,7 +183,7 @@ posh prints `PS4_SUBSTITUTE(str_val(global("PS4")))`, where exec.c defines `PS4_
 | Same, `PS4` with `${BASH_SOURCE}`, `${LINENO}`, `${FUNCNAME[0]:-main}` | about 2.4 microseconds per line (2.3 in run one: 0.56 s; 2.5 in run two: 0.92 s against the 0.17 s baseline) | measured here, two runs, 2026-11 |
 | Same, `PS4='+ $EPOCHREALTIME '` | about 1.4 microseconds per line (1.4 in run one: 0.38 s; 1.3 in run two: 0.56 s) | measured here, two runs, 2026-11 |
 | Same, `PS4='+ $(date +%s) '` | about 3 milliseconds per line (2.8 ms in run one: 5.66 s for 2001 lines; 3.7 ms in run two: 11.1 s for 3000 lines): one fork and exec per traced command | measured here, two runs, 2026-11; the fork cost varies with machine load |
-| `write(2)` calls for `+ : one two three` | 1 in bash (both destinations), zsh, ksh93u+ 2012, ksh93u+m 1.0.10, mksh, posh; 6 in dash and BusyBox ash; 9 in yash 2.58.1 on musl (it traces `':'`, 20 bytes) | lab, macOS host; measured here in the Debian and Alpine images, 2026-11 |
+| `write(2)` calls for `+ : one two three` | 1 in bash (both destinations; on musl only through `BASH_XTRACEFD`), zsh, ksh93u+ 2012, ksh93u+m 1.0.10, mksh, posh; 6 in dash, BusyBox ash, and bash on musl writing to `stderr`; 9 in yash 2.58.1 on musl (it traces `':'`, 20 bytes) | lab, macOS host; measured here in the Debian and Alpine images, 2026-11 |
 | `write(2)` sizes for a 3006-byte trace line | macOS: bash on `stderr` 1024, 1024, 958; bash on `BASH_XTRACEFD` 2048, 958; zsh 2048, 958; Debian: bash 3006; dash 0.5.12 2, 1, 3002, 1 | measured here, 2026-11; dash on macOS cannot be measured this way, because a 3002-byte datagram exceeds macOS's 2048-byte `net.local.dgram.maxdgram` |
 | bash `stderr` line buffer | `LBUF_BUFSIZE`: 2016 bytes with bash malloc, else `BUFSIZ` (1024 on macOS, consistent with the measurement above) | bash-5.3 lib/sh/setlinebuf.c |
 | `PS4` prefix length or depth limit | none; the buffer is resized to `ps4_firstc_len * indirection_level + strlen (ps4)` | bash-5.3 print_cmd.c `indirection_level_string` |
@@ -325,7 +327,7 @@ That excerpt is verbatim from `probe.sh`; it prints `follows` in bash, zsh, dash
 
 > [!warning] Interleaved traces from background jobs
 > Trigger: several `&` jobs or `xargs -P` workers tracing to one pipe or file.
-> Symptom: lines cut mid-word in dash and BusyBox (one `write(2)` per word) and in yash on musl (one per word and separator), or at the stdio buffer boundary in bash for lines over 1024 bytes on macOS (lab and measured here).
+> Symptom: lines cut mid-word in dash, BusyBox, and bash on musl (one `write(2)` per word) and in yash on musl (one per word and separator), or at the stdio buffer boundary in bash for lines over 1024 bytes on macOS (lab and measured here).
 > Fix: give each worker its own log (`exec 3>>"log.$BASHPID"; BASH_XTRACEFD=3`), and put `$BASHPID` in `PS4` when the logs must be merged later.
 
 > [!warning] `set -x` scope differs by shell

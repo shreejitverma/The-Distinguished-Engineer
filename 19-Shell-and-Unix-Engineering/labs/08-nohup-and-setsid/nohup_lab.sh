@@ -115,12 +115,17 @@ case $mode in
     ;;
   hangup-child)
     # Session leader on the pty: three background sleeps, then wait for the hangup.
-    /bin/sleep 30 >/dev/null 2>&1 &
+    # The sleeps get /dev/null through the shell's own descriptors, not through a redirection
+    # on the async command: yash runs an async command that has a redirection in an extra
+    # subshell, so $! would name that yash process instead of the sleep.
+    exec 4>&1 5>&2 >/dev/null 2>&1
+    /bin/sleep 30 &
     echo "$!" >plain.pid
-    nohup /bin/sleep 30 >/dev/null 2>&1 &
+    nohup /bin/sleep 30 &
     echo "$!" >nohup.pid
-    "$probe" newsession /bin/sleep 30 >/dev/null 2>&1 &
+    "$probe" newsession /bin/sleep 30 &
     echo "$!" >newsession.pid
+    exec >&4 2>&5 4>&- 5>&-
     for name in plain nohup newsession; do
       pid=$(/bin/cat "$name.pid")
       wait_sleep "$pid" || exit 1
@@ -154,7 +159,7 @@ case $mode in
       # shellcheck disable=SC2016 # $0 belongs to the inner sh
       "$probe" leader "$probe" newsession /bin/sh -c 'sleep 1; exec "$0" ids' "$probe" >ids.txt 2>&1
     fi
-    status=$?
+    rc=$? # not "status": that name is read-only in native zsh
     if [ -s ids.txt ]; then early=no; else early=yes; fi
     tries=50
     while [ ! -s ids.txt ] && [ "$tries" -gt 0 ]; do
@@ -166,7 +171,7 @@ case $mode in
     pid=${pid%% *}
     sid=${ids##*sid=}
     if [ "$pid" = "$sid" ]; then leads=yes; else leads=no; fi
-    echo "status=$status returned_early=$early child_leads_session=$leads"
+    echo "status=$rc returned_early=$early child_leads_session=$leads"
     ;;
   setsid-wait)
     if ! command -v setsid >/dev/null 2>&1; then

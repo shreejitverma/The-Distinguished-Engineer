@@ -19,6 +19,13 @@ val() {
   printf '%s\n' "$output" | sed -n "s/^$1=//p"
 }
 
+# val_is KEY VALUE: the `KEY=value` line of $output carries exactly VALUE.
+val_is() {
+  local got
+  got=$(val "$1") || return
+  [ "$got" = "$2" ]
+}
+
 # line LABEL: the text after `LABEL: ` in $output.
 line() {
   printf '%s\n' "$output" | sed -n "s/^$1: //p"
@@ -43,25 +50,25 @@ probe_async() {
 
 @test "wait PID returns that child's exit status, and the async list itself reports 0" {
   probe_wait status
-  [ "$(val wait_pid)" = 7 ]
-  [ "$(val wait_all)" = 0 ]
-  [ "$(val async_list)" = 0 ]
-  [ "$(val last_operand)" = 3 ]
-  [ "$(val not_a_child)" = 127 ]
+  val_is wait_pid 7
+  val_is wait_all 0
+  val_is async_list 0
+  val_is last_operand 3
+  val_is not_a_child 127
 }
 
 @test "wait with several operands waits for the last one, except in zsh after an earlier operand failed" {
   probe_wait operands
   case $(lab_shell_family) in
     bash | dash | ksh93 | busybox | mksh | posh | yash)
-      [ "$(val status)" = 0 ]
-      [ "$(val last_alive)" = no ]
+      val_is status 0
+      val_is last_alive no
       ;;
     zsh | zsh-sh)
       # zsh 5.9 (Src/jobs.c, bin_fg) skips the wait for an operand while retval is still non-zero
       # from the previous one, and returns that earlier status.
-      [ "$(val status)" = 5 ]
-      [ "$(val last_alive)" = yes ]
+      val_is status 5
+      val_is last_alive yes
       ;;
     *) false ;;
   esac
@@ -69,44 +76,44 @@ probe_async() {
 
 @test "wait PID reports a status for a child that finished long before wait ran" {
   probe_wait jobspec_late
-  [ "$(val pid_after_exit)" = 4 ]
+  val_is pid_after_exit 4
 }
 
 @test "the second wait for one PID: remembered in dash, BusyBox and non-POSIX bash, 127 elsewhere" {
   probe_wait reuse
-  [ "$(val first)" = 42 ]
+  val_is first 42
   case $(lab_shell_family) in
     bash)
       posix=$(is_bash_posix)
       if [ "$posix" = yes ]; then
-        [ "$(val second)" = 127 ]
+        val_is second 127
       else
-        [ "$(val second)" = 42 ]
+        val_is second 42
       fi
       ;;
-    dash | busybox) [ "$(val second)" = 42 ] ;;
-    zsh | zsh-sh | ksh93 | yash | mksh | posh) [ "$(val second)" = 127 ] ;;
+    dash | busybox) val_is second 42 ;;
+    zsh | zsh-sh | ksh93 | yash | mksh | posh) val_is second 127 ;;
     *) false ;;
   esac
 }
 
 @test "bare wait consumes all statuses in bash and yash, and only running jobs in mksh and posh" {
   probe_wait forget
-  [ "$(val live_at_entry)" = yes ]
-  [ "$(val bare)" = 0 ]
-  [ "$(val live_at_return)" = no ]
+  val_is live_at_entry yes
+  val_is bare 0
+  val_is live_at_return no
   case $(lab_shell_family) in
     bash | yash)
-      [ "$(val running_after_bare)" = 127 ]
-      [ "$(val done_after_bare)" = 127 ]
+      val_is running_after_bare 127
+      val_is done_after_bare 127
       ;;
     mksh | posh)
-      [ "$(val running_after_bare)" = 127 ]
-      [ "$(val done_after_bare)" = 6 ]
+      val_is running_after_bare 127
+      val_is done_after_bare 6
       ;;
     dash | busybox | ksh93 | zsh | zsh-sh)
-      [ "$(val running_after_bare)" = 5 ]
-      [ "$(val done_after_bare)" = 6 ]
+      val_is running_after_bare 5
+      val_is done_after_bare 6
       ;;
     *) false ;;
   esac
@@ -114,17 +121,17 @@ probe_async() {
 
 @test "wait inside a subshell cannot wait for the parent's job" {
   probe_wait subshell
-  [ "$(val sub_pid)" = 127 ]
-  [ "$(val alive_after_pid)" = yes ]
-  [ "$(val sub_all)" = 0 ]
+  val_is sub_pid 127
+  val_is alive_after_pid yes
+  val_is sub_all 0
   case $(lab_shell_family) in
     bash | zsh | zsh-sh | dash | busybox | mksh | posh | yash)
       # A bare wait in a subshell returns at once: the 3 s child is still alive.
-      [ "$(val alive_after_bare)" = yes ]
+      val_is alive_after_bare yes
       ;;
     ksh93)
       # A virtual subshell still shares the kernel child list. job_wait(-1) reaps that list.
-      [ "$(val alive_after_bare)" = no ]
+      val_is alive_after_bare no
       ;;
     *) false ;;
   esac
@@ -132,41 +139,43 @@ probe_async() {
 
 @test "wait %% waits for the current job even though job control is off" {
   probe_wait jobspec
-  [ "$(val first)" = 4 ]
-  [ "$(val second)" = 6 ]
+  val_is first 4
+  val_is second 6
 }
 
 @test "job number %1 names the first job except in zsh scripts, where a compound command holds slot 1" {
   probe_wait jobnum
   case $(lab_shell_family) in
-    bash | dash | ksh93 | busybox | mksh | posh | yash) [ "$(val percent1)" = 4 ] ;;
-    zsh | zsh-sh) [ "$(val percent1)" = 127 ] ;;
+    bash | dash | ksh93 | busybox | mksh | posh | yash) val_is percent1 4 ;;
+    zsh | zsh-sh) val_is percent1 127 ;;
     *) false ;;
   esac
 }
 
 @test "a completed job and a saved PID can have different wait results" {
   probe_wait jobspec_late
-  [ "$(val pid_after_exit)" = 4 ]
+  val_is pid_after_exit 4
   case $(lab_shell_family) in
-    bash | dash | busybox | mksh | posh | yash) [ "$(val spec_after_exit)" = 6 ] ;;
-    zsh | zsh-sh) [ "$(val spec_after_exit)" = 127 ] ;;
-    ksh93) [ "$(val spec_after_exit)" = 0 ] ;;
+    bash | dash | busybox | mksh | posh | yash) val_is spec_after_exit 6 ;;
+    zsh | zsh-sh) val_is spec_after_exit 127 ;;
+    ksh93) val_is spec_after_exit 0 ;;
     *) false ;;
   esac
 }
 
 @test "\$! of an async pipeline is its last command, so wait reports that command's status" {
   probe_wait pipeline
-  [ "$(val last_stage)" = 4 ]
-  [ -n "$(val last_pid)" ]
-  [ "$(val async_pid)" = "$(val last_pid)" ]
+  val_is last_stage 4
+  local last_pid
+  last_pid=$(val last_pid)
+  [ -n "$last_pid" ]
+  val_is async_pid "$last_pid"
 }
 
 @test "a trapped signal ends wait at once, the trap runs, and the child is left running" {
   probe_wait trap
-  [ "$(val trap)" = yes ]
-  [ "$(val child_alive)" = yes ]
+  val_is trap yes
+  val_is child_alive yes
   rc=$(val rc)
   case $(lab_shell_family) in
     bash | dash | zsh | zsh-sh | busybox | mksh | posh) [ "$rc" = 143 ] ;;
@@ -180,16 +189,16 @@ probe_async() {
   probe_wait signal
   case $(lab_shell_family) in
     bash | dash | zsh | zsh-sh | busybox | mksh | posh)
-      [ "$(val term)" = 143 ]
-      [ "$(val kill)" = 137 ]
+      val_is term 143
+      val_is kill 137
       ;;
     ksh93)
-      [ "$(val term)" = 271 ]
-      [ "$(val kill)" = 265 ]
+      val_is term 271
+      val_is kill 265
       ;;
     yash)
-      [ "$(val term)" = 399 ]
-      [ "$(val kill)" = 393 ]
+      val_is term 399
+      val_is kill 393
       ;;
     *) false ;;
   esac
@@ -327,24 +336,29 @@ probe_async() {
 
 @test "a command substitution waits for a background child that still holds its pipe, though nobody waits for the child" {
   probe_wait cmdsub_held
-  [ "$(val captured)" = hi ]
-  [ "$(val done_at_return)" = yes ]
+  val_is captured hi
+  val_is done_at_return yes
 }
 
-@test "redirecting the background child's output lets command substitution return early except in ksh93u+m 1.0.10" {
+@test "redirecting the background child's output lets command substitution return early except in ksh93u+m 1.0.10 and yash" {
   probe_wait cmdsub_quiet
   lab_poll 10 test -e "$BATS_TEST_TMPDIR/done"
-  [ "$(val captured)" = hi ]
+  val_is captured hi
   case $(lab_shell_family) in
     ksh93)
       case $(lab_shell_version) in
-        *93u+m*) [ "$(val done_at_return)" = yes ] ;;
-        *"93u+ 2012-08-01"*) [ "$(val done_at_return)" = no ] ;;
+        *93u+m*) val_is done_at_return yes ;;
+        *"93u+ 2012-08-01"*) val_is done_at_return no ;;
         *) false ;;
       esac
       ;;
-    bash | dash | busybox | mksh | posh | yash | zsh | zsh-sh)
-      [ "$(val done_at_return)" = no ]
+    yash)
+      # yash runs an async command that has a redirection in an extra yash subshell, and only the
+      # command inside gets /dev/null; the subshell keeps the capture pipe open until the child ends
+      val_is done_at_return yes
+      ;;
+    bash | dash | busybox | mksh | posh | zsh | zsh-sh)
+      val_is done_at_return no
       ;;
     *) false ;;
   esac

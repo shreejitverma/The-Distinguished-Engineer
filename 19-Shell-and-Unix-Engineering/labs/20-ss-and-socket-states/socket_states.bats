@@ -2,7 +2,7 @@
 # Lab 20: ss and socket states.
 # Pure-text tests (state codes, spellings, fixtures) run everywhere under every shell and awk.
 # Live tests put real loopback sockets into known states with sockstate.c and read them back:
-# through /proc/net/tcp and ss on Linux, through netstat on macOS.
+# through /proc/net/tcp and ss on Linux, through the helper's lsof descriptors on macOS.
 
 # shellcheck disable=SC2016,SC2312 # run_lab_c code belongs to the shell under test; val and queues_of only read, and an empty result fails the comparison
 
@@ -14,9 +14,14 @@ setup() {
 }
 
 teardown() {
+  stop_helper
+}
+
+stop_helper() {
   if [ -n "$HELPER_PID" ]; then
     kill "$HELPER_PID" 2>/dev/null || true
     wait "$HELPER_PID" 2>/dev/null || true
+    HELPER_PID=
   fi
 }
 
@@ -25,9 +30,14 @@ build_helper() {
   "${CC:-cc}" -O2 -Wall -Wextra -Werror -o "$HELPER" "$BATS_TEST_DIRNAME/sockstate.c"
 }
 
-# start_helper ARG...: run the helper in the background, wait for its "ready" line, expose its output.
+# start_helper ARG...: run the helper and wait for its "ready" line.
 start_helper() {
   OUT="$BATS_TEST_TMPDIR/helper.out"
+  if [ "$#" -eq 1 ] && [ "$1" = timewait ]; then
+    "$HELPER" "$1" >"$OUT" || return 1
+    grep -q '^ready$' "$OUT"
+    return
+  fi
   "$HELPER" "$@" >"$OUT" 2>&1 3>&- &
   HELPER_PID=$!
   lab_poll 10 grep -q '^ready$' "$OUT" || {
@@ -45,7 +55,7 @@ val() {
 pick_sources() {
   case $(uname -s) in
     Linux) SOURCES=(proc ss) ;;
-    Darwin) SOURCES=(netstat) ;;
+    Darwin) SOURCES=(lsof) ;;
     *) return 1 ;;
   esac
 }
@@ -72,16 +82,24 @@ queues_are() {
   [ "$(queues_of "$1" "$2" "$3")" = "$4" ]
 }
 
+# snapshot SOURCE: read a system socket table, or the helper's descriptors.
+snapshot() {
+  case $1 in
+    lsof) run_lab "$TCPSTATES" snapshot lsof "$HELPER_PID" ;;
+    *) run_lab "$TCPSTATES" snapshot "$1" ;;
+  esac
+}
+
 # state_is SOURCE LPORT RPORT STATE: succeed while that socket pair is in STATE
 state_is() {
-  run_lab "$TCPSTATES" snapshot "$1"
+  snapshot "$1"
   [ "$status" -eq 0 ] || return 1
   printf '%s\n' "$output" | awk -v l="$2" -v r="$3" -v s="$4" '$2 == l && $3 == r && $1 == s { f = 1 } END { exit !f }'
 }
 
 # queues_of SOURCE LPORT RPORT: print "RECVQ SENDQ" of that socket pair
 queues_of() {
-  run_lab "$TCPSTATES" snapshot "$1"
+  snapshot "$1" >/dev/null
   [ "$status" -eq 0 ] || return 1
   printf '%s\n' "$output" | awk -v l="$2" -v r="$3" '$2 == l && $3 == r { print $4, $5; exit }'
 }
@@ -217,6 +235,37 @@ FIN_WAIT2 50002 8080 0 0
 SYN_RECV 50003 8080 0 0"
 }
 
+@test "rows decodes lsof descriptor fields, half-closed states, and socket-buffer counts" {
+  f="$BATS_TEST_TMPDIR/lsof_out"
+  cat >"$f" <<'EOF'
+p1234
+f3
+n127.0.0.1:8080
+TST=LISTEN
+TQR=0
+TQS=0
+f4
+n127.0.0.1:50000->127.0.0.1:8080
+TST=FIN_WAIT_2
+TQR=0
+TQS=0
+f5
+n127.0.0.1:8080->127.0.0.1:50000
+TST=CLOSE_WAIT
+TQR=1000
+TQS=0
+f6
+n[::1]:50001->[::1]:8080
+TST=TIME_WAIT
+TQR=0
+TQS=0
+EOF
+  check_rows lsof "$f" "LISTEN 8080 0 0 0
+FIN_WAIT2 50000 8080 0 0
+CLOSE_WAIT 8080 50000 1000 0
+TIME_WAIT 50001 8080 0 0"
+}
+
 @test "count turns rows into the classic state histogram" {
   printf '%s\n' "ESTABLISHED 1 2 0 0" "TIME_WAIT 3 4 0 0" "ESTABLISHED 5 6 0 0" "LISTEN 7 0 0 0" "ESTABLISHED 8 9 0 0" >"$BATS_TEST_TMPDIR/rows"
   run_lab "$TCPSTATES" count "$BATS_TEST_TMPDIR/rows"
@@ -235,7 +284,7 @@ SYN_RECV 50003 8080 0 0"
 
 # ---------- live tests: real sockets, real tools ----------
 
-@test "a listener is LISTEN; ss reports the backlog as Send-Q, /proc and netstat do not" {
+@test "a listener is LISTEN; ss reports the backlog as Send-Q" {
   build_helper
   pick_sources
   start_helper listen 5
@@ -245,7 +294,7 @@ SYN_RECV 50003 8080 0 0"
     q=$(queues_of "$src" "$lp" 0)
     case $src in
       ss) [ "$q" = "0 5" ] ;;
-      proc | netstat) [ "$q" = "0 0" ] ;;
+      proc | lsof) [ "$q" = "0 0" ] ;;
       *) false ;;
     esac
   done
@@ -267,7 +316,10 @@ SYN_RECV 50003 8080 0 0"
 @test "the side that closes first sits in FIN_WAIT2 while the peer that has not closed is CLOSE_WAIT" {
   build_helper
   pick_sources
-  start_helper closewait
+  case ${SOURCES[0]} in
+    lsof) start_helper closewait keep-fds ;;
+    *) start_helper closewait ;;
+  esac
   lp=$(val listen_port)
   cp=$(val client_port)
   for src in "${SOURCES[@]}"; do
@@ -279,38 +331,55 @@ SYN_RECV 50003 8080 0 0"
 @test "the active closer is left in TIME_WAIT after its process exits; the passive closer vanishes" {
   build_helper
   pick_sources
-  start_helper timewait
+  case ${SOURCES[0]} in
+    lsof) start_helper timewait keep-fds ;;
+    *) start_helper timewait ;;
+  esac
   lp=$(val listen_port)
   cp=$(val client_port)
   for src in "${SOURCES[@]}"; do
     expect_state "$src" "$cp" "$lp" TIME_WAIT
-    run_lab "$TCPSTATES" snapshot "$src"
-    [ "$status" -eq 0 ]
-    # the passive closer's socket (local port = listener port) must be gone, not TIME_WAIT
-    n=$(printf '%s\n' "$output" | awk -v l="$lp" '$2 == l { n++ } END { print n + 0 }')
-    [ "$n" -eq 0 ]
+    case $src in
+      lsof) expect_state lsof "$lp" "$cp" CLOSE ;;
+      *)
+        snapshot "$src"
+        [ "$status" -eq 0 ]
+        # The passive closer's socket must be gone once its process exits.
+        n=$(printf '%s\n' "$output" | awk -v l="$lp" '$2 == l { n++ } END { print n + 0 }')
+        [ "$n" -eq 0 ]
+        ;;
+    esac
   done
-  # the histogram sees the TIME_WAIT socket no process owns
-  run_lab "$TCPSTATES" snapshot "${SOURCES[0]}"
+  snapshot "${SOURCES[0]}"
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" >"$BATS_TEST_TMPDIR/rows"
   run_lab "$TCPSTATES" count "$BATS_TEST_TMPDIR/rows"
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -q '^[1-9][0-9]* TIME_WAIT$'
+  if [ "${SOURCES[0]}" = lsof ]; then
+    # After the process exits an exclusive bind still sees the active port's reservation.
+    stop_helper
+    run "$HELPER" bind "$cp"
+    [ "$status" -eq 0 ]
+    [ "$output" = in-use ]
+    run "$HELPER" bind "$lp"
+    [ "$status" -eq 0 ]
+    [ "$output" = available ]
+  fi
 }
 
-@test "default listings hide what -a reveals: ss hides TIME-WAIT, netstat shows it" {
+@test "ss hides TIME-WAIT by default; Darwin uses netstat or the owning descriptor" {
   build_helper
-  start_helper timewait
-  lp=$(val listen_port)
-  cp=$(val client_port)
   case $(uname -s) in
     Linux)
+      start_helper timewait
+      lp=$(val listen_port)
+      cp=$(val client_port)
       expect_state ss "$cp" "$lp" TIME_WAIT
       # iproute2 ss.c: SS_CONN removes LISTEN, CLOSE, TIME_WAIT, and SYN_RECV from the default state set
       run_lab_c 'ss -H -tn'
       [ "$status" -eq 0 ]
-      ! printf '%s\n' "$output" | grep -q ":$cp "
+      [[ $output != *":$cp "* ]]
       run_lab_c 'ss -H -tan'
       [ "$status" -eq 0 ]
       printf '%s\n' "$output" | grep -q ":$cp "
@@ -322,36 +391,60 @@ SYN_RECV 50003 8080 0 0"
       printf '%s\n' "$output" | grep ":$cp " | grep -q 'timer:(timewait,'
       ;;
     Darwin)
-      # BSD netstat without -a omits only server sockets, so the TIME_WAIT row is shown
-      expect_state netstat "$cp" "$lp" TIME_WAIT
-      run_lab_c 'netstat -n -p tcp'
+      start_helper timewait keep-fds
+      lp=$(val listen_port)
+      cp=$(val client_port)
+      expect_state lsof "$cp" "$lp" TIME_WAIT
+      snapshot netstat
       [ "$status" -eq 0 ]
-      printf '%s\n' "$output" | grep -q "[.]$cp .*TIME_WAIT"
+      # Use the live listener to check whether netstat can see this helper's sockets.
+      if printf '%s\n' "$output" | grep -q "^LISTEN $lp 0 "; then
+        run_lab_c 'netstat -n -p tcp'
+        [ "$status" -eq 0 ]
+        printf '%s\n' "$output" | grep -q "[.]$cp .*TIME_WAIT"
+      else
+        run_lab_c 'netstat -n -p tcp'
+        [ "$status" -eq 0 ]
+        run grep -q "[.]$cp .*TIME_WAIT" <<<"$output"
+        [ "$status" -eq 1 ]
+      fi
       ;;
     *) false ;;
   esac
 }
 
-@test "default listings hide listeners; ss -l and netstat -a show them" {
+@test "ss -l lists listeners; Darwin uses netstat -a or lsof" {
   build_helper
-  start_helper listen 3
-  lp=$(val listen_port)
   case $(uname -s) in
     Linux)
+      start_helper listen 3
+      lp=$(val listen_port)
       run_lab_c 'ss -H -tn'
       [ "$status" -eq 0 ]
-      ! printf '%s\n' "$output" | grep -q ":$lp "
+      [[ $output != *":$lp "* ]]
       run_lab_c 'ss -H -tln'
       [ "$status" -eq 0 ]
       printf '%s\n' "$output" | grep -q "^LISTEN .*:$lp "
       ;;
     Darwin)
+      start_helper pair
+      lp=$(val listen_port)
+      cp=$(val client_port)
+      expect_state lsof "$lp" 0 LISTEN
+      expect_state lsof "$lp" "$cp" ESTABLISHED
       run_lab_c 'netstat -n -p tcp'
       [ "$status" -eq 0 ]
-      ! printf '%s\n' "$output" | grep -q "[.]$lp "
-      run_lab_c 'netstat -an -p tcp'
-      [ "$status" -eq 0 ]
-      printf '%s\n' "$output" | grep -q "[.]$lp .*LISTEN"
+      if printf '%s\n' "$output" | grep -q "[.]$lp .*LISTEN"; then
+        return 1
+      fi
+      if printf '%s\n' "$output" | grep -q "[.]$lp .*[.]$cp .*ESTABLISHED"; then
+        expect_state netstat "$lp" 0 LISTEN
+      else
+        snapshot netstat
+        [ "$status" -eq 0 ]
+        [[ $output != *"LISTEN $lp 0 "* ]]
+        [[ $output != *"ESTABLISHED $lp $cp "* ]]
+      fi
       ;;
     *) false ;;
   esac

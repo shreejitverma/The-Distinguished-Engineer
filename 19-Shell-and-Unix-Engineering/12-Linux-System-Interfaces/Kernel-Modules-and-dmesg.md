@@ -237,9 +237,12 @@ Ordering with the rest of the system is covered elsewhere: how the journal inges
 | `printk_ratelimit` / burst | 5 seconds / 10 messages | `sysctl/kernel.rst`, master, 2026-11 |
 | `finit_module` flags | 1, 2, 4 | `include/uapi/linux/module.h`, master, 2026-11 |
 | `/dev/kmsg` records per `read(2)` | exactly one | ABI document, kernel 3.5 |
-| Lab tests | 23 tests; all 23 passed in one run on the macOS host with `LAB_SHELL=/bin/sh` (bash 3.2.57) | produced by the lab, 2026-11-29 |
+| Lab tests | 24 tests; all 24 pass on the macOS host with `LAB_SHELL=/bin/sh` (bash 3.2.57) and under every shell of both matrix images | produced by the lab and `run-matrix.sh`, 2026-12-04 |
 
-The `/dev/kmsg` sequence number is 64-bit, so a counter wrap is not a practical concern; the lab's decoder uses shell arithmetic and a test confirms a timestamp of `100000123456` microseconds survives (the lab, 2026-11-29, macOS host, bash 3.2.57 in POSIX mode).
+The `/dev/kmsg` sequence number is 64-bit, so a counter wrap is not a practical concern.
+The timestamp is a different matter for a shell decoder: mksh integers are 32-bit, so `$((100000123456 / 1000000))` is `1215` there and `100000` in every other matrix shell (lab `kmsg: shell arithmetic on a microsecond timestamp wraps in mksh ...`).
+The lab's decoder therefore splits the microsecond field as a string (the last six digits are the fraction), and a test confirms `100000123456` prints as `[100000.123456]` under every shell (the shell matrix, 2026-12-04).
+Its sequence-gap check still uses arithmetic, so under mksh it is exact only while sequence numbers stay below 2^31.
 
 ## Portability
 
@@ -247,9 +250,10 @@ The `/dev/kmsg` sequence number is 64-bit, so a counter wrap is not a practical 
 |---|---|---|
 | Linux (kmod and util-linux) | Everything in this note | Kernel and util-linux sources fetched 2026-11-29 |
 | macOS | `dmesg(8)` "displays the contents of the system message buffer" and needs root; `kextstat` and `kmutil` exist; no `/proc`, no `modprobe` | `man dmesg` and `command -v` on the macOS host, 2026-11-29 |
-| macOS host, lab | `live-probe.sh` prints `platform=not-linux`; `modctl` prints `platform=not-linux`; 23 of 23 tests pass under `/bin/sh` (bash 3.2.57) | the lab, 2026-11-29 |
+| macOS host, lab | `live-probe.sh` prints `platform=not-linux`; `modctl` prints `platform=not-linux`; 24 of 24 tests pass under `/bin/sh` (bash 3.2.57) | the lab, 2026-12-04 |
+| Linux container (OrbStack, Debian 13 and Alpine 3.22 images) | `live-probe.sh` prints `kmsg=absent` because the container has no `/dev/kmsg`, and `modules=0`; unprivileged `modctl delete` and `modctl finit` print `ret=-1 errno=EPERM` | the shell matrix, 2026-12-04 |
 | POSIX sh | The lab scripts use only `read -r`, parameter-expansion trimming, `case`, and arithmetic expansion; `mktemp` is used by `modules-parse.sh unload-order` and is not a POSIX utility | POSIX.1-2024 has no `utilities/mktemp.html` page (HTTP 404 at pubs.opengroup.org, 2026-11-29); `mkstemp()` and `mkdtemp()` are functions only |
-| bash (current), dash, ksh93, mksh, yash, BusyBox ash | By inspection the scripts contain no null-IFS `"$*"`, no `$'...'`, no bare `wait`, and no `set -u`, which are the constructs that differ between these shells in earlier measurements | Source grep only; the lab was not run under these shells, so treat their pass status as unmeasured |
+| bash 3.2 to 5.3, dash, ksh93, mksh, yash, posh, BusyBox ash, zsh | All 24 tests pass; the one difference the lab hit is mksh's 32-bit arithmetic, which the decoder avoids for timestamps | `run-matrix.sh` in both images, 2026-12-04 |
 | zsh (native) | Native zsh does not field split unquoted expansions, so the scripts never rely on `set -- $var`; header splitting uses `${x%%,*}` trimming | Measured in the shell matrix; not run here |
 | posh | posh 0.14.1 aborts on an empty `"$@"` under `set -u`; the scripts do not use `set -u` | Measured in the shell matrix |
 | Utilities | `tr`, `cut`, `grep`, `cat` used with POSIX options only | Lab, macOS host; other implementations not run |
@@ -318,17 +322,25 @@ nf_conntrack
 ```
 
 `taint-decode.sh 4609` prints `Tainted: P        W  O       ` followed by `0 P proprietary module`, `9 W warning`, and `12 O out-of-tree module`, matching the example in `tainted-kernels.rst` (the lab asserts this exactly).
-The Linux-only probes are `live-probe.sh` and `modctl.c`; no output is shown for them because the author's machine is macOS and they were not run on Linux for this note.
-The errno lines below are expected from the source (`may_init_module()` runs before argument handling), not captured:
+The Linux-only probes are `live-probe.sh` and `modctl.c`; their output below was captured in the Debian matrix image as the unprivileged `lab` user (2026-12-04), and the errno lines agree with the source (`may_init_module()` runs before argument handling):
 
 ```
-$ ./modctl delete nosuchmod   # Linux, unprivileged, expected
+$ ./modctl delete nosuchmod   # Linux container, unprivileged
 ret=-1 errno=EPERM
-$ ./modctl finit               # Linux, unprivileged, expected
+$ ./modctl finit               # Linux container, unprivileged
 ret=-1 errno=EPERM
+$ ./live-probe.sh
+platform=linux
+modules_disabled=0
+dmesg_restrict=1
+printk=7 4 1 7
+tainted=0
+kmsg=absent
+modules=0
+modules_without_sysfs_dir=0
 ```
 
-On Linux `live-probe.sh` prints `platform=linux`, then `modules_disabled=`, `dmesg_restrict=`, `printk=` (four integers), `tainted=`, `kmsg=open-ok` or `kmsg=open-denied`, `modules=`, and `modules_without_sysfs_dir=`; the values depend on the machine, and the test asserts their shape and that `kmsg=` agrees with an independent `open` in the test itself.
+On Linux `live-probe.sh` prints `platform=linux`, then `modules_disabled=`, `dmesg_restrict=`, `printk=` (four integers), `tainted=`, `kmsg=open-ok`, `kmsg=open-denied`, or `kmsg=absent` (a container without the device), `modules=`, and `modules_without_sysfs_dir=`; the values depend on the machine, and the test asserts their shape and that `kmsg=` agrees with an independent `open` in the test itself.
 
 ## Pitfalls
 

@@ -171,7 +171,7 @@ Three rules from the kernel and POSIX explain every choice above, and the C prob
 
 ### Re-entrancy of the actions themselves
 
-Deferral does not make the action atomic: it runs between two commands of the main program and between two commands of another trap action, so a second signal arriving during a slow action runs a second action inside the first.
+Deferral can still allow re-entrancy: in shells such as bash and dash, a different signal arriving during a slow trap action can run its own action inside the first.
 bash 4.3 made this deliberate: CHANGES for bash-4.3-rc2 says "The shell no longer blocks receipt of signals while running trap handlers for those signals, and allows most trap handlers to be run recursively".
 Before that, bash blocked the signal with `sigprocmask` around its own action and cleared `pending_traps[sig]` only after `parse_and_execute` (bash-3.2 trap.c, `run_pending_traps`), so a different signal that triggered a nested pass found the first signal's flag still set and ran the same action again; macOS ships bash 3.2.57 and the lab shows `usr1: begin` twice for a single `SIGUSR1`.
 The same signal arriving a second time during its own action behaves differently again: in a one-off probe on the macOS host, bash 5.3.15 and dash nested a second copy, bash 3.2.57 (whose `sigprocmask` kept the signal blocked) ran it after the first copy ended, and zsh 5.9.2 and ksh93u+ 2012 never ran it at all (as of 2026-11).
@@ -188,7 +188,7 @@ Source versions are bash 5.3, bash 3.2, dash 0.5.12, BusyBox 1.37.0, and zsh 5.9
 | Action runs for 3 deliveries one second apart, between two safe points | 1 in bash 3.2.57, bash 5.3.15, dash, ksh93u+ 2012; 3 in zsh 5.9 and 5.9.2 | lab `trap-probe.sh coalesce`, macOS arm64, 2026-11-28 |
 | zsh signal ring and trap ring size | 128 entries each; a full ring drops the newest | zsh-5.9 Src/signals.h `MAX_QUEUE_SIZE`, `zhandler` |
 | Exit status of an interrupted `wait` | 158 (128 + 30, `SIGUSR1` is 30 on macOS) in bash, dash, zsh; 1 in ksh93u+ 2012 | lab `trap-probe.sh wait`, macOS arm64 |
-| Exit status of an interrupted `read` | 158 in bash POSIX mode; 1 in dash; 286 (256 + 30) in ksh93u+ 2012; the line arrives and status is 0 in bash default mode and zsh | lab `trap-probe.sh read`, `read-posix` |
+| Exit status of an interrupted `read` | 128 + signal in bash 4.3 and later in POSIX mode (158 for USR1 on macOS); 1 in dash; 286 (256 + 30) in ksh93u+ 2012; the line arrives and status is 0 in bash default mode and zsh | lab `trap-probe.sh read`, `read-posix` |
 | Time a trap is deferred behind a foreground command | the command's whole run time (3 s in the lab), with no upper bound in the shell | POSIX.1-2024 XCU 2.12; lab `foreground` |
 | Trap recursion cap in bash | none by default (`EVALNEST_MAX` is 0) | bash-5.3 config-top.h |
 | `sa_mask` of the trap handler | empty in bash; full in dash, BusyBox ash, zsh | bash-5.3 sig.c `set_signal_handler`; dash trap.c `setsignal`; ash.c `setsignal`; zsh signals.c `zhandler` |
@@ -209,7 +209,7 @@ An independent run of every probe mode on the macOS host on 2026-11-28 (bash 5.3
 | `zsh --emulate sh` | same as native (measured) | 158 (measured) | restarts, status 0 (measured) | 3 (measured) | nests (measured) |
 | dash (macOS `/bin/dash`, version not determined; source read is 0.5.12) | yes (measured) | 158 (measured) | returns status 1 with no data (measured; source `readcmd`) | 1 (measured) | nests (measured) |
 | ksh93u+ 2012 | yes (measured) | 1, not >128 (measured) | returns 286 with no data (measured) | 1 (measured) | nests (measured) |
-| BusyBox ash 1.37.0 | yes (source `evaltree`, `waitproc`) | `128 \| pending_sig` (source `waitcmd`) | not measured | 1 (source `dotrap`) | nests (source `dotrap` via `evalstring`) |
+| BusyBox ash 1.37.0 | yes (source `evaltree`, `waitproc`) | `128 \| pending_sig` (source `waitcmd`) | returns status 1 with no data (Alpine) | 1 (source `dotrap`) | nests (source `dotrap` via `evalstring`) |
 | GNU, BSD and macOS, BusyBox, uutils utilities | not utility-dependent: the probe uses only POSIX `sleep` with integer operands, `kill -s`, `cat`, and `sh -c` | | | | |
 
 ## Worked example
@@ -271,6 +271,7 @@ send_after() {
 
 The sender signals at t=1 and lingers a second after the last signal so its exit cannot coincide with the signal; every foreground job ends at least one second away from every signal, which is the margin on a stalled runner.
 The `nested` mode needs that rule most: sending `USR2` at t=2, as the main `/bin/sleep 2` ends, left both signals pending at one safe point and gave `begin, end, usr2` in bash 5.3.15 and `usr2, begin, end` in dash, so the lab sends `USR2` from a second sender at t=3, inside the action's own sleep.
+Yash 2.58.1 waits for the first action to finish before running the second one, even when it receives the second signal during that sleep.
 
 Expected output, captured on macOS arm64 with bash 5.3.15 (2026-11-28):
 
@@ -292,7 +293,10 @@ deliveries=3 runs=1
 `foreground` proves the deferral by what the trap itself observes: the action runs `kill -0` on the child's pid and finds it already reaped; `PROBE_DIR=... zsh trap-probe.sh foreground-async` prints `trap: child alive` because zsh runs the action inside the handler.
 `wait-loop` is the fix for the ambiguous status: the loop calls `wait` again while the child lives, and the second `wait` returns the child's real status 5 in bash, dash, zsh, and ksh93u+ (measured), including ksh93, whose first `wait` returned 1.
 
-The same probe on the same host shows the divergences that matter:
+The `status` probe expects the foreground command's exit status 7 after a trap action whose subshell exits 3.
+Debian's ksh93u+m 1.0.10 instead prints `after trap: status=3` in this probe.
+
+These captures show the differences across the host shells and Alpine yash.
 
 ```text
 $ zsh trap-probe.sh coalesce
@@ -309,7 +313,18 @@ usr1: begin
 usr2: ran
 usr1: end
 main: returned
+$ yash trap-probe.sh nested               # yash 2.58.1 in Alpine
+usr1: begin
+usr1: end
+usr2: ran
+main: returned
 $ bash trap-probe.sh read                 # default mode: the trap ran, read restarted
+trap: ran
+read: status=0 line=<late>
+$ sh trap-probe.sh read                   # PATH resolves sh to bash 5.3.15 in POSIX mode
+trap: ran
+read: status=158 line=<>
+$ /bin/sh trap-probe.sh read              # Apple bash 3.2.57 in POSIX mode
 trap: ran
 read: status=0 line=<late>
 $ dash trap-probe.sh read                 # read gave up: looks like end of input

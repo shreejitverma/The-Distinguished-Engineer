@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from email.utils import format_datetime, parsedate_to_datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 from urllib.parse import parse_qsl, urlencode
 
 if TYPE_CHECKING:
@@ -770,10 +770,10 @@ def render_error(problem: Problem, guide: Guide) -> RenderedError:
         return RenderedError(status, headers, pj)
     if problem.kind not in _STRIPE:
         raise UnsupportedProblem("no precondition failure is documented in the Stripe pages read")
-    status, code = _STRIPE[problem.kind]
+    status, stripe_code = _STRIPE[problem.kind]
     stripe_error: JsonObject = {
         "type": "invalid_request_error",
-        "code": code,
+        "code": stripe_code,
         "message": problem.detail,
         "param": problem.target if problem.kind is ProblemKind.INVALID_FIELD else None,
     }
@@ -1064,8 +1064,8 @@ def merge_patch(target: Any, patch: Any) -> Any:
     """RFC 7396 Section 2 MergePatch: objects merge, ``null`` deletes, everything else replaces."""
     if not isinstance(patch, dict):
         return patch
-    result: JsonObject = dict(target) if isinstance(target, dict) else {}
-    for name, value in patch.items():
+    result = cast("JsonObject", target).copy() if isinstance(target, dict) else {}
+    for name, value in cast("JsonObject", patch).items():
         if value is None:
             result.pop(name, None)
         else:

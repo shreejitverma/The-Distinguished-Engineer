@@ -6,6 +6,11 @@ setup() {
   SCOPE="$BATS_TEST_DIRNAME/scope_probe.sh"
   FNENV="$BATS_TEST_DIRNAME/fn_env.sh"
   FAMILY=$(lab_shell_family)
+  if [ "$FAMILY" = bash ]; then
+    run_lab_c 'if [ -o posix ]; then echo posix; else echo default; fi'
+    [ "$status" -eq 0 ]
+    BASH_MODE=$output
+  fi
 }
 
 # run_posix SCRIPT MODE: run a probe under the bash under test in its POSIX mode; bash only.
@@ -61,18 +66,29 @@ bash_before_43() {
   esac
 }
 
-@test "after unset of a local inside its own function, a new assignment stays local" {
+@test "reassigning a local after unset can create a global in mksh and yash" {
   run_lab "$SCOPE" unset-same
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "in=2" ]
-  [ "${lines[1]}" = "out=UNSET" ]
+  case $FAMILY in
+    mksh | yash) [ "${lines[1]}" = "out=2" ] ;;
+    bash | dash | zsh | zsh-sh | ksh93 | busybox | posh) [ "${lines[1]}" = "out=UNSET" ] ;;
+    *) false ;;
+  esac
 }
 
 @test "an assignment prefix on a function call is visible inside and, in most shells, gone afterwards" {
   run_lab "$SCOPE" tempenv
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
-    bash | dash | zsh | busybox | mksh | posh) [ "${lines[0]}" = "inside=temp after=orig" ] ;;
+    bash)
+      if [ "$BASH_MODE" = posix ] && bash_before_51; then
+        [ "${lines[0]}" = "inside=temp after=inner" ]
+      else
+        [ "${lines[0]}" = "inside=temp after=orig" ]
+      fi
+      ;;
+    dash | zsh | busybox | mksh | posh) [ "${lines[0]}" = "inside=temp after=orig" ] ;;
     zsh-sh | ksh93 | yash) [ "${lines[0]}" = "inside=temp after=inner" ] ;;
     *) false ;;
   esac
@@ -90,8 +106,15 @@ bash_before_43() {
 @test "an assignment prefix on a special built-in persists in POSIX shells and not in bash default mode" {
   run_lab "$SCOPE" special
   [ "$status" -eq 0 ]
-  case $(lab_shell_family) in
-    bash | zsh) [ "${lines[0]}" = "Q=UNSET" ] ;;
+  case $FAMILY in
+    bash)
+      case $BASH_MODE in
+        default) [ "${lines[0]}" = "Q=UNSET" ] ;;
+        posix) [ "${lines[0]}" = "Q=1" ] ;;
+        *) false ;;
+      esac
+      ;;
+    zsh) [ "${lines[0]}" = "Q=UNSET" ] ;;
     dash | zsh-sh | ksh93 | yash | busybox | mksh | posh) [ "${lines[0]}" = "Q=1" ] ;;
     *) false ;;
   esac

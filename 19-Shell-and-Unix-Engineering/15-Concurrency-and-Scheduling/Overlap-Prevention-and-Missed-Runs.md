@@ -269,7 +269,7 @@ Every row names the lab test that exercises it under `LAB_SHELL`; the full matri
 | :--- | :--- | :--- | :--- | :--- |
 | `set -C` plus `>` creates a file with an atomic existence check | Required, with the dangling-link exception (POSIX.1-2024 XCU 2.7.2) | none known | bash 3.2.57 as `/bin/sh` | 2 |
 | `mkdir` lock admits one caller | One directory operation; no utility-level promise | none known | bash 3.2.57 as `/bin/sh` | 1 |
-| A signal trap that calls `exit N` gives status N and runs the `EXIT` trap | XCU 2.12 and the `exit` utility (2.15) | none known | bash 3.2.57 as `/bin/sh` | 3 (16 shows the `EXIT` trap on a `set -e` exit, with no signal trap) |
+| A signal trap that calls `exit N` gives status N and runs the `EXIT` trap | XCU 2.12 and the `exit` utility (2.15) | mksh R59 instead exits with the last status of the `EXIT` trap, so the lab's release functions return the status they were entered with | bash 3.2.57 as `/bin/sh`; mksh R59 in both matrix images | 3 (16 shows the `EXIT` trap on a `set -e` exit, with no signal trap) |
 | Status a shell reports for a foreground child killed by `TERM` | Unspecified above 255 | the shell matrix reports 128 + N in most shells, 256 + N in ksh93, 384 + N in yash, so 143, 271, and 399 for `TERM` | 143 in bash 3.2.57, bash 5.3.15, dash, zsh 5.9.2; 271 in ksh93u+ 2012 | 17 |
 | Day arithmetic with `08` and `09` in `$((...))` | Leading zero means octal (POSIX arithmetic) | `08` aborts bash and dash, so the model strips one zero first | same output from bash 3.2.57, bash 5.3.15, dash, zsh 5.9.2, ksh93u+ 2012 (ad hoc probe) | 15 |
 | Killing a background wrapper | n/a | non-interactive mksh catches `SIGTERM`, so a kill between `fork` and `exec` can be swallowed: kill only after the wrapper's trap is installed | not run | 3 waits for the lock, then 1 second |
@@ -295,8 +295,13 @@ The block below is a simplified excerpt of `overlap_guard.sh`; the real file add
 
 ```sh
 # release_dir and exit_on_signals are shared by the mkdir and coalesce modes.
+# Each release returns the status it was entered with: when exit runs inside a signal trap, mksh R59
+# makes the EXIT trap's last status the script's status, so a cleanup ending in success would turn
+# exit 143 into 0 (measured in both matrix images); the other shells ignore the EXIT trap's status.
 release_dir() {
+  rc=$?
   rmdir "$lockdir" 2>/dev/null || true
+  return "$rc"
 }
 
 exit_on_signals() {
@@ -421,6 +426,7 @@ On this host test 18 exercised the `lockf` branch only, because `flock` is not i
 > Trigger: a script holds the lock on descriptor 9 (`exec 9>lock; flock -n 9`, or `flock lock script`) and starts a background or daemonizing command: `nohup cmd &`, `ssh -f`, a service started from the job.
 > Symptom: the script exits, yet every later scheduled run reports the lock held until the leaked process ends, possibly days later.
 > Fix: close the descriptor for that command (`cmd 9>&- &`), or use `flock -o` on util-linux; BusyBox has no `-o`, so use `9>&-` where portability matters.
+> In yash 2.58.1, `cmd 9>&- &` is not enough: the background child runs it in a child shell that keeps a saved copy of descriptor 9 (at 100 or above) while the command runs, so the lock stays held; close it first and exec the command, `(exec 9>&-; exec cmd) &`, and test 8 asserts both forms there.
 > Mechanism: descriptors without `FD_CLOEXEC` survive `fork(2)` and `execve(2)`, and the kernel releases the lock only when every descriptor to the open file description is closed.
 > The lab's tests 7 and 8 are the pair, and test 18 repeats the pair with the real `flock -o` where util-linux is installed.
 

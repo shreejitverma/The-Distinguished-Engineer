@@ -20,9 +20,11 @@
 
 AWK=${SIXTY_AWK:-awk}
 
-# shellcheck disable=SC2086,SC2248 # SIXTY_AWK may be a command plus arguments, for example "busybox awk"
+# run_awk ARG...: run SIXTY_AWK with ARG...; SIXTY_AWK may be a command plus arguments, for example
+# "busybox awk", so it is split as shell words by eval: an unquoted $AWK would rely on field
+# splitting, which native zsh does not do.
 run_awk() {
-  $AWK "$@"
+  eval "$AWK"' "$@"'
 }
 
 die() {
@@ -127,6 +129,7 @@ vmstat_report() {
   need_file "$1"
   case ${2-} in
     '' | *[!0-9]* | 0) die "vmstat needs a positive NCPU" ;;
+    *) ;;
   esac
   table 'r,b,si,so,wa' "$1" | run_awk -v ncpu="$2" -v skip="${3:-1}" '
     function load(   k, eq) {
@@ -274,6 +277,7 @@ capture() {
   [ -n "$outdir" ] || die "capture needs OUTDIR"
   case $n in
     '' | *[!0-9]* | 0) die "SECONDS must be a positive integer" ;;
+    *) ;;
   esac
   if [ "${#n}" -gt 2 ] || [ "$n" -gt 60 ]; then
     die "SECONDS must be at most 60"

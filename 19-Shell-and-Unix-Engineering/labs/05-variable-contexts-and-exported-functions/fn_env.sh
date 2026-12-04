@@ -90,6 +90,9 @@ case $mode in
       echo "exporter=not-bash"
       exit 0
     fi
+    # Make the exporter use default mode, even when the matrix invokes bash as sh.
+    # shellcheck disable=SC3040 # this option is Bash-only and guarded above
+    set +o posix
     eval 'dashed-name() { echo dashed; }'
     command export -f dashed-name 2>/dev/null
     out=$("$bashbin" -c 'dashed-name' 2>&1 </dev/null)

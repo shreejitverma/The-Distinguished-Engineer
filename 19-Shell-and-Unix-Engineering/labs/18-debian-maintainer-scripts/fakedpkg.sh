@@ -53,6 +53,7 @@ run() {
   printf '%s\n' "$line" >>"$state/trace"
   case " ${FAKEDPKG_FAIL-} " in
     *" $key "*) return 1 ;;
+    *) ;;
   esac
   # The shell word list is deliberate: FAKEDPKG_SHELL may be "busybox ash".
   # shellcheck disable=SC2086,SC2248 # intentional word splitting of the shell command
@@ -117,16 +118,15 @@ do_unpack() {
       remove_old_files "$state/files.new"
       ;;
     not-installed | config-files)
+      # The versions go in the positional parameters, not a split string, because native zsh does not
+      # split; ${1+"$@"} because posh aborts on an empty "$@" under set -u.
       if [ "$pst" = config-files ]; then
-        args="install $oldv $newv"
+        set -- "$oldv" "$newv"
       else
-        args=install
+        set --
       fi
-      # $args is a word list of fixed, space-free tokens.
-      # shellcheck disable=SC2086,SC2248 # intentional word splitting
-      if ! run new "$newdir" preinst $args; then
-        # shellcheck disable=SC2086,SC2248 # intentional word splitting
-        if run new "$newdir" postrm abort-$args; then :; else setstatus half-installed; fi
+      if ! run new "$newdir" preinst install ${1+"$@"}; then
+        if run new "$newdir" postrm abort-install ${1+"$@"}; then :; else setstatus half-installed; fi
         die "preinst install failed"
       fi
       install_files "$newdir"
@@ -188,6 +188,7 @@ do_purge() {
   pst=$(get status not-installed)
   case $pst in
     installed | half-configured) do_remove ;;
+    *) ;;
   esac
   pst=$(get status not-installed)
   case $pst in

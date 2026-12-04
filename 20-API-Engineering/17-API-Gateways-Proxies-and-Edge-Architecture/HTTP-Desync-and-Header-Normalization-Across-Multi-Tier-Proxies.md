@@ -254,7 +254,10 @@ def gunicorn_environ(raw_request: bytes, header_map: HeaderMap) -> dict[str, str
     config = GunicornConfig()
     config.set("header_map", header_map)
     request = next(iter(RequestParser(config, io.BytesIO(raw_request), CLIENT_ADDR)))
-    _, environ = wsgi.create(request, io.BytesIO(), CLIENT_ADDR, SERVER_ADDR, config)
+    # This probe reads only the environ; the WSGI response never uses its socket.
+    _, environ = wsgi.create(
+        request, cast("socket", io.BytesIO()), CLIENT_ADDR, SERVER_ADDR, config
+    )
     return {k: v for k, v in environ.items() if k.startswith("HTTP_")}
 ```
 

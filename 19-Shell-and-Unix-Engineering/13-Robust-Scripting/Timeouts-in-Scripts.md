@@ -305,18 +305,34 @@ The script below is the lab file verbatim.
 # Limits: it signals the command's PID only, never its descendants, and the
 # watchdog is a sibling of the command, not its parent (see the note).
 
-grace=2
-while getopts k: opt; do
-  case $opt in
-    k) grace=$OPTARG ;;
-    *) exit 125 ;;
-  esac
-done
-shift $((OPTIND - 1))
-if [ "$#" -lt 2 ]; then
+usage() {
   printf 'usage: with-timeout.sh [-k GRACE] SECONDS COMMAND [ARG...]\n' >&2
   exit 125
-fi
+}
+
+# The one option is parsed by hand: a wrapper must stop at its first operand, and posh's
+# getopts is glibc getopt(3), which permutes and would take the "-c" of "sh -c" as an option.
+grace=2
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    -k)
+      [ "$#" -ge 2 ] || usage
+      grace=$2
+      shift 2
+      ;;
+    -k?*)
+      grace=${1#-k}
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -?*) usage ;;
+    *) break ;;
+  esac
+done
+[ "$#" -ge 2 ] || usage
 secs=$1
 shift
 case $secs:$grace in
@@ -333,7 +349,10 @@ cmd=$!
 # The watchdog. Its exit status reports whether it fired: 124 once it has sent
 # SIGTERM, 0 if it was cancelled first. Its standard streams go to /dev/null so
 # that its sleep never holds open a pipe the caller is reading, such as $(...).
+# The redirection is inside the subshell: yash runs an async command that has a
+# redirection in an extra subshell, so $! would name a process without the trap.
 (
+  exec </dev/null >/dev/null 2>&1
   rc=0
   sleeper=
   # shellcheck disable=SC2317,SC2329 # runs when the main shell cancels the watchdog
@@ -348,7 +367,7 @@ cmd=$!
   wait "$sleeper"
   kill -KILL "$cmd" 2>/dev/null
   exit "$rc"
-) </dev/null >/dev/null 2>&1 &
+) &
 watchdog=$!
 
 # Silence the "Terminated" job notice that bash 3.2, dash, and ksh93 print when
@@ -366,6 +385,8 @@ exit "$cmd_rc"
 Each design choice answers a failure mode.
 The watchdog sleeps with `/bin/sleep &` plus `wait`, because XCU 2.12 lets a trapped `SIGTERM` interrupt `wait` but not a foreground command; that is what lets the main shell cancel it in milliseconds instead of after `secs`.
 The trap kills the sleep before leaving, so no orphan lingers, and the watchdog's streams are `/dev/null`, so a sleep that escapes in the race window cannot keep the caller's `$(...)` open.
+The watchdog redirects its streams with `exec` inside the subshell rather than on the `( ... ) &` line, because yash 2.58.1 runs an asynchronous command that carries a redirection inside an extra yash subshell: `$!` then names a process without the trap, the cancelling `SIGTERM` kills that outer yash, and `wait` reports 143 instead of 124 (measured in the Alpine matrix image, 2026-12-04).
+The option `-k` is parsed by hand for a similar reason: posh's `getopts` is glibc `getopt(3)`, which permutes and would take the `-c` of a wrapped `sh -c` as an option of `with-timeout.sh` (measured in the Debian matrix image).
 The watchdog reports through its exit status instead of a variable or a file, because a subshell cannot assign in its parent, and `rc` is set to 124 before the kill so that cancelling it during the grace period still reports the timeout.
 The script never names a variable `status`, which native zsh reserves as a read-only special parameter (the first local run failed with `read-only variable: status`).
 Durations are whole seconds because POSIX `sleep` takes an integer.

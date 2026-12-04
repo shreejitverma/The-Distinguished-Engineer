@@ -79,7 +79,8 @@ case $mode in
     p1=$!
     wait "$p2" "$p1"
     printf 'status=%s\n' "$?"
-    printf 'last_alive=%s\n' "$(alive "$p1")"
+    last_alive=$(alive "$p1")
+    printf 'last_alive=%s\n' "$last_alive"
     wait "$p1" 2>/dev/null
     ;;
   reuse)
@@ -118,10 +119,12 @@ case $mode in
     p=$!
     (wait "$p" 2>/dev/null)
     printf 'sub_pid=%s\n' "$?"
-    printf 'alive_after_pid=%s\n' "$(alive "$p")"
+    alive_after_pid=$(alive "$p")
+    printf 'alive_after_pid=%s\n' "$alive_after_pid"
     (wait)
     printf 'sub_all=%s\n' "$?"
-    printf 'alive_after_bare=%s\n' "$(alive "$p")"
+    alive_after_bare=$(alive "$p")
+    printf 'alive_after_bare=%s\n' "$alive_after_bare"
     wait "$p" 2>/dev/null
     ;;
   jobspec)
@@ -150,6 +153,7 @@ case $mode in
     printf 'spec_after_exit=%s\n' "$?"
     ;;
   pipeline)
+    # shellcheck disable=SC2312 # the first stage's status is hidden on purpose: $! is the last stage
     "$victim" exit 3 | "$victim" pid "$dir/last-pid" 4 &
     p=$!
     wait "$p"
@@ -179,7 +183,8 @@ case $mode in
     rc=$?
     printf 'rc=%s\n' "$rc"
     printf 'trap=%s\n' "$ran"
-    printf 'child_alive=%s\n' "$(alive "$p")"
+    child_alive=$(alive "$p")
+    printf 'child_alive=%s\n' "$child_alive"
     {
       kill "$p"
       wait "$p"
@@ -214,9 +219,12 @@ case $mode in
     ;;
   exit)
     # Silence the child's descriptors: a harness that reads this script's output pipe would otherwise
-    # not see it close until the child exits.
-    "$victim" touch 2 "$dir/done" >/dev/null 2>&1 &
+    # not see it close until the child exits. The shell's own descriptors are redirected, not the async
+    # command's: yash runs an async command that has a redirection in an extra subshell, and that
+    # subshell keeps the original descriptors, so the pipe would stay open anyway (see cmdsub_quiet).
     printf 'launched\n'
+    exec >/dev/null 2>&1
+    "$victim" touch 2 "$dir/done" &
     ;;
   cmdsub_held)
     captured=$(

@@ -2,15 +2,41 @@
 # shellcheck disable=SC2016,SC2312 # the single-quoted code belongs to the shell under test; the substitutions feed exact comparisons
 # tcpdump reading the shell-built savefile: filter semantics, the compiled BPF, checksums, time
 # stamps, snapshot length, and version differences. Offline only, so no privileges are needed.
-# tcpdump must be installed: a missing tool fails these tests, it never skips them.
+# Outside the shell-matrix container images tcpdump must be installed (a missing tool fails);
+# inside a matrix image without tcpdump, have_tcpdump asserts its absence and pcapfilter's fail-closed exit.
+
+setup_file() {
+  load ../lib/lab
+  run_lab "$BATS_TEST_DIRNAME/mkpcap.sh" "$BATS_FILE_TMPDIR/t.pcap"
+  [ "$status" -eq 0 ]
+}
 
 setup() {
   load ../lib/lab
   LAB=$BATS_TEST_DIRNAME
-  PCAP=$BATS_TEST_TMPDIR/t.pcap
+  PCAP=$BATS_FILE_TMPDIR/t.pcap
   export TZ=UTC0
-  run_lab "$LAB/mkpcap.sh" "$PCAP"
-  [ "$status" -eq 0 ]
+}
+
+# have_tcpdump: succeed when tcpdump is installed; in a matrix image without tcpdump, assert
+# absence and pcapfilter's fail-closed status under LAB_SHELL; fail on any host missing tcpdump.
+have_tcpdump() {
+  command -v tcpdump >/dev/null 2>&1 && return 0
+  if [ ! -r /etc/shell-matrix-versions ]; then
+    echo "tcpdump is not installed" >&2
+    exit 1
+  fi
+  run_lab_c 'tcpdump --version'
+  [ "$status" -eq 127 ] || {
+    echo "tcpdump is not on PATH here, but the shell under test exited $status" >&2
+    exit 1
+  }
+  run_lab "$LAB/pcapfilter.sh" "$PCAP" tcp
+  [ "$status" -eq 1 ] || {
+    echo "pcapfilter.sh did not fail closed without tcpdump (status $status, output $output)" >&2
+    exit 1
+  }
+  return 1
 }
 
 # expect COUNT EXPR [FILE]: the filter selects exactly COUNT packets of FILE (default $PCAP)
@@ -27,12 +53,14 @@ expect() {
 }
 
 @test "tcpdump reads ten frames from the file" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -r "$1" 2>/dev/null | wc -l | tr -d " "' sh "$PCAP"
   [ "$status" -eq 0 ]
   [ "$output" = 10 ]
 }
 
 @test "the printed lines begin as the note shows, in file order" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -r "$1" 2>/dev/null' sh "$PCAP"
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 10 ]
@@ -57,6 +85,7 @@ expect() {
 }
 
 @test "the filter language selects by protocol, port, flag bit and length" {
+  have_tcpdump || return 0
   expect 6 'tcp'
   expect 4 'not tcp'
   expect 7 'tcp or udp'
@@ -74,6 +103,7 @@ expect() {
 }
 
 @test "tcp[13] and tcp[tcpflags] read IPv4 only, so the IPv6 and 802.1Q SYNs are invisible to them" {
+  have_tcpdump || return 0
   expect 3 'tcp[13] & 2 != 0'
   expect 1 'ip6 and tcp'
   expect 1 'ip6[6] == 6 and ip6[53] & 2 != 0'
@@ -81,12 +111,14 @@ expect() {
 }
 
 @test "tcp port 80 skips the tagged frame until the expression says vlan" {
+  have_tcpdump || return 0
   expect 5 'tcp port 80'
   expect 1 'vlan and tcp port 80'
   expect 7 'ip'
 }
 
 @test "and and or have equal precedence and group left to right: a or b and c is (a or b) and c" {
+  have_tcpdump || return 0
   expect 0 'icmp or udp and port 80'
   expect 0 '(icmp or udp) and port 80'
   expect 1 'icmp or (udp and port 80)'
@@ -109,12 +141,14 @@ expect() {
 }
 
 @test "a filter that tcpdump rejects is a failure of the wrapper, never a count of zero" {
+  have_tcpdump || return 0
   run_lab "$LAB/pcapfilter.sh" "$PCAP" 'tcp port'
   [ "$status" -eq 1 ]
   [[ $output == *"tcpdump rejected the filter"* ]]
 }
 
 @test "an unquoted expression is split by the shell but tcpdump concatenates the words" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -r "$1" tcp port 80 2>/dev/null | wc -l | tr -d " "' sh "$PCAP"
   [ "$status" -eq 0 ]
   [ "$output" = 5 ]
@@ -129,12 +163,14 @@ tcp[13]" ]
 }
 
 @test "-r - reads a savefile from a pipe" {
+  have_tcpdump || return 0
   run_lab_c 'cat "$1" | tcpdump -n -r - 2>/dev/null | wc -l | tr -d " "' sh "$PCAP"
   [ "$status" -eq 0 ]
   [ "$output" = 10 ]
 }
 
 @test "-d shows the compiled BPF: both EtherTypes for tcp port 80 and no 802.1Q branch" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -r "$1" -d "$2" 2>/dev/null' sh "$PCAP" 'tcp port 80'
   [ "$status" -eq 0 ]
   [[ $output =~ jeq\ +\#0x86dd ]]
@@ -145,12 +181,14 @@ tcp[13]" ]
 }
 
 @test "-d for vlan and tcp port 80 tests EtherType 0x8100 first" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -r "$1" -d "$2" 2>/dev/null' sh "$PCAP" 'vlan and tcp port 80'
   [ "$status" -eq 0 ]
   [[ $output =~ jeq\ +\#0x8100 ]]
 }
 
 @test "-ddd starts with the instruction count that -d lists" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -r "$1" -d "$2" 2>/dev/null | wc -l | tr -d " "' sh "$PCAP" 'tcp port 80'
   [ "$status" -eq 0 ]
   listed=$output
@@ -160,6 +198,7 @@ tcp[13]" ]
 }
 
 @test "-O keeps a redundant test that the optimizer removes" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -r "$1" -d "$2" 2>/dev/null | wc -l | tr -d " "' sh "$PCAP" 'ip proto 6 and ip proto 6'
   [ "$status" -eq 0 ]
   optimized=$output
@@ -169,6 +208,7 @@ tcp[13]" ]
 }
 
 @test "-v verifies checksums: the zero TCP checksum is flagged and -K silences the check" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -v -r "$1" 2>/dev/null | grep -c "incorrect"' sh "$PCAP"
   [ "$output" = 1 ]
   run_lab_c 'tcpdump -n -v -r "$1" 2>/dev/null | grep "incorrect"' sh "$PCAP"
@@ -181,6 +221,7 @@ tcp[13]" ]
 }
 
 @test "-e shows the 802.1Q tag that the default line hides" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -e -r "$1" 2>/dev/null | grep -c "vlan 100"' sh "$PCAP"
   [ "$output" = 1 ]
   run_lab_c 'tcpdump -n -r "$1" 2>/dev/null | grep -c "vlan"' sh "$PCAP"
@@ -188,6 +229,7 @@ tcp[13]" ]
 }
 
 @test "time stamps print in local time, so the same frame differs by time zone" {
+  have_tcpdump || return 0
   run_lab_c 'TZ=EST5 tcpdump -n -tttt -r "$1" 2>/dev/null | head -n 1' sh "$PCAP"
   [[ $output == "2023-11-14 17:13:20.000000 ARP"* ]]
   run_lab_c 'TZ=UTC0 tcpdump -n -tttt -r "$1" 2>/dev/null | head -n 1' sh "$PCAP"
@@ -195,6 +237,7 @@ tcp[13]" ]
 }
 
 @test "-tt is epoch seconds, -ttt is a delta from the previous line, -ttttt from the first" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -tt -r "$1" 2>/dev/null | sed -n 2p' sh "$PCAP"
   [[ $output == "1700000000.001000 IP 10.0.0.1.40000 > 10.0.0.2.80: Flags [S]"* ]]
   run_lab_c 'tcpdump -n -ttt -r "$1" 2>/dev/null | sed -n 3p' sh "$PCAP"
@@ -204,11 +247,13 @@ tcp[13]" ]
 }
 
 @test "--nano widens the printed fraction to nine digits" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n --nano -r "$1" 2>/dev/null | sed -n 2p' sh "$PCAP"
   [[ $output == "22:13:20.001000000 IP 10.0.0.1.40000"* ]]
 }
 
 @test "a savefile cut at 40 bytes prints [|proto] and hides the TCP flags from the filter" {
+  have_tcpdump || return 0
   run_lab "$LAB/mkpcap.sh" "$BATS_TEST_TMPDIR/s40.pcap" 40
   [ "$status" -eq 0 ]
   run_lab_c 'tcpdump -n -r "$1" 2>/dev/null | grep -c "\[|tcp\]"' sh "$BATS_TEST_TMPDIR/s40.pcap"
@@ -222,6 +267,7 @@ tcp[13]" ]
 }
 
 @test "-w writes only the selected packets, in a savefile the hand decoder reads" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump -n -r "$1" -w "$2" -- "tcp port 80" 2>/dev/null' sh "$PCAP" "$BATS_TEST_TMPDIR/out.pcap"
   [ "$status" -eq 0 ]
   run_lab "$LAB/pcapinfo.sh" "$BATS_TEST_TMPDIR/out.pcap"
@@ -231,6 +277,7 @@ tcp[13]" ]
 }
 
 @test "--count prints the packet count on current tcpdump but 0 on the Apple build measured here" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump --version 2>&1 | head -n 1' sh
   version=$output
   run_lab_c 'tcpdump --count -r "$1" 2>/dev/null' sh "$PCAP"
@@ -243,6 +290,7 @@ tcp[13]" ]
 }
 
 @test "--lengths is rejected before tcpdump 5 (measured on 4.99.1 and 4.99.7) and accepted from 5 on" {
+  have_tcpdump || return 0
   run_lab_c 'tcpdump --version 2>&1 | head -n 1' sh
   version=$output
   run_lab_c 'tcpdump --lengths -n -r "$1" >/dev/null 2>&1' sh "$PCAP"

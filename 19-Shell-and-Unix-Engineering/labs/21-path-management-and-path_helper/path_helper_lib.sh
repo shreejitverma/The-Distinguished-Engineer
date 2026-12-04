@@ -15,13 +15,15 @@
 # It treats MANPATH as set only when it is non-empty: the real tool asks getenv, so `MANPATH=` (set but
 # empty) is the one input where they differ, and native zsh, which always has MANPATH set (tied to the
 # manpath array), would otherwise always print a MANPATH line.
-# It runs ls and awk through `command -p` so a hostile or edited PATH cannot redirect them.
+# It runs ls, awk, printf and test through `command -p` so a hostile or edited PATH cannot redirect them;
+# printf and test matter too: posh 0.14.1 and mksh R59 have no printf builtin, and yash 2.58.1 finds its
+# printf and test builtins only while PATH holds such a file, and the PATH being repaired may lack them.
 
 # ph_escape TEXT: set ph_esc to TEXT with a backslash before each double quote, single quote and dollar sign.
 ph_escape() {
   ph_in=$1
   ph_esc=
-  while [ -n "$ph_in" ]; do
+  while command -p test -n "$ph_in"; do
     ph_rest=${ph_in#?}
     ph_c=${ph_in%"$ph_rest"}
     case $ph_c in
@@ -34,12 +36,12 @@ ph_escape() {
 
 # ph_append SEGMENT: append SEGMENT to ph_result unless it is empty or already a whole colon-separated element.
 ph_append() {
-  [ -n "$1" ] || return 0
+  command -p test -n "$1" || return 0
   case ":$ph_result:" in
     *":$1:"*) return 0 ;;
     *) ;;
   esac
-  if [ -n "$ph_result" ]; then
+  if command -p test -n "$ph_result"; then
     ph_result=$ph_result:$1
   else
     ph_result=$1
@@ -49,7 +51,7 @@ ph_append() {
 # ph_read_file FILE: append every non-empty line of FILE, escaped, as one segment.
 ph_read_file() {
   ph_line=
-  while IFS= read -r ph_line || [ -n "$ph_line" ]; do
+  while IFS= read -r ph_line || command -p test -n "$ph_line"; do
     ph_escape "$ph_line"
     ph_append "$ph_esc"
     ph_line=
@@ -91,14 +93,14 @@ ph_sorted_names() {
 ph_construct() {
   ph_result=
   ph_root=${PATH_HELPER_ROOT-}
-  if [ -f "$ph_root$2" ] && [ ! -h "$ph_root$2" ]; then
+  if command -p test -f "$ph_root$2" && command -p test ! -h "$ph_root$2"; then
     ph_read_file "$ph_root$2"
   fi
-  if [ -d "$ph_root$3" ] && [ ! -h "$ph_root$3" ]; then
+  if command -p test -d "$ph_root$3" && command -p test ! -h "$ph_root$3"; then
     ph_names=$(ph_sorted_names "$ph_root$3") || ph_names=
     while IFS= read -r ph_name; do
-      [ -n "$ph_name" ] || continue
-      if [ -f "$ph_root$3/$ph_name" ] && [ ! -h "$ph_root$3/$ph_name" ]; then
+      command -p test -n "$ph_name" || continue
+      if command -p test -f "$ph_root$3/$ph_name" && command -p test ! -h "$ph_root$3/$ph_name"; then
         ph_read_file "$ph_root$3/$ph_name"
       fi
     done <<EOF
@@ -107,7 +109,7 @@ EOF
   fi
   ph_rest=$1
   ph_more=1
-  while [ "$ph_more" -eq 1 ]; do
+  while command -p test "$ph_more" -eq 1; do
     case $ph_rest in
       *:*)
         ph_head=${ph_rest%%:*}
@@ -125,7 +127,7 @@ EOF
 
 # ph_usage: print the usage line the real tool prints (no newline) and fail.
 ph_usage() {
-  printf 'usage: path_helper [-c | -s]' >&2
+  command -p printf 'usage: path_helper [-c | -s]' >&2
   return 1
 }
 
@@ -148,27 +150,27 @@ path_helper_main() {
     esac
   done
   shift $((OPTIND - 1))
-  if [ "$#" -gt 0 ]; then
+  if command -p test "$#" -gt 0; then
     ph_usage
     return 1
   fi
   ph_construct "$PATH" /etc/paths /etc/paths.d
   ph_path=$ph_result
   ph_do_man=
-  if [ -n "${MANPATH-}" ]; then
+  if command -p test -n "${MANPATH-}"; then
     ph_construct "$MANPATH" /etc/manpaths /etc/manpaths.d
     ph_manpath=$ph_result
     ph_do_man=yes
   fi
-  if [ "$ph_style" = csh ]; then
-    printf 'setenv PATH "%s";\n' "$ph_path"
-    if [ -n "$ph_do_man" ]; then
-      printf 'setenv MANPATH "%s":;\n' "$ph_manpath"
+  if command -p test "$ph_style" = csh; then
+    command -p printf 'setenv PATH "%s";\n' "$ph_path"
+    if command -p test -n "$ph_do_man"; then
+      command -p printf 'setenv MANPATH "%s":;\n' "$ph_manpath"
     fi
   else
-    printf 'PATH="%s"; export PATH;\n' "$ph_path"
-    if [ -n "$ph_do_man" ]; then
-      printf 'MANPATH="%s:"; export MANPATH;\n' "$ph_manpath"
+    command -p printf 'PATH="%s"; export PATH;\n' "$ph_path"
+    if command -p test -n "$ph_do_man"; then
+      command -p printf 'MANPATH="%s:"; export MANPATH;\n' "$ph_manpath"
     fi
   fi
 }

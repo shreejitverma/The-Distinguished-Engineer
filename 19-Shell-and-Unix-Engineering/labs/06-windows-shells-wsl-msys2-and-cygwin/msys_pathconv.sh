@@ -33,6 +33,7 @@ is_excluded() {
     if [ -n "$ex_item" ]; then
       case $1 in
         "$ex_item"*) return 0 ;;
+        *) ;;
       esac
     fi
   done

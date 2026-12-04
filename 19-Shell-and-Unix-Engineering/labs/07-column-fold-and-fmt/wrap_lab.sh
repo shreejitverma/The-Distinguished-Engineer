@@ -28,7 +28,8 @@ trap 'rm -rf "$work"' EXIT
 
 in=$work/in
 out=$work/out
-status=0
+# rc, not status: status is a read-only special parameter in native zsh.
+rc=0
 
 # run_tool LOCALE CMD [ARG...]: run CMD on $in with LC_ALL=LOCALE in its
 # environment only, capture stdout in $out, and keep its exit status.
@@ -36,7 +37,7 @@ run_tool() {
   loc=$1
   shift
   LC_ALL=$loc "$@" <"$in" >"$out" 2>"$work/err"
-  status=$?
+  rc=$?
 }
 
 vis() {
@@ -51,7 +52,7 @@ lengths() {
 # report RENDER: print the output as RENDER (vis or lengths) shows it, then the status.
 report() {
   shown=$("$1")
-  printf '%s status=%s\n' "$shown" "$status"
+  printf '%s status=%s\n' "$shown" "$rc"
 }
 
 # A paragraph of 20 ASCII words, 131 bytes plus a newline.

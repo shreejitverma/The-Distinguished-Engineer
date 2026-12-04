@@ -47,9 +47,9 @@ run_sim() {
   run_lab_c '
     . "$1"
     PATH=/a:/b:/c
-    path_prepend /c; printf "%s\n" "$PATH"
-    path_prepend /d; printf "%s\n" "$PATH"
-    path_prepend /d; printf "%s\n" "$PATH"' x "$LIB"
+    path_prepend /c; command -p printf "%s\n" "$PATH"
+    path_prepend /d; command -p printf "%s\n" "$PATH"
+    path_prepend /d; command -p printf "%s\n" "$PATH"' x "$LIB"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "/c:/a:/b" ]
   [ "${lines[1]}" = "/d:/c:/a:/b" ]
@@ -60,9 +60,9 @@ run_sim() {
   run_lab_c '
     . "$1"
     PATH=/a:/b
-    path_append /c; printf "%s\n" "$PATH"
-    path_append /a; printf "%s\n" "$PATH"
-    path_append /c; printf "%s\n" "$PATH"' x "$LIB"
+    path_append /c; command -p printf "%s\n" "$PATH"
+    path_append /a; command -p printf "%s\n" "$PATH"
+    path_append /c; command -p printf "%s\n" "$PATH"' x "$LIB"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "/a:/b:/c" ]
   [ "${lines[1]}" = "/a:/b:/c" ]
@@ -73,8 +73,8 @@ run_sim() {
   run_lab_c '
     . "$1"
     PATH=/a:/ab:/a:/b/a:/ba
-    path_remove /a; printf "%s\n" "$PATH"
-    path_remove /missing; printf "%s\n" "$PATH"' x "$LIB"
+    path_remove /a; command -p printf "%s\n" "$PATH"
+    path_remove /missing; command -p printf "%s\n" "$PATH"' x "$LIB"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "/ab:/b/a:/ba" ]
   [ "${lines[1]}" = "/ab:/b/a:/ba" ]
@@ -84,13 +84,13 @@ run_sim() {
   run_lab_c '
     . "$1"
     PATH=:/a::/b:/a:/c:
-    path_clean; printf "[%s]\n" "$PATH"
+    path_clean; command -p printf "[%s]\n" "$PATH"
     PATH=
-    path_clean; printf "[%s]\n" "$PATH"
+    path_clean; command -p printf "[%s]\n" "$PATH"
     PATH=/a:/b:/a
-    path_has /b && printf "has-b "
-    path_has /c || printf "no-c "
-    path_has /a: || printf "no-colon-form\n"' x "$LIB"
+    path_has /b && command -p printf "has-b "
+    path_has /c || command -p printf "no-c "
+    path_has /a: || command -p printf "no-colon-form\n"' x "$LIB"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "[/a:/b:/c]" ]
   [ "${lines[1]}" = "[]" ]
@@ -104,7 +104,7 @@ run_sim() {
     path_prepend "/-d"
     path_append "/z z"
     path_remove "/*"
-    printf "%s\n" "$PATH"' x "$LIB"
+    command -p printf "%s\n" "$PATH"' x "$LIB"
   [ "$status" -eq 0 ]
   [ "$output" = "/-d:/x y:/[ab]:/z z" ]
 }
@@ -114,10 +114,10 @@ run_sim() {
     . "$1"
     PATH=/keep
     for d in "" . ./bin bin "~/bin" "/a:/b"; do
-      path_prepend "$d"; printf "%s" "$? "
-      path_append "$d"; printf "%s" "$? "
+      path_prepend "$d"; command -p printf "%s" "$? "
+      path_append "$d"; command -p printf "%s" "$? "
     done
-    printf "\n%s\n" "$PATH"' x "$LIB"
+    command -p printf "\n%s\n" "$PATH"' x "$LIB"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "1 1 1 1 1 1 1 1 1 1 1 1 " ]
   [ "${lines[1]}" = "/keep" ]
@@ -130,11 +130,11 @@ run_sim() {
   run_lab_c '
     cd "$2" || exit 9
     PATH=:/usr/bin:/bin
-    printf "with-empty=%s\n" "$(cwdtool 2>&1)"
+    command -p printf "with-empty=%s\n" "$(cwdtool 2>&1)"
     . "$1"
     path_clean
     cwdtool >/dev/null 2>&1
-    printf "after-clean=%s PATH=%s\n" "$?" "$PATH"' x "$LIB" "$BATS_TEST_TMPDIR/cwd"
+    command -p printf "after-clean=%s PATH=%s\n" "$?" "$PATH"' x "$LIB" "$BATS_TEST_TMPDIR/cwd"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "with-empty=ran-from-cwd" ]
   [ "${lines[1]}" = "after-clean=127 PATH=/usr/bin:/bin" ]
@@ -147,12 +147,12 @@ run_sim() {
   run_lab_c '
     PATH="$1:$2:/usr/bin:/bin"
     runner >/dev/null
-    printf "#!/bin/sh\necho first\n" >"$1/runner"
+    command -p printf "#!/bin/sh\necho first\n" >"$1/runner"
     chmod +x "$1/runner"
     stale=$(runner)
     PATH=$PATH
     fresh=$(runner)
-    printf "%s %s\n" "$stale" "$fresh"' x "$BATS_TEST_TMPDIR/d1" "$BATS_TEST_TMPDIR/d2"
+    command -p printf "%s %s\n" "$stale" "$fresh"' x "$BATS_TEST_TMPDIR/d1" "$BATS_TEST_TMPDIR/d2"
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     bash | zsh | zsh-sh | dash | busybox | mksh | yash) [ "$output" = "second first" ] ;;
@@ -217,7 +217,7 @@ EOF
 }
 
 @test "path_helper model: a bad option or an operand prints the usage line and fails" {
-  run_lab_c '. "$1"; path_helper_main -x; printf "\nstatus=%s\n" "$?"; path_helper_main extra; printf "\nstatus=%s\n" "$?"' x "$PHLIB"
+  run_lab_c '. "$1"; path_helper_main -x; command -p printf "\nstatus=%s\n" "$?"; path_helper_main extra; command -p printf "\nstatus=%s\n" "$?"' x "$PHLIB"
   [ "$status" -eq 0 ]
   case $output in
     *'usage: path_helper [-c | -s]'*'status=1'*'usage: path_helper [-c | -s]'*'status=1') ;;
@@ -245,8 +245,8 @@ EOF
     PATH=/home/u/bin; . "$1"
     eval "$(path_helper_main -s)"; first=$PATH
     eval "$(path_helper_main -s)"; second=$PATH
-    [ "$first" = "$second" ] && printf "stable\n"
-    printf "%s\n" "$first"' x "$PHLIB"
+    [ "$first" = "$second" ] && command -p printf "stable\n"
+    command -p printf "%s\n" "$first"' x "$PHLIB"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "stable" ]
   [ "${lines[1]}" = "/usr/bin:/bin:/opt/with space:/home/u/bin" ]
@@ -254,15 +254,16 @@ EOF
 
 @test "path_helper model: a backtick in a system file is not escaped, so eval executes it" {
   mkdir -p "$ROOT/etc/paths.d"
-  printf '/opt/inj/`echo INJECTED`\n' >"$ROOT/etc/paths.d/10-x"
+  # command -p echo, because yash finds its echo builtin only while PATH (here /home/u/bin) holds an echo.
+  printf '/opt/inj/`command -p echo INJECTED`\n' >"$ROOT/etc/paths.d/10-x"
   export PATH_HELPER_ROOT=$ROOT SHELL=/bin/zsh
   run_lab_c '
     PATH=/home/u/bin; . "$1"
     path_helper_main -s
     eval "$(path_helper_main -s)"
-    printf "%s\n" "$PATH"' x "$PHLIB"
+    command -p printf "%s\n" "$PATH"' x "$PHLIB"
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = 'PATH="/opt/inj/`echo INJECTED`:/home/u/bin"; export PATH;' ]
+  [ "${lines[0]}" = 'PATH="/opt/inj/`command -p echo INJECTED`:/home/u/bin"; export PATH;' ]
   [ "${lines[1]}" = "/opt/inj/INJECTED:/home/u/bin" ]
 }
 
@@ -273,7 +274,7 @@ EOF
   run_lab_c '
     PATH=/home/u/bin; . "$1"
     eval "$(path_helper_main -s)"
-    printf "%s\n" "$PATH"' x "$PHLIB"
+    command -p printf "%s\n" "$PATH"' x "$PHLIB"
   [ "$status" -eq 0 ]
   [ "$output" = "/opt/it\\'s:/home/u/bin" ]
 }
@@ -328,11 +329,11 @@ EOF
   HOME=$BATS_TEST_TMPDIR/home run_lab_c '
     PATH="~/bin:/usr/bin:/bin"; export PATH
     [ -n "${BASH_VERSION-}" ] && set +o posix
-    ttool >/dev/null 2>&1; printf "default=%s " "$?"
+    ttool >/dev/null 2>&1; command -p printf "default=%s " "$?"
     [ -n "${BASH_VERSION-}" ] && set -o posix
     hash -r 2>/dev/null
-    ttool >/dev/null 2>&1; printf "posix=%s " "$?"
-    env ttool >/dev/null 2>&1; printf "env=%s\n" "$?"' x
+    ttool >/dev/null 2>&1; command -p printf "posix=%s " "$?"
+    env ttool >/dev/null 2>&1; command -p printf "env=%s\n" "$?"' x
   [ "$status" -eq 0 ]
   family=$(lab_shell_family)
   version=$(lab_shell_version)
@@ -365,7 +366,7 @@ EOF
   run_lab_c '
     PATH=/x:/y
     out=$( eval "typeset -U path; path=(/p /q /p /r); printf %s \"\$PATH\"" 2>/dev/null )
-    printf "[%s]\n" "$out"' x
+    command -p printf "[%s]\n" "$out"' x
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     zsh) [ "$output" = "[/p:/q:/r]" ] ;;
@@ -377,7 +378,7 @@ EOF
 
 @test "getconf PATH under command -p names the standard utility directories" {
   # The value is captured first: macOS ksh93u+ 2012 fails a command -p lookup that is the first command of a -c string.
-  run_lab_c 'out=$(command -p getconf PATH); printf "%s\n" "$out"' x
+  run_lab_c 'out=$(command -p getconf PATH); command -p printf "%s\n" "$out"' x
   [ "$status" -eq 0 ]
   case ":$output:" in
     *:/usr/bin:* | *:/bin:*) ;;
@@ -397,7 +398,7 @@ EOF
     envbin=$(command -v env) || exit 9
     cd "$1" || exit 9
     "$envbin" -i sh -c "echo found-sh"
-    "$envbin" -i cwdtool2 >/dev/null 2>&1; printf "cwdtool2=%s\n" "$?"' x "$BATS_TEST_TMPDIR/cwd2"
+    "$envbin" -i cwdtool2 >/dev/null 2>&1; command -p printf "cwdtool2=%s\n" "$?"' x "$BATS_TEST_TMPDIR/cwd2"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "found-sh" ]
   [ "${lines[1]}" = "cwdtool2=127" ]

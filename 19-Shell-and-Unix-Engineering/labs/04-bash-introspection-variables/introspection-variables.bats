@@ -307,20 +307,30 @@ $in_trap
 EXIT trap: true last" ]
 }
 
-@test "bash: BASHPID ignores assignment until unset (4.0+); BASH_SOURCE cannot be unset" {
+@test "bash: BASHPID ignores assignment until unset (5.0+), is readonly in 4.x, is plain in 3.2; BASH_SOURCE cannot be unset" {
   run_lab "$BPROBE" unset
   if [ "$FAMILY" != bash ]; then
     assert_not_bash
     return
   fi
   [ "$status" -eq 0 ]
-  local before=stored
-  if bash_at_least 4 0; then before=ignored; fi
-  [ "$output" = "BASHPID=5 before unset: $before; after unset: 5
+  if bash_at_least 5 0; then
+    [ "$output" = "BASHPID=5: ignored
+after unset: 5
 unset BASH_SOURCE: status 1" ]
+  elif bash_at_least 4 0; then
+    # bash 4.0 to 4.4 variables.c: VSETATTR (v, att_integer|att_readonly) for BASHPID
+    [ "$output" = "BASHPID=5: fatal, status 1
+unset refused
+unset BASH_SOURCE: status 1" ]
+  else
+    [ "$output" = "BASHPID=5: stored
+after unset: 5
+unset BASH_SOURCE: status 1" ]
+  fi
 }
 
-@test "bash: a function defined by bash -c gets BASH_SOURCE \$0 (5.3), main (4.4 to 5.2), or nothing" {
+@test "bash: a function defined by bash -c gets BASH_SOURCE \$0 (5.3), environment (4.4 to 5.2), or nothing" {
   run_lab "$BPROBE" cfunc
   if [ "$FAMILY" != bash ]; then
     assert_not_bash
@@ -331,7 +341,8 @@ unset BASH_SOURCE: status 1" ]
     [ "$output" = "BASH_SOURCE=<myname> count=1
 caller status 0" ]
   elif bash_at_least 4 4; then
-    [ "$output" = "BASH_SOURCE=<main> count=1
+    # the -c string runs before shell.c sets shell_initialized, so make_cmd.c labels it "environment"
+    [ "$output" = "BASH_SOURCE=<environment> count=1
 caller status 0" ]
   else
     [ "$output" = "BASH_SOURCE=<> count=0

@@ -329,7 +329,7 @@ with-policy: invalid' ]
     zsh | zsh-sh)
       run_lab "$LAB/cache-probe.zsh" mode "$WORK/k"
       [ "$status" -eq 0 ]
-      [ "$output" = 'cache dir mode 8#700' ]
+      [ "$output" = 'cache dir mode 700' ]
       run_lab "$LAB/cache-probe.zsh" roundtrip "$WORK/k2"
       [ "$status" -eq 0 ]
       [ "$output" = 'retrieved 3 elements: alpha|beta gamma|delta' ]

@@ -238,8 +238,13 @@ want_stale_for_others() {
       else
         msg=enoent
       fi
-      want bash=yes pin_status=0 "entry=$D/nonexistent" run_status=127 "run_message=$msg" \
-        run_pinned=pinned
+      # bash execs /bin/echo with argv[0] set to the hashed name; a BusyBox /bin/echo (Alpine)
+      # dispatches on argv[0] and has no applet called myecho.
+      case $(readlink /bin/echo 2>/dev/null) in
+        *busybox) pinned='run_pinned=myecho: applet not found' ;;
+        *) pinned=run_pinned=pinned ;;
+      esac
+      want bash=yes pin_status=0 "entry=$D/nonexistent" run_status=127 "run_message=$msg" "$pinned"
       [ "$output" = "$expected" ]
       ;;
     zsh | zsh-sh | dash | busybox | mksh | ksh93 | yash | posh) [ "$output" = bash=no ] ;;

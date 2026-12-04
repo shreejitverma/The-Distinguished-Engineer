@@ -2,12 +2,14 @@
  * lkc - kernel lock probe for the locking lab: flock(2) versus fcntl(2) record locks.
  *
  * Usage: lkc try MODE FILE             exit 0 if an exclusive lock is free, 1 if busy, 2 on error
- *        lkc hold MODE FILE CMD [ARG...] take the lock (non-blocking), then exec CMD holding it
+ *        lkc hold MODE FILE CMD [ARG...] take the lock, then exec CMD holding it
  *        lkc spawn MODE FILE SECONDS   take the lock, fork a child that sleeps SECONDS, print
  *                                      the child's PID, and exit (the parent's copy closes)
  *        lkc close-trap MODE FILE      lock via one descriptor, open and close a second one,
  *                                      and report whether another process then sees it busy
  * MODE is flock (BSD lock on the open file description) or fcntl (POSIX process-owned lock).
+ * hold, spawn, and close-trap wait for the lock: a concurrent `lkc try` holds it for an instant,
+ * and a non-blocking take that met it would make the holder give up before it ever held the lock.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -21,7 +23,8 @@
 
 static int use_fcntl;
 
-static int lock_fd(int fd)
+/* Take an exclusive lock on fd; wait for it when wait is nonzero, else fail at once if busy. */
+static int lock_fd(int fd, int wait)
 {
 	if (use_fcntl) {
 		struct flock fl;
@@ -30,9 +33,9 @@ static int lock_fd(int fd)
 		fl.l_whence = SEEK_SET;
 		fl.l_start = 0;
 		fl.l_len = 0; /* whole file */
-		return fcntl(fd, F_SETLK, &fl);
+		return fcntl(fd, wait ? F_SETLKW : F_SETLK, &fl);
 	}
-	return flock(fd, LOCK_EX | LOCK_NB);
+	return flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB);
 }
 
 static int is_busy(int e)
@@ -55,7 +58,7 @@ static int try_lock(const char *path)
 		perror(path);
 		return 2;
 	}
-	if (lock_fd(fd) == 0) {
+	if (lock_fd(fd, 0) == 0) {
 		close(fd);
 		return 0;
 	}
@@ -94,7 +97,7 @@ static int take(const char *path)
 		perror(path);
 		return -1;
 	}
-	if (lock_fd(fd) != 0) {
+	if (lock_fd(fd, 1) != 0) {
 		perror("lock");
 		close(fd);
 		return -1;

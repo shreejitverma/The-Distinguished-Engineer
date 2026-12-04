@@ -96,7 +96,10 @@ mkscript() {
 # --- the flags themselves, run by the shell under test ------------------------------------------
 
 @test "-e stops the step at the first failing command and the step status is that command's status" {
-  step=$(mkscript step.sh 'printf "one\n"' '(exit 7)' 'printf "two\n"')
+  # A simple command fails here: upstream bash before 4.0 did not apply -e to a failing (...)
+  # subshell (bash-4.0 CHANGES, "Changed behavior of shell when -e option is in effect"),
+  # so `(exit 7)` would run on under the Alpine image's bash 3.2.57, though not Apple's.
+  step=$(mkscript step.sh 'printf "one\n"' "sh -c 'exit 7'" 'printf "two\n"')
   run_lab -e "$step"
   [ "$status" -eq 7 ]
   [ "$output" = one ]
@@ -181,11 +184,13 @@ mkscript() {
 
 @test "double brackets require a shell implementation or an external command on PATH" {
   family=$(lab_shell_family)
+  # shellcheck disable=SC2016 # PATH is set inside the shell under test
   run_lab_c 'PATH=$1; [[ a = a ]] 2>/dev/null' probe "$BATS_TEST_TMPDIR"
   case $family in
     bash | zsh | zsh-sh | yash | busybox | mksh | ksh93)
       [ "$status" -eq 0 ]
       [ -z "$output" ]
+      # shellcheck disable=SC2016 # PATH is set inside the shell under test
       run_lab_c 'PATH=$1; [[ a = b ]] 2>/dev/null' probe "$BATS_TEST_TMPDIR"
       [ "$status" -eq 1 ]
       [ -z "$output" ]
@@ -195,6 +200,7 @@ mkscript() {
       # Supply an executable to demonstrate the same lookup that finds BusyBox's [[ applet.
       helper=$(mkscript '[[' '#!/bin/sh' 'exit 42')
       chmod +x "$helper"
+      # shellcheck disable=SC2016 # PATH is set inside the shell under test
       run_lab_c 'PATH=$1; [[ a = a ]]' probe "$BATS_TEST_TMPDIR"
       [ "$status" -eq 42 ]
       [ -z "$output" ]

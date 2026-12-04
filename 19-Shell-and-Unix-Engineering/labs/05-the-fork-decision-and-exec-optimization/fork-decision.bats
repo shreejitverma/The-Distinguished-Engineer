@@ -24,15 +24,20 @@ setup() {
 # upstream dash and Alpine's build do. The patch changes nothing else a script can observe, so
 # the build is identified by its package owner.
 dash_elision_depth() {
-  local path
+  local path resolved package
   lab_shell_words
   path=$(command -v "${LAB_SHELL_WORDS[0]}") || path=${LAB_SHELL_WORDS[0]}
-  path=$(readlink -f "$path" 2>/dev/null) || true
-  if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -S "$path" 2>/dev/null | grep -q '^dash:'; then
-    echo 1
-  else
-    echo 0
+  resolved=$(readlink -f "$path" 2>/dev/null) && path=$resolved
+  if package=$(dpkg-query -S "$path" 2>/dev/null); then
+    case $package in
+      dash:*)
+        echo 1
+        return
+        ;;
+      *) ;;
+    esac
   fi
+  echo 0
 }
 
 # scenario_code NAME: print the code to run under the shell under test.

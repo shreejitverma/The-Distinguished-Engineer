@@ -104,8 +104,17 @@ setup() {
         [ "$output" = "hello" ]
       fi
       ;;
-    zsh | zsh-sh | yash | busybox | mksh | posh | ksh93 | dash)
+    zsh | zsh-sh | busybox | mksh | posh | ksh93 | dash)
       # dash 0.5.12 and posh 0.14.1 accept -n (measured in the shell matrix images).
+      [ "$output" = "hello" ]
+      ;;
+    yash)
+      # yash's echo follows $ECHO_STYLE; unset, it is the XSI echo, which takes no options,
+      # and only a style such as GNU or BSD makes -n an option.
+      [ "$output" = "-n hello" ]
+      # shellcheck disable=SC2016 # these expansions belong to the shell under test
+      run_lab_c 'ECHO_STYLE=GNU; echo -n "hello"'
+      [ "$status" -eq 0 ]
       [ "$output" = "hello" ]
       ;;
     *)

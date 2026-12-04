@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import graphlib
+import subprocess
 import sys
 from dataclasses import replace
 from importlib import metadata
@@ -111,10 +112,18 @@ def test_each_broken_link_of_a_citation_reports_its_own_failure_kind(
 
 @pytest.mark.unit
 def test_verifying_a_citation_does_not_import_the_cited_package() -> None:
-    assert "uvicorn.server" not in sys.modules
-    line = verify_library_citation("uvicorn 0.54.0 uvicorn/server.py, Server.serve")
-    assert line == 88
-    assert "uvicorn.server" not in sys.modules
+    probe = """
+import sys
+from api_labs.f23_history_and_primary_sources.canon_audit import verify_library_citation
+
+assert "uvicorn.server" not in sys.modules
+line = verify_library_citation("uvicorn 0.54.0 uvicorn/server.py, Server.serve")
+assert line == 88
+assert "uvicorn.server" not in sys.modules
+"""
+    subprocess.run(  # noqa: S603 - Fixed script and current interpreter.
+        [sys.executable, "-c", probe], check=True, timeout=5
+    )
 
 
 @pytest.mark.unit

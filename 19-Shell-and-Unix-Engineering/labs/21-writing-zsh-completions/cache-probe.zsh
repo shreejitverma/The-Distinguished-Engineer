@@ -15,7 +15,10 @@ fi
 emulate zsh
 curcontext=
 
-(( $# == 2 )) || { print -u2 'usage: cache-probe.zsh MODE DIR'; exit 2 }
+(($# == 2)) || {
+  print -u2 'usage: cache-probe.zsh MODE DIR'
+  exit 2
+}
 mode=$1
 dir=${2:A}
 mkdir -p $dir
@@ -29,8 +32,8 @@ lab_hosts=(alpha 'beta gamma' delta)
 
 lab_old_policy() {
   local -a oldp
-  oldp=( $1(Nm+7) )
-  (( $#oldp ))
+  oldp=($1(Nm+7))
+  (($#oldp))
 }
 
 case $mode in
@@ -51,7 +54,7 @@ case $mode in
     _store_cache lab-hosts lab_hosts
     zmodload zsh/stat
     zstat -A st +mode $dir/cache
-    print -r -- "cache dir mode $(( [#8] st[1] & 8#7777 ))"
+    printf 'cache dir mode %o\n' "$((st[1] & 8#7777))"
     ;;
   roundtrip)
     _store_cache lab-hosts lab_hosts

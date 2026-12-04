@@ -38,6 +38,7 @@ case $mode in
     show async-group group
     ;;
   pipeline)
+    # shellcheck disable=SC2312 # each stage records its own state; neither status is the point
     "$victim" probe "$dir/s1" | "$victim" probe "$dir/s2" &
     wait
     show stage1 s1 || exit 1

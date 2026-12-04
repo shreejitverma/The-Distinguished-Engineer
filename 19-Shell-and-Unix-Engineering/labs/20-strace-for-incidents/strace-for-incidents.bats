@@ -237,13 +237,14 @@ EOF
   [ "$status" -eq 0 ]
   want=$output
   n=0
+  awks=$(lab_awks)
   while IFS= read -r flavor; do
     export AWK="$flavor"
     run_lab "$TRI" "$FIX"
     [ "$status" -eq 0 ]
     [ "$output" = "$want" ]
     n=$((n + 1))
-  done < <(lab_awks)
+  done <<<"$awks"
   unset AWK
   [ "$n" -ge 1 ]
 }

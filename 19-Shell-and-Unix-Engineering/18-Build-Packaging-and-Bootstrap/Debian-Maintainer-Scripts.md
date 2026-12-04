@@ -321,7 +321,7 @@ Anything else needs a different shebang and a dependency on the shell's package,
 | `zsh --emulate sh` | works | no newline | literal backslash-t (`BSD_ECHO` is on in sh emulation, measured 2026-11-28) | exits, status 1 (measured) | splits unquoted `$x` (matrix) |
 | dash 0.5.13.5 (Homebrew) | works | no newline | tab | exits, status 2 (measured) | `$'a'` accepted here; the matrix's 0.5.12 takes `$'...'` literally |
 | ksh93u+ 2012-08-01 (macOS `/bin/ksh`) | missing: `local: not found` (measured) | no newline | literal backslash-t | exits, status 1 (measured) | 93u+m 1.0.10 differs in other areas (matrix) |
-| posh 0.14.1 | not run here | not run here | not run here | exits (lab asserts POSIX) | no `alias`; `export x=$v` field-splits; aborts on empty `"$@"` under `set -u` (matrix) |
+| posh 0.14.1 | not run here | not run here | not run here | exits (lab asserts POSIX) | no `alias`; `export x=$v` field-splits; aborts on empty `"$@"` under `set -u` (matrix); under `set -e`, `true && false; echo reached` prints `reached` with status 0 (lab) |
 | mksh, yash | not run here | not run here | not run here | exits (lab asserts POSIX) | yash exits 384 + N on a signal (matrix) |
 | BusyBox ash 1.37.0 | not run here | not run here | not run here | exits (lab asserts POSIX) | `$'...'` partial (matrix) |
 
@@ -415,7 +415,9 @@ A C B -> prompt-keep
 ```
 
 The bats file `maintainer-scripts.bats` has 38 tests: the call sequence and eight unwind paths, the toy scripts' idempotency and argument handling, the `set -e` rules, the conffile cells, and the `rm_conffile` phases.
-The full file passed 37 tests under dash 0.5.13.5 on 2026-11-28 and the 38th (the AND-OR exit-status test) passed alone under dash, bash 5.3, and zsh; the shell matrix has not run.
+The full file passed 37 tests under dash 0.5.13.5 on 2026-11-28 and the 38th (the AND-OR exit-status test) passed alone under dash, bash 5.3, and zsh.
+On 2026-12-03 all 38 passed under every shell of both matrix images (Alpine BusyBox ash, five bash versions, dash, mksh, yash, zsh native and `--emulate sh`; Debian dash, bash 5.2.37, posh 0.14.1, ksh93u+m 1.0.10, mksh, BusyBox ash, zsh native and `--emulate sh`).
+That run found two things the single-shell runs could not: posh 0.14.1 does not exit under `set -e` when the last command of an AND-OR list fails, so the `set -e` AND-OR test asserts that per family, and `fakedpkg.sh` passed `preinst install OLD NEW` as one split string, which native zsh delivered as the single argument `install 1.0 2.0`; it now passes the versions as separate arguments with `${1+"$@"}`.
 
 ## Pitfalls
 
@@ -426,7 +428,7 @@ The full file passed 37 tests under dash 0.5.13.5 on 2026-11-28 and the 38th (th
 
 > [!warning] The last command decides the exit status
 > Trigger: the script ends with `[ -x /usr/sbin/foo ] && foo --reload`.
-> Symptom: on a host without `foo` the test fails, `set -e` does not fire (non-final AND-OR part), the script exits 1, and `dpkg` leaves the package `half-configured` (Policy 6.4; the lab asserts the status 1 under dash, bash, and zsh).
+> Symptom: on a host without `foo` the test fails, `set -e` does not fire (non-final AND-OR part), the script exits 1, and `dpkg` leaves the package `half-configured` (Policy 6.4; the lab asserts the status 1 under every shell of both matrix images, 2026-12-03).
 > Fix: end every script with `exit 0`, or write the test as `if [ -x ... ]; then ...; fi`.
 
 > [!warning] `|| true` as a reflex

@@ -320,7 +320,11 @@ async def test_stale_stat_result_breaks_content_length_framing(tmp_path: Path) -
     ("filename", "disposition", "media_type"),
     [
         ("report.pdf", 'attachment; filename="report.pdf"', "application/pdf"),
-        ("r\u00e9sum\u00e9.pdf", "attachment; filename*=utf-8''r%C3%A9sum%C3%A9.pdf", "application/pdf"),
+        (
+            "r\u00e9sum\u00e9.pdf",
+            "attachment; filename*=utf-8''r%C3%A9sum%C3%A9.pdf",
+            "application/pdf",
+        ),
         ('a"b.txt', "attachment; filename*=utf-8''a%22b.txt", "text/plain"),
     ],
 )

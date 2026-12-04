@@ -1,0 +1,8 @@
+A:apple
+BC:banana
+BC:cherry
+A:a b
+case-status=0
+literal
+quoted-star-is-literal
+exit=0

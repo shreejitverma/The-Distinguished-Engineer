@@ -206,7 +206,8 @@ tests: 6 bisect + 2 endpoint'
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "lines: 100 -> 2" ]
   [ "${lines[1]}" = "tests: 75" ]
-  [ "$(cat "$BATS_TEST_TMPDIR/pair.out")" = "$(printf 'BEGIN\nEND')" ]
+  printf 'BEGIN\nEND\n' >"$BATS_TEST_TMPDIR/expected.txt"
+  cmp "$BATS_TEST_TMPDIR/expected.txt" "$BATS_TEST_TMPDIR/pair.out"
 }
 
 @test "ddmin refuses an input that does not reproduce the failure" {
@@ -260,9 +261,11 @@ accepted: the test fails without the fix and passes with it'
   lint_expect 'msglint: line 1: subject must look like "area: summary"'
   msg 'tsvcol: fix it.' '' 'Body.'
   lint_expect 'msglint: line 1: subject ends with a full stop'
-  msg "a: $(rep 69)" '' 'Body.'
+  text=$(rep 69)
+  msg "a: $text" '' 'Body.'
   lint_clean
-  msg "a: $(rep 70)" '' 'Body.'
+  text=$(rep 70)
+  msg "a: $text" '' 'Body.'
   lint_expect 'msglint: line 1: subject is longer than 72 columns'
 }
 
@@ -276,9 +279,11 @@ accepted: the test fails without the fix and passes with it'
 }
 
 @test "msglint enforces the 72 column body limit and rejects trailing whitespace" {
-  msg 'tsvcol: fix' '' "$(rep 72)"
+  text=$(rep 72)
+  msg 'tsvcol: fix' '' "$text"
   lint_clean
-  msg 'tsvcol: fix' '' "$(rep 73)"
+  text=$(rep 73)
+  msg 'tsvcol: fix' '' "$text"
   lint_expect 'msglint: line 3: line is longer than 72 columns'
   msg 'tsvcol: fix' '' 'trailing space '
   lint_expect 'msglint: line 3: trailing whitespace'
@@ -291,7 +296,8 @@ accepted: the test fails without the fix and passes with it'
   lint_expect 'msglint: line 5: Fixes: tag must be: Fixes: <12 or more hex digits> ("subject")'
   msg 'tsvcol: fix' '' 'Body.' '' 'Fixes: 54a4f0239f2e tsvcol: parse columns with read'
   lint_expect 'msglint: line 5: Fixes: tag must be: Fixes: <12 or more hex digits> ("subject")'
-  msg 'tsvcol: fix' '' 'Body.' '' "Fixes: 54a4f0239f2e (\"tsvcol: $(rep 80)\")"
+  text=$(rep 80)
+  msg 'tsvcol: fix' '' 'Body.' '' "Fixes: 54a4f0239f2e (\"tsvcol: $text\")"
   lint_clean
 }
 

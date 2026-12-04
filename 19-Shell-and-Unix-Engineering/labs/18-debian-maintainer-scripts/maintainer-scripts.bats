@@ -57,11 +57,15 @@ install_v1_then_clear() {
   [ "$status" -eq 0 ]
   want="new-preinst install
 postinst configure ''"
-  [ "$(trace)" = "$want" ]
-  [ "$(pkgstatus)" = installed ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = installed ]
   # The empty argument is a real argument: $# is 2, not 1 (the toy postinst records it).
-  [ "$(cat "$ROOT/var/lib/hello/argc")" = 2 ]
-  [ "$(cat "$ROOT/var/lib/hello/last-configure")" = fresh ]
+  actual=$(cat "$ROOT/var/lib/hello/argc")
+  [ "$actual" = 2 ]
+  actual=$(cat "$ROOT/var/lib/hello/last-configure")
+  [ "$actual" = fresh ]
 }
 
 @test "an upgrade runs old-prerm, new-preinst, old-postrm, then postinst configure OLDVERSION" {
@@ -72,8 +76,10 @@ postinst configure ''"
 new-preinst upgrade 1.0 2.0
 old-postrm upgrade 2.0
 postinst configure 1.0"
-  [ "$(trace)" = "$want" ]
-  [ "$(cat "$ROOT/var/lib/hello/last-configure")" = "upgraded-from 1.0" ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
+  actual=$(cat "$ROOT/var/lib/hello/last-configure")
+  [ "$actual" = "upgraded-from 1.0" ]
   # Files only in the old version are removed after the point of no return; new ones are in place.
   [ ! -e "$ROOT/usr/share/hello/only-1.0" ]
   [ -f "$ROOT/usr/share/hello/only-2.0" ]
@@ -83,12 +89,15 @@ postinst configure 1.0"
   mkpkg "$BATS_TEST_TMPDIR/v1" 1.0
   fd unpack "$BATS_TEST_TMPDIR/v1"
   [ "$status" -eq 0 ]
-  [ "$(pkgstatus)" = unpacked ]
-  [ "$(trace)" = "new-preinst install" ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = unpacked ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "new-preinst install" ]
   [ ! -e "$ROOT/etc/hello.conf" ]
   fd configure
   [ "$status" -eq 0 ]
-  [ "$(pkgstatus)" = installed ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = installed ]
   [ -f "$ROOT/etc/hello.conf" ]
 }
 
@@ -101,8 +110,10 @@ new-prerm failed-upgrade 1.0 2.0
 new-preinst upgrade 1.0 2.0
 old-postrm upgrade 2.0
 postinst configure 1.0"
-  [ "$(trace)" = "$want" ]
-  [ "$(pkgstatus)" = installed ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = installed ]
 }
 
 @test "when prerm upgrade and prerm failed-upgrade both fail, old postinst abort-upgrade unwinds" {
@@ -112,9 +123,12 @@ postinst configure 1.0"
   want="old-prerm upgrade 2.0
 new-prerm failed-upgrade 1.0 2.0
 old-postinst abort-upgrade 2.0"
-  [ "$(trace)" = "$want" ]
-  [ "$(pkgstatus)" = installed ]
-  [ "$(cat "$STATE/version")" = 1.0 ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = installed ]
+  actual=$(cat "$STATE/version")
+  [ "$actual" = 1.0 ]
 }
 
 @test "a failing new preinst upgrade unwinds with new postrm abort-upgrade then old postinst abort-upgrade, before any file is unpacked" {
@@ -125,8 +139,10 @@ old-postinst abort-upgrade 2.0"
 new-preinst upgrade 1.0 2.0
 new-postrm abort-upgrade 1.0 2.0
 old-postinst abort-upgrade 2.0"
-  [ "$(trace)" = "$want" ]
-  [ "$(pkgstatus)" = installed ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = installed ]
   [ ! -e "$ROOT/usr/share/hello/only-2.0" ]
   [ -f "$ROOT/usr/share/hello/only-1.0" ]
 }
@@ -140,7 +156,8 @@ new-preinst upgrade 1.0 2.0
 old-postrm upgrade 2.0
 new-postrm failed-upgrade 1.0 2.0
 postinst configure 1.0"
-  [ "$(trace)" = "$want" ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
 }
 
 @test "a failing postinst configure is not unwound: the package stays half-configured" {
@@ -149,8 +166,10 @@ postinst configure 1.0"
   [ "$status" -ne 0 ]
   want="new-preinst install
 postinst configure ''"
-  [ "$(trace)" = "$want" ]
-  [ "$(pkgstatus)" = half-configured ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = half-configured ]
 }
 
 @test "a failing preinst install unwinds with postrm abort-install and leaves the package not installed" {
@@ -159,7 +178,8 @@ postinst configure ''"
   [ "$status" -ne 0 ]
   want="new-preinst install
 new-postrm abort-install"
-  [ "$(trace)" = "$want" ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
   [ ! -e "$ROOT/usr/share/hello/only-1.0" ]
   [ ! -e "$STATE/status" ]
 }
@@ -170,16 +190,20 @@ new-postrm abort-install"
   [ "$status" -eq 0 ]
   want="prerm remove
 postrm remove"
-  [ "$(trace)" = "$want" ]
-  [ "$(pkgstatus)" = config-files ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = config-files ]
   [ -f "$ROOT/etc/hello.conf" ]
   [ ! -e "$ROOT/run/hello.pid" ]
   [ ! -e "$ROOT/usr/share/hello/only-1.0" ]
   : >"$STATE/trace"
   fd purge
   [ "$status" -eq 0 ]
-  [ "$(trace)" = "postrm purge" ]
-  [ "$(pkgstatus)" = not-installed ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "postrm purge" ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = not-installed ]
   [ ! -e "$ROOT/etc/hello.conf" ]
 }
 
@@ -189,8 +213,10 @@ postrm remove"
   [ "$status" -ne 0 ]
   want="prerm remove
 postinst abort-remove"
-  [ "$(trace)" = "$want" ]
-  [ "$(pkgstatus)" = installed ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
+  actual_status=$(pkgstatus)
+  [ "$actual_status" = installed ]
   [ -f "$ROOT/usr/share/hello/only-1.0" ]
 }
 
@@ -203,7 +229,8 @@ postinst abort-remove"
   [ "$status" -eq 0 ]
   want="new-preinst install 1.0 2.0
 postinst configure 1.0"
-  [ "$(trace)" = "$want" ]
+  actual_trace=$(trace)
+  [ "$actual_trace" = "$want" ]
 }
 
 # --- the toy package's own scripts ------------------------------------------------------------
@@ -220,44 +247,41 @@ postinst configure 1.0"
 }
 
 @test "postinst configure is idempotent: a second run changes nothing" {
-  export DPKG_ROOT=$ROOT
-  run_lab "$SCRIPTS/postinst" configure ''
+  DPKG_ROOT=$ROOT run_lab "$SCRIPTS/postinst" configure ''
   [ "$status" -eq 0 ]
-  first=$(cd "$ROOT" && find . -type f | sort | xargs cat | cksum)
-  run_lab "$SCRIPTS/postinst" configure ''
+  cp -R "$ROOT" "$BATS_TEST_TMPDIR/after-first"
+  DPKG_ROOT=$ROOT run_lab "$SCRIPTS/postinst" configure ''
   [ "$status" -eq 0 ]
-  second=$(cd "$ROOT" && find . -type f | sort | xargs cat | cksum)
-  [ -n "$first" ]
-  [ "$first" = "$second" ]
+  [ -f "$ROOT/etc/hello.conf" ]
+  diff -r "$BATS_TEST_TMPDIR/after-first" "$ROOT"
 }
 
 @test "postinst configure never overwrites an administrator's edit of the config file" {
-  export DPKG_ROOT=$ROOT
-  run_lab "$SCRIPTS/postinst" configure ''
+  DPKG_ROOT=$ROOT run_lab "$SCRIPTS/postinst" configure ''
   [ "$status" -eq 0 ]
   printf '%s\n' 'greeting = admin-edit' >"$ROOT/etc/hello.conf"
-  run_lab "$SCRIPTS/postinst" configure 1.0
+  DPKG_ROOT=$ROOT run_lab "$SCRIPTS/postinst" configure 1.0
   [ "$status" -eq 0 ]
-  [ "$(cat "$ROOT/etc/hello.conf")" = 'greeting = admin-edit' ]
-  [ "$(cat "$ROOT/var/lib/hello/last-configure")" = "upgraded-from 1.0" ]
+  actual=$(cat "$ROOT/etc/hello.conf")
+  [ "$actual" = 'greeting = admin-edit' ]
+  actual=$(cat "$ROOT/var/lib/hello/last-configure")
+  [ "$actual" = "upgraded-from 1.0" ]
 }
 
 @test "postrm purge twice succeeds: a purge that was interrupted can be repeated" {
-  export DPKG_ROOT=$ROOT
-  run_lab "$SCRIPTS/postinst" configure ''
+  DPKG_ROOT=$ROOT run_lab "$SCRIPTS/postinst" configure ''
   [ "$status" -eq 0 ]
   [ -f "$ROOT/etc/hello.conf" ]
-  run_lab "$SCRIPTS/postrm" purge
+  DPKG_ROOT=$ROOT run_lab "$SCRIPTS/postrm" purge
   [ "$status" -eq 0 ]
   [ ! -e "$ROOT/etc/hello.conf" ]
-  run_lab "$SCRIPTS/postrm" purge
+  DPKG_ROOT=$ROOT run_lab "$SCRIPTS/postrm" purge
   [ "$status" -eq 0 ]
 }
 
 @test "set -e makes a failed mkdir stop postinst with a nonzero status instead of reaching exit 0" {
   : >"$BATS_TEST_TMPDIR/afile"
-  export DPKG_ROOT=$BATS_TEST_TMPDIR/afile
-  run_lab "$SCRIPTS/postinst" configure ''
+  DPKG_ROOT=$BATS_TEST_TMPDIR/afile run_lab "$SCRIPTS/postinst" configure ''
   [ "$status" -ne 0 ]
 }
 
@@ -269,28 +293,42 @@ postinst configure 1.0"
   [ "$output" = "$(printf 'after\nyes')" ]
 }
 
-@test "set -e ignores a failure that is not the last command of an AND-OR list, and stops on the last" {
+@test "set -e ignores a failure that is not the last command of an AND-OR list, and stops on the last, except in posh" {
   run_lab_c 'set -e; false && true; echo reached'
   [ "$status" -eq 0 ]
   [ "$output" = reached ]
   run_lab_c 'set -e; true && false; echo reached'
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
+  case $(lab_shell_family) in
+    posh)
+      # posh 0.14.1 does not exit when the last command of an AND-OR list fails, although POSIX
+      # exempts only the commands before the last && or || (measured in the Debian matrix image).
+      [ "$status" -eq 0 ]
+      [ "$output" = reached ]
+      ;;
+    bash | zsh | zsh-sh | yash | busybox | mksh | ksh93 | dash)
+      [ "$status" -eq 1 ]
+      [ -z "$output" ]
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "set -e ignores a failing non-last pipeline stage and a failure inside command substitution in an argument" {
+  # shellcheck disable=SC2016 # the expansion is part of the set -e probe under the shell under test
   run_lab_c 'set -e; false | true; echo one; : $(false); echo two'
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'one\ntwo')" ]
 }
 
 @test "set -e stops on an assignment whose command substitution failed" {
+  # shellcheck disable=SC2016 # the expansion is part of the set -e probe under the shell under test
   run_lab_c 'set -e; x=$(false); echo reached'
   [ "$status" -eq 1 ]
   [ -z "$output" ]
 }
 
 @test "export VAR=\$(failing) hides the failure from set -e" {
+  # shellcheck disable=SC2016 # the expansion is part of the set -e probe under the shell under test
   run_lab_c 'set -e; export v=$(false); echo masked'
   [ "$status" -eq 0 ]
   [ "$output" = masked ]
@@ -306,6 +344,7 @@ postinst configure 1.0"
 }
 
 @test "a debhelper-style snippet chooses start or restart from whether \$2 is empty" {
+  # shellcheck disable=SC2016 # the expansion is part of the set -e probe under the shell under test
   code='set -e
     act() { printf "%s\n" "$1" >"$OUT"; }
     if [ "$1" = configure ]; then
@@ -315,10 +354,12 @@ postinst configure 1.0"
   export OUT=$BATS_TEST_TMPDIR/action
   run_lab_c "$code" postinst configure ''
   [ "$status" -eq 0 ]
-  [ "$(cat "$OUT")" = start ]
+  actual=$(cat "$OUT")
+  [ "$actual" = start ]
   run_lab_c "$code" postinst configure 1.0
   [ "$status" -eq 0 ]
-  [ "$(cat "$OUT")" = restart ]
+  actual=$(cat "$OUT")
+  [ "$actual" = restart ]
 }
 
 @test "sourcing a missing file is a special built-in error: a non-interactive POSIX shell exits" {
@@ -412,7 +453,6 @@ postinst configure 1.0"
 # --- rm_conffile model (dpkg-maintscript-helper) ----------------------------------------------
 
 mk_obsolete() {
-  export DPKG_ROOT=$ROOT
   mkdir -p "$ROOT/etc"
   printf '%s\n' 'old setting' >"$ROOT/etc/obsolete.conf"
   ORIG_SUM=$(cksum <"$ROOT/etc/obsolete.conf")
@@ -421,13 +461,11 @@ mk_obsolete() {
 
 @test "rm_conffile: an unmodified obsolete conffile is moved aside in preinst and deleted in postinst" {
   mk_obsolete
-  export DPKG_MAINTSCRIPT_NAME=preinst
-  run_lab "$RMCONF" /etc/obsolete.conf 2 -- upgrade 1
+  DPKG_ROOT=$ROOT DPKG_MAINTSCRIPT_NAME=preinst run_lab "$RMCONF" /etc/obsolete.conf 2 -- upgrade 1
   [ "$status" -eq 0 ]
   [ ! -e "$ROOT/etc/obsolete.conf" ]
   [ -e "$ROOT/etc/obsolete.conf.dpkg-remove" ]
-  export DPKG_MAINTSCRIPT_NAME=postinst
-  run_lab "$RMCONF" /etc/obsolete.conf 2 -- configure 1
+  DPKG_ROOT=$ROOT DPKG_MAINTSCRIPT_NAME=postinst run_lab "$RMCONF" /etc/obsolete.conf 2 -- configure 1
   [ "$status" -eq 0 ]
   [ ! -e "$ROOT/etc/obsolete.conf.dpkg-remove" ]
   [ ! -e "$ROOT/etc/obsolete.conf" ]
@@ -436,35 +474,33 @@ mk_obsolete() {
 @test "rm_conffile: a locally modified obsolete conffile is kept as .dpkg-bak" {
   mk_obsolete
   printf '%s\n' 'admin edit' >"$ROOT/etc/obsolete.conf"
-  export DPKG_MAINTSCRIPT_NAME=preinst
-  run_lab "$RMCONF" /etc/obsolete.conf 2 -- upgrade 1
+  DPKG_ROOT=$ROOT DPKG_MAINTSCRIPT_NAME=preinst run_lab "$RMCONF" /etc/obsolete.conf 2 -- upgrade 1
   [ "$status" -eq 0 ]
   [ -e "$ROOT/etc/obsolete.conf.dpkg-backup" ]
-  export DPKG_MAINTSCRIPT_NAME=postinst
-  run_lab "$RMCONF" /etc/obsolete.conf 2 -- configure 1
+  DPKG_ROOT=$ROOT DPKG_MAINTSCRIPT_NAME=postinst run_lab "$RMCONF" /etc/obsolete.conf 2 -- configure 1
   [ "$status" -eq 0 ]
   [ ! -e "$ROOT/etc/obsolete.conf" ]
-  [ "$(cat "$ROOT/etc/obsolete.conf.dpkg-bak")" = 'admin edit' ]
+  actual=$(cat "$ROOT/etc/obsolete.conf.dpkg-bak")
+  [ "$actual" = 'admin edit' ]
 }
 
 @test "rm_conffile: postrm abort-upgrade puts the moved-away file back" {
   mk_obsolete
-  export DPKG_MAINTSCRIPT_NAME=preinst
-  run_lab "$RMCONF" /etc/obsolete.conf 2 -- upgrade 1
+  DPKG_ROOT=$ROOT DPKG_MAINTSCRIPT_NAME=preinst run_lab "$RMCONF" /etc/obsolete.conf 2 -- upgrade 1
   [ "$status" -eq 0 ]
   [ ! -e "$ROOT/etc/obsolete.conf" ]
-  export DPKG_MAINTSCRIPT_NAME=postrm
-  run_lab "$RMCONF" /etc/obsolete.conf 2 -- abort-upgrade 1
+  DPKG_ROOT=$ROOT DPKG_MAINTSCRIPT_NAME=postrm run_lab "$RMCONF" /etc/obsolete.conf 2 -- abort-upgrade 1
   [ "$status" -eq 0 ]
-  [ "$(cat "$ROOT/etc/obsolete.conf")" = 'old setting' ]
+  actual=$(cat "$ROOT/etc/obsolete.conf")
+  [ "$actual" = 'old setting' ]
 }
 
 @test "rm_conffile: an upgrade from a version newer than LASTVERSION leaves the file alone" {
   mk_obsolete
-  export DPKG_MAINTSCRIPT_NAME=preinst
-  run_lab "$RMCONF" /etc/obsolete.conf 2 -- upgrade 3
+  DPKG_ROOT=$ROOT DPKG_MAINTSCRIPT_NAME=preinst run_lab "$RMCONF" /etc/obsolete.conf 2 -- upgrade 3
   [ "$status" -eq 0 ]
-  [ "$(cat "$ROOT/etc/obsolete.conf")" = 'old setting' ]
+  actual=$(cat "$ROOT/etc/obsolete.conf")
+  [ "$actual" = 'old setting' ]
 }
 
 # --- portable output (Debian Policy 10.4 requires echo -n only "if implemented as a built-in") ---

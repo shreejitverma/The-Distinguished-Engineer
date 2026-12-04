@@ -345,7 +345,8 @@ The lab's other tests are the portability table: each row above that says "lab" 
 
 > [!warning] Killed output is lost output
 > Trigger: `{ produce; } | timeout 5 grep pattern | consumer`, or any filter killed while its stdio buffer is full.
-> Symptom: lines the filter already matched never appear; the lab's `grep` had matched `line` and printed nothing when killed.
+> Symptom: matches still in the filter's output buffer disappear when it is killed.
+> GNU grep on Debian and BSD grep on macOS print nothing in the lab, while Alpine's BusyBox grep writes `line` before it is killed.
 > Fix: line-buffer the filter (`grep --line-buffered`, `stdbuf -oL`, see [[stdio-Buffering-and-stdbuf]]) or have it catch `SIGTERM` and flush; `SIGTERM`'s default action is abnormal termination (POSIX.1-2024 XBD `<signal.h>`, action T), which skips `exit`'s flush.
 
 > [!warning] Old GNU `timeout` drops `nohup` protection

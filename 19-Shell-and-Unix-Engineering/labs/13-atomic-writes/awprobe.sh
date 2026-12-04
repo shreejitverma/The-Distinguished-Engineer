@@ -90,10 +90,15 @@ case ${1-} in
   file-size-limit)
     # RLIMIT_FSIZE stands in for a full disk: with SIGXFSZ ignored, the write past the
     # limit fails with EFBIG and cat exits nonzero after a partial write.
+    # ulimit is an XSI extension, and posh leaves it out: report that instead of writing uncapped.
+    if ! (ulimit -f 1) 2>/dev/null; then
+      echo 'ulimit=unavailable'
+      exit 0
+    fi
     capped_cat() {
       (
         trap '' XFSZ
-        ulimit -f 1
+        ulimit -f 1 || exit 125
         exec /bin/cat -- "$1"
       )
     }

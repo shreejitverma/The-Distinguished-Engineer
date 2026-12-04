@@ -7,9 +7,9 @@
 #   readlist.sh hours FILE        print minutes per stage and the total
 #   readlist.sh stems FILE ROOT   check that every stem names exactly one ROOT/**/STEM.md
 # Set READLIST_AWK to the path of another awk (a single word) to run the awk steps under it.
-set -eu
+set -u
 
-tab=$(printf '\t')
+tab=$(printf '\t') || exit 1
 
 usage() {
   printf 'usage: readlist.sh lint FILE | order FILE | hours FILE | stems FILE ROOT\n' >&2
@@ -24,8 +24,8 @@ run_awk() {
 # lint FILE: print every problem, then "ok: N rows" when there is none; status 1 on any problem.
 lint() {
   file=$1
-  status=0
-  bytes=$(LC_ALL=C grep -n "[^[:print:]$tab]" "$file" | sed 's/^\([0-9]*\):.*/line \1: non-printable or non-ASCII byte/')
+  lint_status=0
+  bytes=$(run_awk '/[^[:print:]\t]/ { printf "line %d: non-printable or non-ASCII byte\n", NR }' "$file") || return 1
   report=$(
     run_awk -F '\t' '
       NF != 5 {
@@ -71,19 +71,19 @@ lint() {
         }
         exit bad
       }' "$file"
-  ) || status=1
+  ) || lint_status=1
   if [ -n "$bytes" ]; then
-    status=1
+    lint_status=1
     printf '%s\n' "$bytes"
   fi
   if [ -n "$report" ]; then
     printf '%s\n' "$report"
   fi
-  if [ "$status" -eq 0 ]; then
-    rows=$(run_awk 'END { print NR }' "$file")
+  if [ "$lint_status" -eq 0 ]; then
+    rows=$(run_awk 'END { print NR }' "$file") || return 1
     printf 'ok: %s rows\n' "$rows"
   fi
-  return "$status"
+  return "$lint_status"
 }
 
 # check FILE: stay silent on a valid list; otherwise show lint's report on stderr and exit 1.

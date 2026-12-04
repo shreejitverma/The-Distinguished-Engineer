@@ -2,13 +2,24 @@
 # Tests for HTTP retries, connection timeouts, silent failure prevention,
 # and pipe truncation hazards with curl.
 
+# The server is compiled once per file into BATS_FILE_TMPDIR: the lab directory may be read-only
+# (the matrix mounts it so), and a binary left there would be the wrong architecture elsewhere.
+setup_file() {
+  "${CC:-cc}" -O2 -Wall -Wextra -Werror "$BATS_TEST_DIRNAME/mini_httpd.c" -o "$BATS_FILE_TMPDIR/mini_httpd"
+}
+
 setup() {
   load ../lib/lab
+  # Every test named "curl ..." drives curl: where curl is absent (the matrix images do not install
+  # it yet) each of them is reported as skipped with the reason, never as a pass.
+  case $BATS_TEST_DESCRIPTION in
+    curl*) command -v curl >/dev/null 2>&1 || skip "curl is not installed here" ;;
+    *) ;; # the shell matrix test needs no curl
+  esac
   PROBE="$BATS_TEST_DIRNAME/http_retry_probe.sh"
-  SERVER_BIN="$BATS_TEST_DIRNAME/mini_httpd"
-  if [ ! -x "$SERVER_BIN" ]; then
-    "${CC:-cc}" -O2 -Wall -Wextra -Werror "$BATS_TEST_DIRNAME/mini_httpd.c" -o "$SERVER_BIN"
-  fi
+  SERVER_BIN="$BATS_FILE_TMPDIR/mini_httpd"
+  # the probe's mktemp files stay inside this test's directory
+  export TMPDIR="$BATS_TEST_TMPDIR"
 }
 
 teardown() {
@@ -118,7 +129,8 @@ find_unused_port() {
   [ "$status" -eq 0 ]
   [ "$output" = "download:success bytes:10" ]
   [ -f "$dest" ]
-  [ "$(cat "$dest")" = "200 OK RES" ]
+  body=$(cat "$dest")
+  [ "$body" = "200 OK RES" ]
   wait "$server_pid" 2>/dev/null || true
 }
 

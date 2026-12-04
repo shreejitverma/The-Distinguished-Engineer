@@ -7,6 +7,8 @@
  */
 
 #define _POSIX_C_SOURCE 200809L
+/* glibc declares htobe64 and be64toh only under _DEFAULT_SOURCE, which _POSIX_C_SOURCE turns off. */
+#define _DEFAULT_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>

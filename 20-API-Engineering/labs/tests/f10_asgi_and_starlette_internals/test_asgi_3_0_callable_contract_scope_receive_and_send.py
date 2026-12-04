@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
-from asgiref.compatibility import guarantee_single_callable
+from asgiref.compatibility import (
+    guarantee_single_callable,  # pyright: ignore[reportUnknownVariableType]  # untyped parameter
+)
 from uvicorn.middleware.asgi2 import ASGI2Middleware
 
 from api_labs.f10_asgi_and_starlette_internals.asgi_callable_contract import (
+    ASGIApp,
     ASGIContractError,
     ContractCheckingSend,
     LegacyASGI2App,
@@ -33,7 +36,7 @@ from api_labs.f10_asgi_and_starlette_internals.asgi_callable_contract import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
 
 async def _three_chunks() -> AsyncIterator[bytes]:
@@ -217,7 +220,9 @@ async def test_trailers_flag_inserts_a_trailers_state() -> None:
     send = ContractCheckingSend()
     await send({"type": "http.response.start", "status": 200, "trailers": True})
     await send({"type": "http.response.body", "body": b"x", "more_body": False})
-    assert send.state is SendState.AWAITING_TRAILERS
+    # A local keeps the checkers from narrowing `send.state` past the awaits below.
+    state_after_body = send.state
+    assert state_after_body is SendState.AWAITING_TRAILERS
     with pytest.raises(ASGIContractError, match=r"expected 'http\.response\.trailers'"):
         await send({"type": "http.response.body", "body": b"y"})
     await send({"type": "http.response.trailers", "headers": [(b"grpc-status", b"0")]})
@@ -260,7 +265,8 @@ async def test_misdetected_sync_wrapper_breaks_under_asgi2_middleware() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_guarantee_single_callable_adapts_legacy_double_callable() -> None:
-    app = guarantee_single_callable(LegacyASGI2App)
+    adapt = cast("Callable[[type[LegacyASGI2App]], ASGIApp]", guarantee_single_callable)
+    app = adapt(LegacyASGI2App)
     send = ContractCheckingSend()
     scope: Scope = make_http_scope("GET")
     receive: Receive = ScriptedReceive([])

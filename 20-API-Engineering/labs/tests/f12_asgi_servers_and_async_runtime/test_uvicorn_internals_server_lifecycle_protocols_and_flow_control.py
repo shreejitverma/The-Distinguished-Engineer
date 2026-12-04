@@ -14,6 +14,7 @@ import h11
 import pytest
 import uvloop
 from h11._connection import DEFAULT_MAX_INCOMPLETE_EVENT_SIZE
+from sse_starlette.sse import AppStatus
 from uvicorn.config import Config
 from uvicorn.protocols.http.flow_control import HIGH_WATER_LIMIT
 from uvicorn.server import Server, ServerState
@@ -436,7 +437,11 @@ def test_max_requests_jitter_is_drawn_once_per_server() -> None:
 
 
 @pytest.mark.unit
-def test_second_sigint_forces_exit_but_repeated_sigterm_does_not() -> None:
+def test_second_sigint_forces_exit_but_repeated_sigterm_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # sse-starlette wraps Server.handle_exit and records shutdown globally.
+    monkeypatch.setattr(AppStatus, "should_exit", False)
     server = Server(build_config(_noop_app, "h11"))
     server.handle_exit(signal.SIGTERM, None)
     server.handle_exit(signal.SIGTERM, None)

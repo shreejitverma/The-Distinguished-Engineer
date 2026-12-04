@@ -299,7 +299,11 @@ detect_flavors() {
   detect_flavors
   probe pastefd
   [ "$status" -eq 0 ]
-  [ "${lines[2]}" = "subshell=0" ]
+  case $(lab_shell_family) in
+    # posh 0.14.1 has no ulimit builtin, so the probe lowers the limit with util-linux prlimit.
+    posh) [ "${lines[2]}" = "limiter=prlimit" ] ;;
+    *) [ "${lines[2]}" = "limiter=ulimit" ] ;;
+  esac
   case ${lines[0]} in
     "parallel: rc=0 "*) false ;;
     "parallel: rc="*" stdout_bytes=0") true ;;

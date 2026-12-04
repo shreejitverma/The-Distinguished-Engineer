@@ -30,6 +30,14 @@ run_status() {
   printf '%s: status=%d stderr=%s\n' "$name" "$st" "$warned"
 }
 
+# need_join: fail with status 127 when the platform has no join(1) utility (BusyBox userland).
+need_join() {
+  if ! command -v join >/dev/null 2>&1; then
+    echo "join-comm.sh: join: not found" >&2
+    exit 127
+  fi
+}
+
 case $mode in
   demo)
     # A customer table and an order table, keyed on the customer id.
@@ -38,14 +46,18 @@ case $mode in
     # Sort on the key field only: -k1,1 stops the key at the end of field 1.
     sort -t, -k1,1 users.raw >users
     sort -t, -k1,1 orders.raw >orders
-    echo '--- inner join'
-    join -t, users orders
-    echo '--- left outer join, -o 0 keeps the key of unpaired lines'
-    join -t, -a 1 -e NONE -o 0,1.2,2.2 users orders
-    echo '--- full outer join'
-    join -t, -a 1 -a 2 -e NONE -o 0,1.2,2.2 users orders
-    echo '--- anti-join: users with no order'
-    join -t, -v 1 users orders
+    if command -v join >/dev/null 2>&1; then
+      echo '--- inner join'
+      join -t, users orders
+      echo '--- left outer join, -o 0 keeps the key of unpaired lines'
+      join -t, -a 1 -e NONE -o 0,1.2,2.2 users orders
+      echo '--- full outer join'
+      join -t, -a 1 -a 2 -e NONE -o 0,1.2,2.2 users orders
+      echo '--- anti-join: users with no order'
+      join -t, -v 1 users orders
+    else
+      echo 'join: absent'
+    fi
     # comm works on whole lines, so project the key first.
     cut -d, -f1 users | sort -u >ids.users
     cut -d, -f1 orders | sort -u >ids.orders
@@ -55,6 +67,7 @@ case $mode in
     comm -3 ids.users ids.orders | show_tabs
     ;;
   cross)
+    need_join
     # Three lines with key k in file 1 and four in file 2 give 3 x 4 output lines.
     printf '%s\n' 'k a1' 'k a2' 'k a3' >f1
     printf '%s\n' 'k b1' 'k b2' 'k b3' 'k b4' >f2
@@ -63,6 +76,7 @@ case $mode in
     sed -n '1p;$p' out
     ;;
   sortkey)
+    need_join
     # Keys 1, 10, 2 with ':' as the separator; ':' (0x3a) sorts after the digits (0x30-0x39).
     printf '%s\n' '2:z' '1:x' '10:y' >a.raw
     printf '%s\n' '2:r' '10:q' '1:p' >b.raw
@@ -77,6 +91,7 @@ case $mode in
     run_status keyed join -t: a.key b.key
     ;;
   blanks)
+    need_join
     # Default fields: leading blanks ignored, runs of blanks are one separator, output uses one space.
     tab=$(printf '\t')
     printf '   k    1\n' >f1
@@ -119,6 +134,7 @@ case $mode in
     printf 'common-raw=%d\ncommon-fixed=%d\n' "$raw" "$fixed"
     ;;
   ext-join)
+    need_join
     # join behavior outside POSIX, where implementations differ.
     printf '%s\n' 'a 1' 'b 2' >e1
     printf '%s\n' 'b 3' 'c 4' >e2

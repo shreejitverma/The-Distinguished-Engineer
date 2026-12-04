@@ -13,11 +13,11 @@ awk -v n="$n" 'BEGIN { s = ""; for (i = 0; i < n; i++) s = s "a"; print s "!" }'
 
 for re in '(a|aa)*c' '^(a+)+$'; do
   "$bounded" 5 grep -E "$re" "$dir/line" >"$dir/out"
-  status=$?
+  rc=$?
   lines=$(wc -l <"$dir/out" | tr -d ' ')
-  printf 'grep -E %s: status %s, %s lines\n' "$re" "$status" "$lines"
+  printf 'grep -E %s: status %s, %s lines\n' "$re" "$rc" "$lines"
   "$bounded" 5 sed -n -E "/$re/p" "$dir/line" >"$dir/out"
-  status=$?
+  rc=$?
   lines=$(wc -l <"$dir/out" | tr -d ' ')
-  printf 'sed -E %s: status %s, %s lines\n' "$re" "$status" "$lines"
+  printf 'sed -E %s: status %s, %s lines\n' "$re" "$rc" "$lines"
 done

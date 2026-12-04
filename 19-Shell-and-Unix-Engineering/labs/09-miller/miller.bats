@@ -4,10 +4,16 @@
 setup() {
   load ../lib/lab
   LAB_DIR="$BATS_TEST_DIRNAME"
-  MLR=${MLR:-$(command -v mlr 2>/dev/null || echo "$BATS_TEST_DIRNAME/../../bin/mlr")}
-  if [ ! -x "$MLR" ]; then
-    printf 'mlr binary not found or not executable: %s\n' "$MLR" >&2
-    return 1
+  # MLR names a Miller binary, otherwise mlr must be on PATH (brew or apt install miller).
+  # Every test drives Miller: where it is absent (the matrix images do not install it yet) each test
+  # is reported as skipped with the reason, never as a pass; a MLR that names no executable fails.
+  if [ -n "${MLR-}" ]; then
+    [ -x "$MLR" ] || {
+      printf 'MLR names no executable: %s\n' "$MLR" >&2
+      return 1
+    }
+  else
+    MLR=$(command -v mlr 2>/dev/null) || skip "Miller (mlr) is not installed here"
   fi
   export MLR
   SCRIPT="$LAB_DIR/process_logs.sh"
@@ -42,7 +48,8 @@ tier-2,NORMAL,1,80,80,80
 tier-2,WARNING,1,220,220,220
 EOF
 
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/expected.csv")" ]
+  expected=$(cat "$BATS_TEST_TMPDIR/expected.csv")
+  [ "$output" = "$expected" ]
 }
 
 @test "heterogeneous CSV records cause schema change error without unsparsify" {
@@ -76,7 +83,8 @@ a,b,c
 5,6,
 EOF
 
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/expected_unsparsify.csv")" ]
+  expected=$(cat "$BATS_TEST_TMPDIR/expected_unsparsify.csv")
+  [ "$output" = "$expected" ]
 }
 
 @test "single-process then-chaining matches multi-process shell pipeline output" {
@@ -109,7 +117,8 @@ alpha,80
 beta,140
 EOF
 
-  [ "$fused_out" = "$(cat "$BATS_TEST_TMPDIR/expected_then.csv")" ]
+  expected=$(cat "$BATS_TEST_TMPDIR/expected_then.csv")
+  [ "$fused_out" = "$expected" ]
 }
 
 @test "absent-coalesce ?? vs absent-or-empty ??? distinguish undefined from empty fields" {
@@ -135,7 +144,8 @@ bob,,ABSENT_FALLBACK,,EMPTY_FALLBACK
 carol,present,ABSENT_FALLBACK,present,present
 EOF
 
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/expected_coalesce.csv")" ]
+  expected=$(cat "$BATS_TEST_TMPDIR/expected_coalesce.csv")
+  [ "$output" = "$expected" ]
 }
 
 @test "mlr join anti-join emits only unlinked records from the left file" {
@@ -164,7 +174,8 @@ id,name
 3,carol
 EOF
 
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/expected_antijoin.csv")" ]
+  expected=$(cat "$BATS_TEST_TMPDIR/expected_antijoin.csv")
+  [ "$output" = "$expected" ]
 }
 
 @test "wide-to-long and long-to-wide reshape pivots preserve data integrity" {
@@ -187,7 +198,8 @@ year,quarter,revenue
 2026,q2,250
 EOF
 
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/expected_long.csv")" ]
+  expected=$(cat "$BATS_TEST_TMPDIR/expected_long.csv")
+  [ "$output" = "$expected" ]
 
   # Reshape back long to wide
   echo "$output" >"$BATS_TEST_TMPDIR/actual_long.csv"
@@ -195,7 +207,8 @@ EOF
   run_lab_c '"$MLR" --norc --csv reshape -s quarter,revenue "$1"' sh "$BATS_TEST_TMPDIR/actual_long.csv"
   [ "$status" -eq 0 ]
 
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/wide.csv")" ]
+  expected=$(cat "$BATS_TEST_TMPDIR/wide.csv")
+  [ "$output" = "$expected" ]
 }
 
 @test "DSL state accumulation across records using out-of-stream variables" {
@@ -223,34 +236,59 @@ total_cost,count
 130,3
 EOF
 
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/expected_accum.csv")" ]
+  expected=$(cat "$BATS_TEST_TMPDIR/expected_accum.csv")
+  [ "$output" = "$expected" ]
 }
 
 @test "early pipeline termination triggers SIGPIPE in upstream producer with status 141" {
   # `set` is a special built-in: a failing `set -o pipefail` exits a POSIX shell
   # such as dash (status 2) even with `|| true`, so probe it in a subshell first.
+  # Whether pipefail exists is a property of the build (Debian and Homebrew dash have it,
+  # Alpine dash 0.5.12 does not), so the code reports it instead of the test guessing by family.
   # shellcheck disable=SC2016
   run_lab_c '
-    (set -o pipefail) 2>/dev/null && set -o pipefail
+    if (set -o pipefail) 2>/dev/null; then
+      set -o pipefail
+      echo pipefail=on
+    else
+      echo pipefail=off
+    fi
     "$MLR" --norc --csv seqgen --stop 1000000 | "$MLR" --norc --csv head -n 5 >/dev/null
+    echo "status=$?"
   '
+  [ "$status" -eq 0 ]
+  if [ "${lines[0]}" = pipefail=off ]; then
+    # no pipefail (posh, Alpine dash): the pipeline status is that of the last stage, head
+    [ "${lines[1]}" = status=0 ]
+    return
+  fi
+  [ "${lines[0]}" = pipefail=on ]
   case $(lab_shell_family) in
-    dash | posh)
-      # no pipefail: the pipeline status is the status of the last stage, head (0)
-      [ "$status" -eq 0 ]
-      ;;
     yash)
-      # yash pipefail on SIGPIPE reports 397 (384 + 13)
-      [ "$status" -eq 397 ]
+      # yash reports death by a signal as 384 plus the signal number: 384 + 13
+      [ "${lines[1]}" = status=397 ]
       ;;
     ksh93)
-      # macOS ksh93u+ 2012 reports 13; ksh93u+m pipes through sockets; assert only
-      # that pipefail surfaced the upstream failure
-      [ "$status" -ne 0 ]
+      case $(lab_shell_version) in
+        *93u+m*)
+          # ksh93u+m joins pipeline stages with a socketpair, not a pipe. When head closes
+          # its end with data unread, the producer's next write fails either with EPIPE plus
+          # SIGPIPE, which ksh reports as 256 + 13, or with ECONNRESET, which raises no signal
+          # and which mlr ignores, exiting 0. Which error the writer sees is a race.
+          case ${lines[1]} in
+            status=269 | status=0) ;;
+            *) false ;;
+          esac
+          ;;
+        *)
+          # ksh93u+ 2012 (macOS /bin/ksh) reports the bare signal number
+          [ "${lines[1]}" = status=13 ]
+          ;;
+      esac
       ;;
     *)
-      # bash, zsh, busybox, mksh with pipefail report 141 (128 + 13)
-      [ "$status" -eq 141 ]
+      # bash, zsh, busybox, mksh, and dash built with pipefail report 141 (128 + 13)
+      [ "${lines[1]}" = status=141 ]
       ;;
   esac
 }

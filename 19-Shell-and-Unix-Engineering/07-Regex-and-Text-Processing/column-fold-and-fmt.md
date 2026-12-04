@@ -279,11 +279,14 @@ In the next tables, `|` stands for a newline (written `\|` inside a table cell),
 | 3000-byte line then `short`, `-c 80`, line lengths | `952 5`, exit 1 | `3000 5`, exit 0 |
 
 Notes on the matrix: the lab loops over every installed implementation (`fold`, `gfold`, `busybox fold`, and the same for `fmt` and `column`), classifies each by its own `--version` and `--help` text, and fails when a flavor has no expectation, so an uutils build or a coreutils version outside the two assumed boundaries fails loudly instead of passing.
+A utility with no implementation at all makes its behavior tests skip with that reason, and test 27 asserts the absence: the shell under test exits 127 for it.
+That is the case for `fmt` and `column` in the Alpine image (BusyBox 1.37.0 there has a `fold` applet but no `fmt` or `column`) and for `column` in the Debian image (util-linux `column` ships in `bsdextrautils`, which the image does not install), so the matrix reports 16 and 8 skipped tests per shell.
 Coreutils releases older than 9.8 or 9.10 take the `gnu-bytes` and `gnu-pre910` columns.
-The BusyBox and util-linux cells were not executed on the macOS host that ran the lab on 2026-11-21 (it has neither `busybox` nor util-linux `column`); the BusyBox `fold` cells follow `coreutils/fold.c` and the util-linux cells follow `text-utils/column.c`, and the matrix run is what confirms them.
+The BusyBox `fold` cells were executed in the shell matrix on 2026-12-03 (BusyBox 1.37.0 in both images), and so were the "GNU before 9.8" `fold` and "GNU before 9.10" `fmt` cells (GNU coreutils 9.7 in the Debian image); all passed under every shell.
+The util-linux `column` cells follow `text-utils/column.c` and have not been executed: neither the macOS host nor either matrix image has util-linux `column`.
 BusyBox decides Unicode mode in `init_unicode` (`libbb/unicode.c`): with `ENABLE_UNICODE_USING_LOCALE` it calls `setlocale(LC_CTYPE, ...)` and checks that U+0394 has width 1, otherwise its own code turns Unicode on only when `LC_ALL`, `LC_CTYPE` or `LANG` contains `.utf` or `.UTF` (and only if `FEATURE_CHECK_UNICODE_IN_ENV` is built in), so the BusyBox UTF-8 cells depend on the build configuration and, for the locale path, on the libc accepting `C.UTF-8`.
 util-linux `column` sets `TABCHAR_CELLS` to 8 and rounds cell widths with `(maxlength + TABCHAR_CELLS) & ~(TABCHAR_CELLS - 1)`, which equals `roundup(maxlength + 1, 8)` (`text-utils/column.c`).
-The BusyBox, util-linux, "GNU before 9.8" and "GNU before 9.10" cells are derived from the cited sources and `NEWS`, not executed (as of 2026-11).
+Only the util-linux cells remain derived from the cited source rather than executed (as of 2026-12-03).
 
 ## Worked example
 
@@ -300,7 +303,7 @@ run_tool() {
   loc=$1
   shift
   LC_ALL=$loc "$@" <"$in" >"$out" 2>"$work/err"
-  status=$?
+  rc=$? # not status: that name is read-only in native zsh
 }
 
 case $probe in
@@ -328,7 +331,7 @@ The bats file runs every probe against each installed implementation and compare
 ```
 
 Expected output, which is what the assertions require: with `fold-utf8`, GNU 9.8 or later prints `[][][]|[][][]| status=0`, coreutils before 9.8 prints `[][|][]|[][|][]| status=0` (a character cut in two by the byte count), and `fmt-exact` prints `aaaa bbbb| status=0` from coreutils 9.10 and `aaaa|bbbb| status=0` before it.
-On the host, with `gfold` and `gfmt` 9.12 and the macOS BSD `fold`, `fmt` and `column`, all 26 tests passed in one `bats --tap` run on 2026-11-21 (macOS 27.3, arm64; `fmt` and `column` are the system ones, there is no `busybox` and no util-linux `column`).
+On the host, with `gfold` and `gfmt` 9.12 and the macOS BSD `fold`, `fmt` and `column`, all 27 tests passed in one `bats --tap` run on 2026-12-03 (macOS 27.3, arm64; `fmt` and `column` are the system ones, there is no `busybox` and no util-linux `column`).
 
 ## Pitfalls
 

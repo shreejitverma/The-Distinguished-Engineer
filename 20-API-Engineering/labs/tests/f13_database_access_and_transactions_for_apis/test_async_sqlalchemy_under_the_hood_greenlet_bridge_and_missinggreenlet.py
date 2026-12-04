@@ -48,10 +48,10 @@ pytestmark = pytest.mark.filterwarnings(
 )
 
 
-@pytest.fixture(autouse=True)
-def _collect_garbage_inside_each_test() -> Iterator[None]:
+@pytest.fixture
+def _collect_failed_cursor_coroutines() -> Iterator[None]:
     yield
-    gc.collect()  # emit any pending "never awaited" warning under this module's filter
+    gc.collect(0)  # Collect the failed request's young objects under this module's filter.
 
 
 request_id: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="unset")
@@ -193,6 +193,7 @@ async def test_task_cancellation_is_thrown_into_the_sync_frame() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("_collect_failed_cursor_coroutines")
 async def test_lazy_load_on_held_connection_raises_statement_error_wrapping_missing_greenlet(
     engine: AsyncEngine,
 ) -> None:
@@ -235,6 +236,7 @@ async def test_file_database_defaults_to_async_adapted_queue_pool(tmp_path: Path
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("_collect_failed_cursor_coroutines")
 async def test_expire_on_commit_turns_a_column_read_into_io(engine: AsyncEngine) -> None:
     counter = SqlCounter(engine)
     async with sessions(engine, expire_on_commit=True)() as session:
@@ -283,6 +285,7 @@ def _client(engine: AsyncEngine) -> httpx.AsyncClient:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("_collect_failed_cursor_coroutines")
 async def test_api_implicit_lazy_load_is_classified_as_implicit_io_500(
     engine: AsyncEngine,
 ) -> None:
@@ -304,6 +307,7 @@ async def test_api_explicit_strategies_return_200(engine: AsyncEngine, strategy:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("_collect_failed_cursor_coroutines")
 async def test_api_response_model_hides_missing_greenlet_inside_response_validation(
     engine: AsyncEngine,
 ) -> None:

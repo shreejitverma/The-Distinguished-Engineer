@@ -194,14 +194,18 @@ async def test_shared_context_instance_leaks_the_last_request_into_earlier_ones(
     results: dict[bool, tuple[str, str]] = {}
     for per_request in (False, True):
         app, shared = build_leaky_app(per_request=per_request)
-        async with client_for(app) as client:
+        async with (
+            client_for(app) as client,
+            asyncio.timeout(5),
+            asyncio.TaskGroup() as tasks,
+        ):
             q = {"query": "{ tenantAfterGate }"}
-            first = asyncio.create_task(client.post("/graphql", json=q, headers={"x-tenant": "A"}))
-            await asyncio.sleep(0.05)
-            second = asyncio.create_task(client.post("/graphql", json=q, headers={"x-tenant": "B"}))
-            await asyncio.sleep(0.05)
+            first = tasks.create_task(client.post("/graphql", json=q, headers={"x-tenant": "A"}))
+            await shared.entered.get()
+            second = tasks.create_task(client.post("/graphql", json=q, headers={"x-tenant": "B"}))
+            await shared.entered.get()
             shared.gate.set()
-            a, b = await first, await second
+        a, b = first.result(), second.result()
         results[per_request] = (
             a.json()["data"]["tenantAfterGate"],
             b.json()["data"]["tenantAfterGate"],

@@ -235,8 +235,10 @@ Simplified excerpt of `ddprobe.sh` (the real file adds the other modes and the u
 
 ```sh
 # dd_ ARG...: run the dd under test with ARGs.
+# ${1+"$@"} rather than "$@": posh 0.14 treats "$@" with no arguments as an unset parameter
+# under set -u, prints "@: parameter not set", and does not run the command.
 dd_() {
-  eval "$DD"' "$@"'
+  eval "$DD"' ${1+"$@"}'
 }
 
 # slow_writer FIRST SECOND: write FIRST, pause one second, write SECOND, so a
@@ -258,7 +260,7 @@ mode_shortread() {
 recs() {
   label=$1
   shift
-  slow_writer aaaa bbbb | dd_ "$@" 2>"$tmp/err" >/dev/null
+  slow_writer aaaa bbbb | dd_ ${1+"$@"} 2>"$tmp/err" >/dev/null
   rin=$(sed -n 's/ records in$//p' "$tmp/err")
   rout=$(sed -n 's/ records out$//p' "$tmp/err")
   printf '%s: in=%s out=%s\n' "$label" "$rin" "$rout"
@@ -315,7 +317,8 @@ survived reports=2
 
 Read `records` line by line: with `ibs=8 obs=8` (and with the defaults) two 4-byte reads are counted as `0+2` records in and re-blocked into one full output block, while `bs=8` writes each short read as its own short block, `0+2` out, exactly as POSIX requires.
 `seek` shows the truncation rule: `seek=2` keeps the two skipped bytes, writes `AB`, and cuts the rest; `conv=notrunc` keeps the tail; an empty copy with `seek=8` grows a 4-byte file to 8 with 4 NUL bytes.
-On Linux, where there is no `SIGINFO`, the tests expect `signal USR1` to print `survived reports=2` for GNU and BusyBox (one report from the signal, one at exit) and `survived reports=1` for uutils, whose `SA_RESTART` handler only sets a flag that is polled after the next block, which never arrives before EOF; they expect `signal INFO` to print `survived reports=1` for all three, because `kill -s INFO` fails and nothing is sent (predicted from the source; not yet run on Linux as of 2026-11).
+On Linux, where there is no `SIGINFO`, the tests expect `signal USR1` to print `survived reports=2` for GNU and BusyBox (one report from the signal, one at exit) and `survived reports=1` for uutils, whose `SA_RESTART` handler only sets a flag that is polled after the next block, which never arrives before EOF; they expect `signal INFO` to print `survived reports=1` for all three, because `kill -s INFO` fails and nothing is sent (GNU 9.7 and BusyBox 1.37.0 measured in the matrix images on 2026-12-02; uutils predicted from the source).
+The `signal` mode starts `dd` as `exec dd ... &` rather than `dd ... &`: yash 2.58.1 runs an asynchronous command that has a redirection (here `2>"$tmp/err"`) in a forked subshell that forks again for the command (without a redirection it forks once), so without `exec` the `$!` it reports is that subshell, and the signal kills the subshell while `dd` runs on (the matrix saw `killed reports=1` under yash before the fix).
 A uutils `dd` on macOS catches neither signal: `USR1` kills it, while `SIGINFO`, whose default action on macOS is to discard the signal, leaves it running with only the final report (measured for the default action with a process that installs no handler, 2026-11-15; uutils itself not run here).
 
 ## Pitfalls

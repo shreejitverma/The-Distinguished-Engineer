@@ -6,6 +6,7 @@
 #        scan.sh row CODE         findings in the bad and the fixed fixture, and the bad one's severity
 #        scan.sh default CODE     findings in the bad fixture with no optional check enabled
 #        scan.sh as CODE SHELL    findings in the bad fixture when ShellCheck is told the dialect SHELL (-s)
+#        scan.sh other CODE CODE2 findings of CODE2 in CODE's bad fixture (what another release reports instead)
 # The row is looked up in index.tsv (code, family, optional check, severity).
 
 set -u
@@ -14,7 +15,7 @@ tab=$(printf '\t')
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
 
 usage() {
-  printf 'usage: %s version|row CODE|default CODE|as CODE SHELL\n' "$0" >&2
+  printf 'usage: %s version|row CODE|default CODE|as CODE SHELL|other CODE CODE2\n' "$0" >&2
   exit 2
 }
 
@@ -67,11 +68,11 @@ check() {
 cmd=$1
 case $cmd in
   version)
-    shellcheck --version
-    exit 0
+    # exec, so a missing ShellCheck shows as the shell's status 127
+    exec shellcheck --version
     ;;
   row | default) [ "$#" -eq 2 ] || usage ;;
-  as) [ "$#" -eq 3 ] || usage ;;
+  as | other) [ "$#" -eq 3 ] || usage ;;
   *) usage ;;
 esac
 
@@ -109,6 +110,12 @@ case $cmd in
     printf 'code=%s\n' "$code"
     printf 'dialect=%s\n' "$3"
     nbad=$(hits "$bad" "$code")
+    printf 'bad=%s\n' "$nbad"
+    ;;
+  other)
+    bad=$(check "$optional" - "$dir/bad.sh")
+    printf 'code=%s\n' "$3"
+    nbad=$(hits "$bad" "$3")
     printf 'bad=%s\n' "$nbad"
     ;;
   *) usage ;;

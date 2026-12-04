@@ -199,7 +199,7 @@ A denied file is not an error at all: `Load` returns early with a nil error, so 
 This note was written against v2.37.1 (published 2025-07-20, installed here); the latest release as of 2026-11 is v2.38.2 (published 2026-10-10).
 The 2.38.1 release notes list changes that touch this mechanism: unloading when the `.envrc` is deleted (#1562), not blocking SIGINT while evaluating (#1479) and preserving existing SIGINT traps (#1621), running the zsh hook only from the top level (#1583), multi-line environment variable values (#1442), `DIRENV_DISABLE` (#1048), `require_allowed` (#1530), and `prune` removing outdated hashes (#1451).
 The 2.38.2 release notes restore loading the `.envrc` in a new zsh shell and on `cd` from shell functions (#1633, #1634), which the top-level-only hook change had broken.
-All of this 2.38 behavior comes from the GitHub release notes (read 2026-11-29) and was not run here.
+All of this 2.38 behavior comes from the GitHub release notes (read 2026-11-29); only the #1562 unload on delete was run here, with 2.38.2 built from its tag on 2026-12-04.
 Behavior asserted by the lab is for 2.37.x and earlier unless a test branches on the version.
 
 ## Numbers and limits
@@ -242,7 +242,9 @@ On Linux one string may not exceed 128 KiB at the usual page size, so a diff tha
 | GNU, BSD and macOS, BusyBox, uutils utilities | direnv needs only `bash` on `PATH` (or `bash_path`); the stdlib calls `mktemp` and `man -w`; the lab uses `touch -t`, `grep -F`, and `sha256sum` or `shasum -a 256` | n/a | lab `lifecycle.bash`; stdlib.sh |
 
 The non-bash rows are one claim seen from two sides.
-The "works" cells rest on the lab's family arms (`bash`, `zsh`, `zsh-sh`, `yash`, `mksh`, `ksh93`, `busybox` must parse `$'...'`; `dash` and `posh` are decided by a feature probe) and on which shells parse `$'...'`, which the shell matrix has measured; the run of this lab across the matrix is still pending, and on the macOS host the session script was run under bash 3.2.57 and 5.3, zsh 5.9 native and `--emulate sh`, ksh93u+ 2012, Homebrew dash 0.5.13.5 and `/bin/dash`.
+The "works" cells rest on the lab's family arms (`bash`, `zsh`, `zsh-sh`, `yash`, `mksh`, `ksh93`, `busybox` must parse `$'...'`; `dash` and `posh` are decided by a feature probe) and on which shells parse `$'...'`, which the shell matrix has measured.
+Neither matrix image installs direnv, so there the lab's first test asserts that `direnv` is absent (status 127) and the other 15 tests skip with that reason; the full lab ran only on the macOS host, where `run-matrix.sh 21-direnv` passed all 16 tests under `/bin/sh` and `/bin/bash` (bash 3.2.57), bash 5.3.15, zsh 5.9.2 native and `--emulate sh`, ksh93u+ 2012, and Homebrew dash 0.5.13.6 with direnv 2.37.1 (2026-12-03).
+The posh, yash, mksh, and BusyBox ash arms therefore have no direnv run behind them yet; earlier ad hoc runs of the session script on the host also covered Homebrew dash 0.5.13.5 and `/bin/dash`.
 Where `$'...'` is missing the failure is not a syntax error: `export FOO=$'foo'` assigns the five characters `$foo`.
 The corrupted `DIRENV_FILE` names no file, so `RCFromEnv` returns nil and leaving the tree prints nothing (the values stay), and the corrupted `DIRENV_DIFF` makes the next load, even of the same `.envrc`, fail in `Revert()` (rc.go, cmd_export.go; measured under the macOS `/bin/dash`).
 
@@ -260,6 +262,7 @@ Verbatim from `labs/21-direnv/session.sh`:
 # At each "prompt" it evaluates the output of `direnv export bash`, which is exactly what the
 # bash hook evaluates, so the shell under test must parse direnv's output the way a real session would.
 # usage: session.sh ROOT
+# shellcheck source=SCRIPTDIR/isolate.sh
 . "${0%/*}/isolate.sh"
 root=$(cd "$1" && pwd -P) || exit 2
 lab_isolate "$root"
@@ -285,7 +288,7 @@ reverts=$(grep -c 'Revert() failed' "$root/stderr.txt")
 echo "revert_failed=$reverts"
 ```
 
-Output asserted for a shell that parses `$'...'` (captured: all 16 lab tests passed under bash on the macOS host with direnv 2.37.1, run against the final lab code; the same three lines came out of ad hoc runs under bash 3.2.57, zsh, ksh93u+ 2012 and Homebrew dash 0.5.13.5):
+Output asserted for a shell that parses `$'...'` (captured: all 16 lab tests passed under every host shell of the matrix on the macOS host with direnv 2.37.1, 2026-12-03; the same three lines came out of ad hoc runs under bash 3.2.57, zsh, ksh93u+ 2012 and Homebrew dash 0.5.13.5):
 
 ```text
 loaded: FOO=foo COLON=a:b
@@ -293,7 +296,8 @@ left: FOO=unset COLON=unset
 revert_failed=0
 ```
 
-Output asserted for a shell that does not (the lab selects the branch with a probe, `printf '%s' $'x'`, which prints `x` or `$x`; also seen ad hoc under the macOS `/bin/dash`, where the one `Revert()` failure comes from the second prompt in `proj` and the prompt in `elsewhere` prints nothing):
+Output asserted for a shell that does not (the lab selects the branch with a probe, `printf '%s' $'x'`, which prints `x` or `$x`; also seen ad hoc under the macOS `/bin/dash`, where the one `Revert()` failure comes from the second prompt in `proj` and the prompt in `elsewhere` prints nothing).
+That count is 1 through 2.37; with 2.38.2 the prompt in `elsewhere` fails the same way, so the lab expects `revert_failed=2` there (measured under Debian trixie's dash 0.5.12 and posh):
 
 ```text
 loaded: FOO=$foo COLON=$a:b
@@ -345,9 +349,10 @@ The other modes assert, with exact output in `direnv.bats`: the allow-file namin
 > Symptom: `PATH` returns to its exact pre-load value and the later addition is gone (lab: `later_path_edit_survives_unload=no`, `path_restored_to_value_before_load=yes`).
 > Fix: do such edits inside the `.envrc` (it is the owner of that variable while loaded), or edit the variable only outside project trees; direnv records old and new values per key, not a delta.
 
-> [!warning] Deleting the `.envrc` does not unload it in 2.37 and earlier
+> [!warning] Deleting the `.envrc` does not unload it from 2.33 through 2.37
 > Trigger: `rm .envrc` or `git checkout` of a branch without the file, in a shell where it was loaded.
-> Symptom: the variables stay set for the life of the shell, including after `cd ..`, because `RCFromEnv` hashes the file that no longer exists and returns nil, so `export` sees "nothing loaded and nothing to load" and returns (lab test "deleting the .envrc"; fixed in the 2.38 line per #1562, untested here).
+> Symptom: the variables stay set for the life of the shell, including after `cd ..`, because `RCFromEnv` hashes the file that no longer exists and returns nil, so `export` sees "nothing loaded and nothing to load" and returns (lab test "deleting the .envrc").
+> Measured with each release built from its tag: 2.32.1 and 2.32.3 unload, 2.33.0, 2.34.0, 2.35.0, 2.36.0 and 2.37.1 keep the variables, and 2.38.2 unloads again (the 2.38.1 notes list #1562); Debian trixie packages 2.32.1, Alpine 3.22 packages 2.36.0.
 > Fix: upgrade, or `cd` to a directory that has an approved file with the opposite settings, or start a new shell.
 
 > [!warning] Whitelist prefix is a string prefix

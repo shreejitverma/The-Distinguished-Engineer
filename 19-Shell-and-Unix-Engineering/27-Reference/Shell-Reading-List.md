@@ -310,8 +310,8 @@ The checker's `lint` function, from `readlist.sh`, is the part that carries the 
 # lint FILE: print every problem, then "ok: N rows" when there is none; status 1 on any problem.
 lint() {
   file=$1
-  status=0
-  bytes=$(LC_ALL=C grep -n "[^[:print:]$tab]" "$file" | sed 's/^\([0-9]*\):.*/line \1: non-printable or non-ASCII byte/')
+  lint_status=0
+  bytes=$(run_awk '/[^[:print:]\t]/ { printf "line %d: non-printable or non-ASCII byte\n", NR }' "$file") || return 1
   report=$(
     run_awk -F '\t' '
       NF != 5 {

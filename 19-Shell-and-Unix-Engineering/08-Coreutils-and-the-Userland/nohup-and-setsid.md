@@ -300,12 +300,17 @@ The session leader is the shell under test running this mode of `nohup_lab.sh` (
 ```sh
   hangup-child)
     # Session leader on the pty: three background sleeps, then wait for the hangup.
-    /bin/sleep 30 >/dev/null 2>&1 &
+    # The sleeps get /dev/null through the shell's own descriptors, not through a redirection
+    # on the async command: yash runs an async command that has a redirection in an extra
+    # subshell, so $! would name that yash process instead of the sleep.
+    exec 4>&1 5>&2 >/dev/null 2>&1
+    /bin/sleep 30 &
     echo "$!" >plain.pid
-    nohup /bin/sleep 30 >/dev/null 2>&1 &
+    nohup /bin/sleep 30 &
     echo "$!" >nohup.pid
-    "$probe" newsession /bin/sleep 30 >/dev/null 2>&1 &
+    "$probe" newsession /bin/sleep 30 &
     echo "$!" >newsession.pid
+    exec >&4 2>&5 4>&- 5>&-
     for name in plain nohup newsession; do
       pid=$(/bin/cat "$name.pid")
       wait_sleep "$pid" || exit 1
@@ -333,6 +338,8 @@ The outer mode runs it on the pty, then checks which of the three sleeps survive
 ```
 
 Waiting until each PID has exec'd `sleep` matters: before `nohup` reaches `execvp`, its `signal(SIGHUP, SIG_IGN)` may not have run yet, and a hangup in that window would kill it.
+The `exec` lines exist for yash: yash 2.58.1 runs an asynchronous command that carries a redirection, even `/bin/sleep 30 </dev/null &`, inside an extra yash subshell, so `$!` names that yash and never becomes `sleep`, while dash, bash, BusyBox ash, mksh, ksh93, posh and zsh (native and `--emulate sh`) exec the command in the forked child (measured in both matrix images, 2026-12-04, by reading `/proc/$!/comm`).
+Redirecting the shell's own descriptors first and starting the sleeps without a redirection gives every shell the same `$!`.
 Lab test 5 asserts this output, and it passed on a macOS 27.3 host under `/bin/sh` (bash 3.2) on 2026-11-15:
 
 ```text

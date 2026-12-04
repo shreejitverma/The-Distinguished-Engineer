@@ -18,18 +18,39 @@ The module has four parts:
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from functools import cache
-from typing import Any
+from typing import Any, Protocol, cast
 
-from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
+from google.protobuf import (  # type: ignore[import-untyped]  # Runtime Protobuf has no stubs.
+    descriptor_pb2,
+    descriptor_pool,
+    message_factory,
+)
 
 FDP = descriptor_pb2.FieldDescriptorProto
 
-# Dynamic protobuf messages have no static attributes, so they are typed as Any.
-MessageClass = Callable[..., Any]
+
+class _FieldDescriptor(Protocol):
+    type: int
+    number: int
+    is_repeated: bool
+
+
+class _MessageDescriptor(Protocol):
+    fields: tuple[_FieldDescriptor, ...]
+
+
+class MessageClass(Protocol):
+    """Operations shared by dynamic message classes with schema-dependent instances."""
+
+    DESCRIPTOR: _MessageDescriptor
+
+    def __call__(self, **fields: object) -> Any: ...
+
+    def FromString(self, data: bytes, /) -> Any: ...
+
 
 WIRE_VARINT = 0
 WIRE_I64 = 1
@@ -150,8 +171,9 @@ def build_classes(
     pool = descriptor_pool.DescriptorPool()
     pool.Add(fdp)
     return {
-        spec.name: message_factory.GetMessageClass(
-            pool.FindMessageTypeByName(f"{package}.{spec.name}")
+        spec.name: cast(
+            "MessageClass",
+            message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{package}.{spec.name}")),
         )
         for spec in messages
     }

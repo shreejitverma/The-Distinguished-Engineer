@@ -1,6 +1,9 @@
 #!/usr/bin/env bats
 # Tests for GNU parallel: slots, quoting, output grouping, exit status, process groups, joblog, semaphores.
-# Needs GNU parallel (not moreutils parallel) on PATH; setup fails loudly if it is missing.
+# The behavior tests need GNU parallel (not moreutils parallel) on PATH.
+# The last test asserts what `parallel` on PATH is: GNU parallel, moreutils parallel, or nothing.
+# Where it is not GNU parallel (the Alpine image has none, a Homebrew host may link moreutils first),
+# the behavior tests skip with that reason, so the matrix counts them as skipped, never as passed.
 
 setup() {
   load ../lib/lab
@@ -10,15 +13,22 @@ setup() {
   export PARALLEL_HOME="${BATS_TEST_TMPDIR}/home"
   export TMPDIR="${BATS_TEST_TMPDIR}"
   cd "${BATS_TEST_TMPDIR}" || return 1
-  run parallel --version
-  [ "${status}" -eq 0 ]
-  case ${lines[0]} in
-    "GNU parallel "*) ;;
-    *)
-      echo "GNU parallel is required; this parallel says: ${lines[0]}" >&2
-      return 1
-      ;;
-  esac
+  # PARALLEL_KIND: gnu, moreutils, absent, or other (a parallel this lab does not know).
+  if ! command -v parallel >/dev/null 2>&1; then
+    PARALLEL_KIND=absent
+  else
+    PARALLEL_FIRST=$(parallel --version 2>&1 </dev/null | sed -n 1p) || true
+    case ${PARALLEL_FIRST} in
+      "GNU parallel "*) PARALLEL_KIND=gnu ;;
+      *"parallel: illegal option -- -") PARALLEL_KIND=moreutils ;;
+      *) PARALLEL_KIND=other ;;
+    esac
+  fi
+}
+
+# need_gnu_parallel: skip the calling test, with the reason, unless parallel on PATH is GNU parallel.
+need_gnu_parallel() {
+  [ "${PARALLEL_KIND}" = gnu ] || skip "parallel on PATH is ${PARALLEL_KIND}, not GNU parallel (test 22 asserts which)"
 }
 
 teardown() {
@@ -42,6 +52,7 @@ gone() {
 }
 
 @test "-jN gives N job slots: six 2 s jobs under -j3 peak at exactly 3 running" {
+  need_gnu_parallel
   : >"${EV}"
   run_lab "${GP}" -j3 "${LABDIR}/job-events.sh" "${EV}" {} ::: 1 2 3 4 5 6
   [ "${status}" -eq 0 ]
@@ -52,6 +63,7 @@ gone() {
 }
 
 @test "-j1 serializes: two 2 s jobs never overlap" {
+  need_gnu_parallel
   : >"${EV}"
   run_lab "${GP}" -j1 "${LABDIR}/job-events.sh" "${EV}" {} ::: 1 2
   [ "${status}" -eq 0 ]
@@ -60,6 +72,7 @@ gone() {
 }
 
 @test "arguments are shell-quoted but the command is not: a glob in the command expands, -q stops that" {
+  need_gnu_parallel
   mkdir globdir
   : >globdir/f1
   : >globdir/f2
@@ -75,6 +88,7 @@ gone() {
 }
 
 @test "--dry-run prints the exact shell command line each job would run" {
+  need_gnu_parallel
   run_lab "${GP}" -k --dry-run echo {} ::: "it's" 'a b'
   [ "${status}" -eq 0 ]
   expected=$(printf '%s\n' "echo 'it'\"'\"'s'" "echo 'a b'")
@@ -82,11 +96,13 @@ gone() {
 }
 
 @test "replacement strings take apart the input: {.} {/} {//} {/.}" {
+  need_gnu_parallel
   run_lab "${GP}" -k echo '{}' '{.}' '{/}' '{//}' '{/.}' ::: dir/file.tar.gz
   [ "${output}" = "dir/file.tar.gz dir/file.tar file.tar.gz dir file.tar" ]
 }
 
 @test "input is split on newline only (spaces survive) and -0 splits on NUL" {
+  need_gnu_parallel
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'printf "a b\nc\n" | "$1" -k echo "[{}]"' sh "${GP}"
   [ "${output}" = "$(printf '%s\n' '[a b]' '[c]')" ]
@@ -96,12 +112,14 @@ gone() {
 }
 
 @test "-n3 packs three arguments per command line" {
+  need_gnu_parallel
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'seq 10 | "$1" -k -n3 echo' sh "${GP}"
   [ "${output}" = "$(printf '%s\n' '1 2 3' '4 5 6' '7 8 9' '10')" ]
 }
 
 @test "empty input runs no job at all" {
+  need_gnu_parallel
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c ': | "$1" "echo ran >>ran.log; : {}"' sh "${GP}"
   [ "${status}" -eq 0 ]
@@ -109,6 +127,7 @@ gone() {
 }
 
 @test "{#} and {%} are expanded by parallel, \$PARALLEL_SEQ only by the job shell" {
+  need_gnu_parallel
   # shellcheck disable=SC2016 # $PARALLEL_SEQ must reach the job shell unexpanded
   run_lab "${GP}" -j1 -k 'echo {#}:{%}:$PARALLEL_SEQ:$PARALLEL_JOBSLOT' ::: a b
   [ "${output}" = "$(printf '%s\n' 1:1:1:1 2:1:2:1)" ]
@@ -119,6 +138,7 @@ gone() {
 }
 
 @test "a job does not inherit parallel's stdin" {
+  need_gnu_parallel
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'echo secret | "$1" -j1 "cat; echo end {}" ::: a' sh "${GP}"
   [ "${status}" -eq 0 ]
@@ -126,6 +146,7 @@ gone() {
 }
 
 @test "output is grouped per job by default, mixed by -u, whole-line by --lb" {
+  need_gnu_parallel
   run_lab "${GP}" -j2 "${LABDIR}/half-line.sh" {} ::: a b
   [ "${status}" -eq 0 ]
   sorted=$(printf '%s\n' "${lines[@]}" | sort)
@@ -138,6 +159,7 @@ gone() {
 }
 
 @test "-k prints in input order, not completion order" {
+  need_gnu_parallel
   run_lab "${GP}" -j2 'sleep {}; echo {}' ::: 2 0
   [ "${output}" = "$(printf '%s\n' 0 2)" ]
   run_lab "${GP}" -j2 -k 'sleep {}; echo {}' ::: 2 0
@@ -145,6 +167,7 @@ gone() {
 }
 
 @test "exit status is the number of failed jobs, capped at 101" {
+  need_gnu_parallel
   run_lab "${GP}" -j4 true ::: 1 2
   [ "${status}" -eq 0 ]
   run_lab "${GP}" -j4 false ::: 1 2 3
@@ -156,6 +179,7 @@ gone() {
 }
 
 @test "--halt now,fail=1 stops at the first failure and returns that job's status" {
+  need_gnu_parallel
   run_lab "${GP}" -j1 --halt now,fail=1 'echo ran {}; exit 7' ::: 1 2 3
   [ "${status}" -eq 7 ]
   [ "${lines[0]}" = "ran 1" ]
@@ -164,6 +188,7 @@ gone() {
 }
 
 @test "--timeout kills the job's whole process group and the joblog records signal 15" {
+  need_gnu_parallel
   run_lab "${GP}" -j1 --timeout 1 --joblog "${BATS_TEST_TMPDIR}/log" "${LABDIR}/grandchild.sh" "${BATS_TEST_TMPDIR}/gc.pid" {} ::: x
   [ "${status}" -eq 1 ]
   read -r gc <"${BATS_TEST_TMPDIR}/gc.pid"
@@ -173,6 +198,7 @@ gone() {
 }
 
 @test "SIGTERM to parallel kills the running job's process group, not just the shell" {
+  need_gnu_parallel
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c '"$1" -j1 "$2" "$3" {} ::: x >/dev/null 2>&1 </dev/null & echo $! >"$4"' sh \
     "${GP}" "${LABDIR}/grandchild.sh" "${BATS_TEST_TMPDIR}/gc.pid" "${BATS_TEST_TMPDIR}/parallel.pid"
@@ -190,6 +216,7 @@ gone() {
 }
 
 @test "--joblog is TSV with a header, and --resume skips every Seq already logged" {
+  need_gnu_parallel
   log="${BATS_TEST_TMPDIR}/log"
   run_lab "${GP}" -j1 -k --joblog "${log}" echo run1 {} ::: a b
   [ "${output}" = "$(printf '%s\n' 'run1 a' 'run1 b')" ]
@@ -203,6 +230,7 @@ gone() {
 }
 
 @test "--retry-failed reruns only the failed Seq, taking the command from the joblog" {
+  need_gnu_parallel
   log="${BATS_TEST_TMPDIR}/log"
   job='if [ {} = b ] && [ ! -e seen.b ]; then : >seen.b; exit 1; fi; echo ok {}'
   run_lab "${GP}" -j1 -k --joblog "${log}" "${job}" ::: a b c
@@ -214,6 +242,7 @@ gone() {
 }
 
 @test "--semaphore with -j1 is a mutex across separate parallel invocations" {
+  need_gnu_parallel
   : >"${EV}"
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c '"$1" --semaphore --id mu -j1 "$2" "$3" a; "$1" --semaphore --id mu -j1 "$2" "$3" b; "$1" --semaphore --id mu --wait' sh \
@@ -224,6 +253,7 @@ gone() {
 }
 
 @test "an unexported shell function is invisible to jobs; bash needs export -f and PARALLEL_SHELL=bash" {
+  need_gnu_parallel
   case $(lab_shell_family) in
     bash)
       # shellcheck disable=SC2016 # the expansions belong to the shell under test
@@ -244,6 +274,7 @@ gone() {
 }
 
 @test "with PARALLEL_SHELL unset, jobs run in the shell that started parallel" {
+  need_gnu_parallel
   export GP_AUTO_SHELL=1
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   probe='echo "[${BASH_VERSION:+bash}${ZSH_VERSION:+zsh}${YASH_VERSION:+yash}${POSH_VERSION:+posh}${KSH_VERSION:+ksh}${BB_ASH_VERSION:+ashbb}]"; : {}'
@@ -256,9 +287,40 @@ gone() {
     posh) [ "${output}" = "[posh]" ] ;;
     mksh | ksh93) [ "${output}" = "[ksh]" ] ;;
     dash) [ "${output}" = "[]" ] ;;
-    # UNVERIFIED guess: "busybox ash" has no ash applet name to find on some images, so parallel
-    # may fall back to $SHELL; the integrator's matrix decides the exact value.
-    busybox) [[ ${output} == "[ashbb]" || ${output} == "[bash]" || ${output} == "[zsh]" || ${output} == "[]" ]] ;;
+    # Measured with Debian's parallel 20240222 (parallel -D init): on Linux parent_shell reads
+    # /proc/PID/cmdline only up to the first NUL, so "busybox ash gp.sh" is seen as "busybox",
+    # which is not a shell name; the walk goes on to the bash that runs bats, and jobs run bash.
+    busybox) [ "${output}" = "[bash]" ] ;;
     *) false ;;
+  esac
+}
+
+@test "parallel on PATH is GNU parallel, moreutils parallel, or absent, and each is told apart by --version" {
+  case ${PARALLEL_KIND} in
+    gnu)
+      run parallel --version
+      [ "${status}" -eq 0 ]
+      [[ ${lines[0]} =~ ^GNU\ parallel\ [0-9]{8}$ ]]
+      ;;
+    moreutils)
+      # moreutils parallel has no long options: --version is an illegal option, status 1.
+      run parallel --version
+      [ "${status}" -eq 1 ]
+      [[ ${lines[0]} == *'parallel: illegal option -- -' ]]
+      [ "${lines[1]}" = 'parallel [OPTIONS] command -- arguments' ]
+      # It has its own syntax: the arguments follow --, not :::, and nothing is shell-quoted for a job shell.
+      run parallel -j 2 -i echo '[{}]' -- 'a b' c
+      [ "${status}" -eq 0 ]
+      sorted=$(printf '%s\n' "${lines[@]}" | LC_ALL=C sort)
+      [ "${sorted}" = "$(printf '%s\n' '[a b]' '[c]')" ]
+      ;;
+    absent)
+      run parallel --version
+      [ "${status}" -eq 127 ]
+      ;;
+    *)
+      echo "unknown parallel on PATH: ${PARALLEL_FIRST}" >&2
+      false
+      ;;
   esac
 }

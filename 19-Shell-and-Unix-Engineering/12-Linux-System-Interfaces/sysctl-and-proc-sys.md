@@ -340,7 +340,7 @@ The shell layer matters only for how you invoke the writer.
 | native zsh versus `zsh --emulate sh` | an unquoted expansion such as a list of `key=value` words is split only under `--emulate sh`, so loop over keys with `"$@"` or a here-document, not `$list` | measured in the shell matrix |
 | bash, dash, zsh, ksh93 (zero-padded values) | `m=010; echo $((m + 1))` prints 9 in bash and dash and 11 in zsh and ksh93, and `08` aborts bash and dash, so shell arithmetic and the kernel's octal rule agree in some shells and not in others; render the value as text and validate it (`intarg`) instead of computing on it | measured in the shell matrix |
 | dash (Debian `/bin/sh`) | the whole suite, 22 of 22 tests, including every Linux branch, as uid 1000 on Linux 7.2.12 | measured: fact-check run in the Debian matrix image, 2026-11-29 |
-| ksh93, mksh, yash, posh, BusyBox ash | not run in this job (as of 2026-11); the probe uses `case`, parameter expansion, `printf`, `tr`, `wc`, and `ls`, and the integrator's matrix decides | none asserted here |
+| ksh93, mksh, yash, posh, BusyBox ash, native zsh on Linux | the whole suite, 22 of 22, after two portability fixes: posh 0.14.1 has no bracket character classes such as `[:space:]` in patterns (every line parsed as blank), so the sets are spelled out and expanded unquoted inside the brackets, because yash 2.58.1 stops matching when that expansion is quoted; and native zsh ties `path` to `PATH`, so a variable named `path` emptied the command search (status 127) | measured in the shell matrix (Alpine and Debian images), 2026-12-02 |
 
 Utilities used by the lab: `tr` with a two-character set swap (`tr './' '/.'`) and `wc -c` are used on GNU, BSD, and BusyBox, and `ls -ln` reads the mode string; the test accepts only the first ten characters so an SELinux or ACL suffix such as `.` does not matter.
 
@@ -353,7 +353,7 @@ No Linux host was used by the drafting job, so it left every Linux branch of the
 The fact-check then ran the suite once on Linux 7.2.12 in the Debian matrix image, as uid 1000 with `LAB_SHELL=sh` resolving to dash, and it passed 22 of 22, Linux branches included (2026-11-29).
 No other shell family was run; the integrator's matrix decides those.
 
-Excerpt of `sysctl_probe.sh`, lines 21 to 67, byte for byte:
+Excerpt of `sysctl_probe.sh`, lines 21 to 77, byte for byte:
 
 ```sh
 # normalize KEY: if the first separator is a dot, dots and slashes trade places; otherwise keep the key.
@@ -367,11 +367,21 @@ normalize() {
   esac
 }
 
+# The character sets below are spelled out because posh 0.14.1 has no bracket character classes
+# ([:space:], [:alnum:]) in patterns; they are expanded unquoted inside the brackets, because yash
+# 2.58.1 stops matching when the expansion is quoted there. Both measured in the shell matrix.
+# WS is the C-locale [:space:]: space, tab, newline, vertical tab, form feed, carriage return.
+WS=$(printf ' \t\n\v\f\rx')
+WS=${WS%x}
+# KEYCHARS is the ASCII part of [:alnum:] plus _ . / -, which is also locale-independent.
+KEYCHARS=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-
+
 # trim STRING: print STRING without leading and trailing whitespace.
+# shellcheck disable=SC2295 # WS must expand unquoted inside the bracket expression; see above
 trim() {
-  lead=${1%%[![:space:]]*}
+  lead=${1%%[!$WS]*}
   out=${1#"$lead"}
-  trail=${out##*[![:space:]]}
+  trail=${out##*[!$WS]}
   printf '%s\n' "${out%"$trail"}"
 }
 
@@ -405,7 +415,7 @@ parse() {
 }
 ```
 
-The two validators, `sysctl_probe.sh` lines 69 to 114, byte for byte.
+The two validators, `sysctl_probe.sh` lines 79 to 124, byte for byte.
 They exist because the kernel accepts more spellings than a script should ever emit (`0x` hex, a leading `0` as octal), and because a key is a path:
 
 ```sh
@@ -439,7 +449,7 @@ intarg() {
 
 # checkkey KEY: after the sysctl.d(5) normalization, accept only characters that occur in real keys
 # and refuse an empty or dot-only component, an absolute path, and a trailing slash.
-# The character class is locale-dependent for non-ASCII letters, so a production check should run under LC_ALL=C.
+# KEYCHARS lists ASCII letters explicitly, so no locale can widen it to non-ASCII letters.
 checkkey() {
   p=$(normalize "$1")
   case $p in
@@ -447,7 +457,7 @@ checkkey() {
       printf 'bad\n'
       return 0
       ;;
-    *[![:alnum:]_./-]*)
+    *[!$KEYCHARS]*)
       printf 'bad\n'
       return 0
       ;;

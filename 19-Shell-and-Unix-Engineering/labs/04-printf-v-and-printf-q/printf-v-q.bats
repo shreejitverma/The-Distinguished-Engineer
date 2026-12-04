@@ -283,10 +283,18 @@ else echo n/a; fi'
   [ "$status" -eq 0 ]
   case $FAMILY in
     bash)
+      os=$(uname -s)
+      machine=$(uname -m)
       if bash_at_least 4 3; then
         [ "$output" = "$(printf '\303\251')"" \$'\\377'" ]
-      else
+      elif [ "$os" = Darwin ]; then
+        # Before 4.3 only the byte test ISPRINT runs, and macOS libc calls 0xc3, 0xa9 and 0xff printable.
         [ "$output" = "$(printf '\303\251 \377')" ]
+      elif [ -e "/lib/ld-musl-$machine.so.1" ]; then
+        # musl isprint rejects every byte above 0x7f, so bash 3.2 there ANSI-C quotes both words.
+        [ "$output" = "\$'\\303\\251' \$'\\377'" ]
+      else
+        false # bash before 4.3 on a libc this lab has not measured
       fi
       ;;
     zsh | zsh-sh | dash | yash | busybox | mksh | posh | ksh93) [ "$output" = n/a ] ;;

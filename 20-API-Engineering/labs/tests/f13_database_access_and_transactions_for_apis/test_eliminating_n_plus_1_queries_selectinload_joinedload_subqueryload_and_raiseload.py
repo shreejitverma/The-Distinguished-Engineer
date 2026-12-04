@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import gc
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import httpx
 import pytest
@@ -57,17 +57,17 @@ def lab() -> Iterator[Lab]:
 # --- statement counts ---------------------------------------------------------------------------
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    ("strategy", "expected"),
-    [
-        ("lazy", lambda n: 1 + n),
-        ("immediate", lambda n: 1 + n),
-        ("selectin", lambda n: 2),
-        ("subquery", lambda n: 2),
-        ("joined", lambda n: 1),
-    ],
+STATEMENT_COUNTS: tuple[tuple[Strategy, Callable[[int], int]], ...] = (
+    ("lazy", lambda n: 1 + n),
+    ("immediate", lambda n: 1 + n),
+    ("selectin", lambda n: 2),
+    ("subquery", lambda n: 2),
+    ("joined", lambda n: 1),
 )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("strategy", "expected"), STATEMENT_COUNTS)
 @pytest.mark.parametrize("n_authors", [5, 40])
 def test_statement_count_per_strategy(
     strategy: Strategy, expected: Callable[[int], int], n_authors: int
@@ -427,7 +427,7 @@ async def _get(path: str, n_authors: int, session_class: type[Session]) -> tuple
 async def test_endpoint_statement_budget_is_constant_in_n(n_authors: int) -> None:
     body, statements = await _get("/authors", n_authors, RaiseloadSession)
     assert isinstance(body, list)
-    assert len(body) == n_authors
+    assert len(cast("list[object]", body)) == n_authors
     assert body[0] == {
         "id": 1,
         "books": [

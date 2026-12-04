@@ -8,7 +8,7 @@
 # the fifotool binary.
 set -u
 here=$(dirname "$0")
-# shellcheck source=sem.sh
+# shellcheck source=SCRIPTDIR/sem.sh
 . "$here/sem.sh"
 
 n=${1:?usage: pool.sh N JOBS LOG DIR}

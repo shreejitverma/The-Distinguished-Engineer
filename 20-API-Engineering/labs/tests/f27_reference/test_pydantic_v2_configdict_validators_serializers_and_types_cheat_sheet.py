@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any, cast
+
 import pytest
 from pydantic import (
     BaseModel,
@@ -9,6 +11,7 @@ from pydantic import (
     PydanticDeprecatedSince212,
     PydanticUserError,
     ValidationError,
+    create_model,
     field_serializer,
     field_validator,
     model_validator,
@@ -17,6 +20,9 @@ from pydantic import (
 from pydantic.errors import PydanticSchemaGenerationError
 
 from api_labs.f27_reference import pydantic_v2_cheat_sheet as cs
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 @pytest.mark.unit
@@ -57,7 +63,7 @@ def test_extra_modes_and_per_call_override() -> None:
     stored, forbidden = cs.extra_overrides()
     assert stored == {"b": 2}
     assert forbidden == [("extra_forbidden", ("z",))]
-    assert cs.Allowing(a=1, b=2).model_dump() == {"a": 1, "b": 2}
+    assert cs.Allowing.model_validate({"a": 1, "b": 2}).model_dump() == {"a": 1, "b": 2}
 
 
 @pytest.mark.unit
@@ -68,27 +74,29 @@ def test_frozen_validate_assignment_and_use_enum_values() -> None:
 
     checked = cs.Assigning(a=1)
     assert cs.attempt(lambda: setattr(checked, "a", "x")) == [("int_parsing", ("a",))]
-    checked.a = "5"  # type: ignore[assignment]
+    cast("Any", checked).a = "5"
     assert checked.a == 5
 
-    assert cs.EnumValues(color=cs.Color.RED).color == "red"
-    assert cs.EnumValues.model_validate({"color": "red"}).color == "red"
+    assert cast("object", cs.EnumValues(color=cs.Color.RED).color) == "red"
+    assert cast("object", cs.EnumValues.model_validate({"color": "red"}).color) == "red"
 
 
 @pytest.mark.unit
 def test_revalidate_instances_is_read_from_the_inner_model() -> None:
     lazy = cs.Lazy(a=1)
-    lazy.a = "bad"  # type: ignore[assignment]
-    assert cs.LazyOuter(lazy=lazy).lazy.a == "bad"  # default 'never' trusts the instance
+    cast("Any", lazy).a = "bad"
+    assert (
+        cast("object", cs.LazyOuter(lazy=lazy).lazy.a) == "bad"
+    )  # default 'never' trusts the instance
 
     inner = cs.Inner(a=1)
-    inner.a = "bad"  # type: ignore[assignment]
+    cast("Any", inner).a = "bad"
     assert cs.attempt(lambda: cs.Outer(inner=inner)) == [("int_parsing", ("inner", "a"))]
 
 
 @pytest.mark.unit
 def test_strict_rejects_coercion_in_python_and_json_but_a_call_can_relax_it() -> None:
-    assert cs.attempt(lambda: cs.Strict(a="1")) == [("int_type", ("a",))]
+    assert cs.attempt(lambda: cs.Strict.model_validate({"a": "1"})) == [("int_type", ("a",))]
     assert cs.attempt(lambda: cs.Strict.model_validate_json('{"a":"1"}')) == [("int_type", ("a",))]
     assert cs.Strict.model_validate({"a": "1"}, strict=False).a == 1
 
@@ -96,7 +104,7 @@ def test_strict_rejects_coercion_in_python_and_json_but_a_call_can_relax_it() ->
 @pytest.mark.unit
 def test_hide_input_and_validation_error_cause() -> None:
     with pytest.raises(ValidationError) as hidden:
-        cs.Hidden(a="secret")
+        cs.Hidden.model_validate({"a": "secret"})
     assert "secret" not in str(hidden.value)
     assert "input_value" not in str(hidden.value)
     # Only the string form is redacted: the structured forms still carry the raw input.
@@ -107,26 +115,32 @@ def test_hide_input_and_validation_error_cause() -> None:
         cs.Caused(a=1)
     cause = caused.value.__cause__
     assert isinstance(cause, ExceptionGroup)
-    assert [type(e) for e in cause.exceptions] == [ValueError]
+    assert [type(e) for e in cast("ExceptionGroup[Exception]", cause).exceptions] == [ValueError]
 
 
 @pytest.mark.unit
 def test_alias_options_control_validation_dump_and_error_loc() -> None:
-    assert cs.Aliased(FOO=1).model_dump() == {"FOO": 1}
+    assert cs.Aliased.model_validate({"FOO": 1}).model_dump() == {"FOO": 1}
     assert cs.Aliased(foo=1).foo == 1
-    assert cs.attempt(lambda: cs.Aliased(FOO="x")) == [("int_parsing", ("foo",))]
-    assert cs.attempt(lambda: cs.AliasOnly(foo=1)) == [("missing", ("FOO",))]
-    assert cs.attempt(lambda: cs.NameOnly(FOO=1)) == [("missing", ("foo",))]
+    assert cs.attempt(lambda: cs.Aliased.model_validate({"FOO": "x"})) == [
+        ("int_parsing", ("foo",))
+    ]
+    assert cs.attempt(lambda: cs.AliasOnly.model_validate({"foo": 1})) == [("missing", ("FOO",))]
+    assert cs.attempt(lambda: cs.NameOnly.model_validate({"FOO": 1})) == [("missing", ("foo",))]
     assert cs.NameOnly(foo=1).foo == 1
 
 
 @pytest.mark.unit
 def test_both_validation_directions_off_is_a_schema_time_error() -> None:
-    with pytest.raises(PydanticUserError) as caught:
-
+    def define_impossible() -> type[BaseModel]:
         class Impossible(BaseModel):
             model_config = ConfigDict(validate_by_alias=False, validate_by_name=False)
             a: int
+
+        return Impossible
+
+    with pytest.raises(PydanticUserError) as caught:
+        define_impossible()
 
     assert caught.value.code == "validate-by-alias-and-name-false"
 
@@ -150,8 +164,10 @@ def test_temporal_options_apply_to_datetime_but_val_unit_ignores_timedelta() -> 
 
 @pytest.mark.unit
 def test_validate_default_and_attribute_docstrings_and_titles() -> None:
-    assert cs.DefaultsUnchecked().x == "not-an-int"  # defaults are trusted by default
-    assert cs.attempt(cs.DefaultsChecked) == [("int_parsing", ("x",))]
+    assert (
+        cast("object", cs.DefaultsUnchecked().x) == "not-an-int"
+    )  # defaults are trusted by default
+    assert cs.attempt(lambda: cs.DefaultsChecked.model_validate({})) == [("int_parsing", ("x",))]
     assert cs.Documented.model_fields["a"].description == "The a field."
     schema = cs.Titled.model_json_schema()
     assert schema["title"] == "Renamed"
@@ -160,8 +176,8 @@ def test_validate_default_and_attribute_docstrings_and_titles() -> None:
 
 @pytest.mark.unit
 def test_url_preserve_empty_path_changes_the_string_form() -> None:
-    assert str(cs.UrlDrop(u="https://example.com").u) == "https://example.com/"
-    assert str(cs.UrlKeep(u="https://example.com").u) == "https://example.com"
+    assert str(cs.UrlDrop.model_validate({"u": "https://example.com"}).u) == "https://example.com/"
+    assert str(cs.UrlKeep.model_validate({"u": "https://example.com"}).u) == "https://example.com"
 
 
 @pytest.mark.unit
@@ -176,24 +192,26 @@ def test_polymorphic_serialization_and_duck_typing() -> None:
 
 @pytest.mark.unit
 def test_protected_namespace_arbitrary_types_and_inheritance() -> None:
-    with pytest.warns(UserWarning, match="protected namespace 'model_validate'"):
-
+    def define_clash() -> type[BaseModel]:
         class Clash(BaseModel):
             model_validate_x: int = 0
+
+        return Clash
+
+    with pytest.warns(UserWarning, match="protected namespace 'model_validate'"):
+        define_clash()
 
     class Plain:
         pass
 
     with pytest.raises(PydanticSchemaGenerationError):
-
-        class Rejects(BaseModel):
-            a: Plain
+        create_model("Rejects", a=(Plain, ...))
 
     class Accepts(BaseModel):
         model_config = ConfigDict(arbitrary_types_allowed=True)
         a: Plain
 
-    assert cs.attempt(lambda: Accepts(a=1)) == [("is_instance_of", ("a",))]
+    assert cs.attempt(lambda: Accepts.model_validate({"a": 1})) == [("is_instance_of", ("a",))]
 
     class Parent(BaseModel):
         model_config = ConfigDict(extra="forbid", str_to_lower=True)
@@ -206,11 +224,15 @@ def test_protected_namespace_arbitrary_types_and_inheritance() -> None:
 
 @pytest.mark.unit
 def test_removed_v1_config_keys_warn() -> None:
-    with pytest.warns(UserWarning, match="'orm_mode' has been renamed to 'from_attributes'"):
-
+    def define_old() -> type[BaseModel]:
         class Old(BaseModel):
-            model_config = ConfigDict(orm_mode=True)  # type: ignore[typeddict-unknown-key]
+            model_config = cast("ConfigDict", {"orm_mode": True})
             a: int
+
+        return Old
+
+    with pytest.warns(UserWarning, match="'orm_mode' has been renamed to 'from_attributes'"):
+        define_old()
 
 
 @pytest.mark.unit
@@ -231,10 +253,10 @@ def test_validator_pipeline_order_is_decorators_outside_annotated() -> None:
 
 @pytest.mark.unit
 def test_plain_replaces_inner_validation_and_wrap_can_recover() -> None:
-    model = cs.Modes(plain="abc", wrapped="z")  # type: ignore[arg-type]
-    assert model.plain == "abc"  # PlainValidator skipped the int validator entirely
+    model = cs.Modes.model_validate({"plain": "abc", "wrapped": "z"})
+    assert cast("object", model.plain) == "abc"  # PlainValidator skipped the int validator entirely
     assert model.wrapped == -1
-    assert cs.Modes(plain=3, wrapped="4").wrapped == 4
+    assert cs.Modes.model_validate({"plain": 3, "wrapped": "4"}).wrapped == 4
 
 
 @pytest.mark.unit
@@ -251,35 +273,40 @@ def test_failure_signals_become_distinct_error_types() -> None:
 
 @pytest.mark.unit
 def test_omit_and_use_default_control_flow() -> None:
-    control = cs.Control(omitted=[1, 0, 2], defaulted=None)  # type: ignore[arg-type]
+    control = cs.Control.model_validate({"omitted": [1, 0, 2], "defaulted": None})
     assert control.omitted == [1, 2]
     assert control.defaulted == 7
 
 
 @pytest.mark.unit
 def test_validation_info_exposes_earlier_fields_and_mode() -> None:
-    assert cs.Dependent.model_validate({"a": 1, "b": 2}, context={}).b == (
+    python_value = cs.Dependent.model_validate({"a": 1, "b": 2}, context={}).b
+    assert cast("object", python_value) == (
         2,
         "b",
         {"a": 1},
         "python",
     )
-    assert cs.Dependent.model_validate_json('{"a":1,"b":2}', context={}).b[3] == "json"
-    assert cs.attempt(lambda: cs.Dependent(a="x", b=2)) == [("int_parsing", ("a",))]
+    json_value: object = cs.Dependent.model_validate_json('{"a":1,"b":2}', context={}).b
+    assert isinstance(json_value, tuple)
+    assert cast("tuple[object, ...]", json_value)[3] == "json"
+    assert cs.attempt(lambda: cs.Dependent.model_validate({"a": "x", "b": 2})) == [
+        ("int_parsing", ("a",))
+    ]
 
 
 @pytest.mark.unit
 def test_decorator_misuse_raises_user_errors_with_codes() -> None:
+    raw_field_validator: Any = field_validator  # Exercise calls rejected by its overloads.
     with pytest.raises(PydanticUserError) as no_args:
-        field_validator(lambda v: v)  # type: ignore[call-overload]
+        raw_field_validator(int)
     assert no_args.value.code == "decorator-missing-arguments"
 
     with pytest.raises(PydanticUserError) as bad_input:
-        field_validator("a", mode="after", json_schema_input_type=int)
+        raw_field_validator("a", mode="after", json_schema_input_type=int)
     assert bad_input.value.code == "validator-input-type"
 
-    with pytest.raises(PydanticUserError) as unknown:
-
+    def define_unknown() -> type[BaseModel]:
         class Unknown(BaseModel):
             a: int
 
@@ -288,10 +315,14 @@ def test_decorator_misuse_raises_user_errors_with_codes() -> None:
             def check(cls, v: int) -> int:
                 return v
 
+        return Unknown
+
+    with pytest.raises(PydanticUserError) as unknown:
+        define_unknown()
+
     assert unknown.value.code == "decorator-missing-field"
 
-    with pytest.raises(PydanticUserError) as twice:
-
+    def define_twice() -> type[BaseModel]:
         class Twice(BaseModel):
             a: int
 
@@ -303,20 +334,31 @@ def test_decorator_misuse_raises_user_errors_with_codes() -> None:
             def second(self, v: int) -> int:
                 return v
 
+        return Twice
+
+    with pytest.raises(PydanticUserError) as twice:
+        define_twice()
+
     assert twice.value.code == "multiple-field-serializers"
 
 
 @pytest.mark.unit
 def test_after_model_validator_on_a_classmethod_is_deprecated() -> None:
-    with pytest.warns(PydanticDeprecatedSince212):
+    deprecated_after = cast("Callable[[object], object]", model_validator(mode="after"))
 
+    def define_old() -> type[BaseModel]:
         class Old(BaseModel):
             a: int
 
-            @model_validator(mode="after")
+            @deprecated_after
             @classmethod
             def check(cls, model: Old) -> Old:
                 return model
+
+        return Old
+
+    with pytest.warns(PydanticDeprecatedSince212):
+        define_old()
 
 
 @pytest.mark.unit
@@ -363,7 +405,7 @@ def test_union_modes_smart_vs_left_to_right() -> None:
 def test_validate_call_return_validation_and_error_title() -> None:
     @validate_call(validate_return=True)
     def bad_return(x: int) -> int:
-        return "a"  # type: ignore[return-value]
+        return cast("int", "a")  # Simulate an unchecked return crossing the validation boundary.
 
     with pytest.raises(ValidationError) as caught:
         bad_return(1)
@@ -374,6 +416,6 @@ def test_validate_call_return_validation_and_error_title() -> None:
 @pytest.mark.unit
 def test_error_urls_embed_the_minor_version_and_type() -> None:
     with pytest.raises(ValidationError) as caught:
-        cs.Strict(a="1")
-    assert caught.value.errors()[0]["url"] == "https://errors.pydantic.dev/2.14/v/int_type"
+        cs.Strict.model_validate({"a": "1"})
+    assert caught.value.errors()[0].get("url") == "https://errors.pydantic.dev/2.14/v/int_type"
     assert caught.value.error_count() == 1

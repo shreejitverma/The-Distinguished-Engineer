@@ -300,6 +300,7 @@ In a directory that holds only `a.c` and `b.c`, `extglob-probe.sh negation-extgl
 > [!warning] Switch on the same line or in the same function
 > Trigger: `shopt -s extglob; case $f in @(a|b)) ...` on one line, inside an `if` block, or inside the function that uses the pattern.
 > Symptom: `syntax error near unexpected token '('` and a script that stops at that command, because bash parsed the whole command before `shopt` ran (lab).
+> In the matrix, Bash 4.4.23 exits 1 for this `-c` syntax error and the other tested Bash versions exit 2.
 > Fix: put `shopt -s extglob` alone on line 2, right after the shebang, before any function definition; or start bash with `-O extglob` (see [[Shell-Options-shopt]]).
 
 > [!warning] Parsed on, matched off

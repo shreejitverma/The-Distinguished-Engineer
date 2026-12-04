@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import io
-from collections.abc import AsyncIterator
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
@@ -21,6 +20,10 @@ from api_labs.f10_asgi_and_starlette_internals.asgi_http_and_disconnect_event_li
     stream_with_disconnect,
     zero_copy_or_body,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Mapping
+    from pathlib import Path
 
 
 @pytest.mark.unit
@@ -184,10 +187,10 @@ def test_no_extension_copies_the_file_into_a_body_message(tmp_path: Path) -> Non
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_pathsend_completes_the_response_so_a_later_body_raises() -> None:
+async def test_pathsend_completes_the_response_so_a_later_body_raises(tmp_path: Path) -> None:
     cycle = ScriptedHTTPCycle([])
     await cycle.send({"type": "http.response.start", "status": 200, "headers": []})
-    await cycle.send({"type": "http.response.pathsend", "path": "/tmp/blob.bin"})
+    await cycle.send({"type": "http.response.pathsend", "path": str(tmp_path / "blob.bin")})
     with pytest.raises(ConnectionClosed):
         await cycle.send({"type": "http.response.body", "body": b"more", "more_body": False})
     assert [message["type"] for message in cycle.sent] == [
@@ -201,7 +204,7 @@ async def test_pathsend_completes_the_response_so_a_later_body_raises() -> None:
 async def test_httpx_asgi_transport_joins_chunks_and_omits_spec_version() -> None:
     seen: dict[str, object] = {}
 
-    async def app(scope: dict[str, object], receive: Receive, send: Send) -> None:
+    async def app(scope: Mapping[str, object], receive: Receive, send: Send) -> None:
         seen["asgi"] = scope["asgi"]
         await echo_request_body(scope, receive, send)
 

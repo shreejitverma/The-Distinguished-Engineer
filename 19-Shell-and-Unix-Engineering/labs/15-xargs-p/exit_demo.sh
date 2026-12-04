@@ -10,7 +10,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 x=${XARGS:-xargs}
 rm -f "$dir/seen.log" "$dir/slow.done"
 printf '%s\n' "$@" | "$x" -P "$jobs" -n 1 "$here/exit_worker.sh" "$dir" 2>/dev/null
-status=$?
+# rc, not status: status is a read-only special parameter in native zsh.
+rc=$?
 seen=$(sort "$dir/seen.log" | tr '\n' ',')
 if [ -e "$dir/slow.done" ]; then done=yes; else done=no; fi
-printf 'status=%s seen=%s slow_done=%s\n' "$status" "$seen" "$done"
+printf 'status=%s seen=%s slow_done=%s\n' "$rc" "$seen" "$done"

@@ -5,6 +5,7 @@ import copy
 import importlib
 import inspect
 import os
+import subprocess
 import sys
 from collections.abc import Iterator
 from datetime import datetime
@@ -16,7 +17,6 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from mypy import api as mypy_api
 
 from api_labs.f08_openapi_json_schema_and_contracts.sdk_generation import (
     FIXED_CREATED_AT,
@@ -512,8 +512,11 @@ def test_type_checker_rejects_calls_that_violate_the_contract(
     bad.write_text(BAD_CONSUMER, encoding="utf-8")
     monkeypatch.setenv("MYPYPATH", str(sdk.generated.root))
 
-    stdout, stderr, exit_code = mypy_api.run(
+    result = subprocess.run(  # noqa: S603 - Run the installed checker on local files.
         [
+            sys.executable,
+            "-m",
+            "mypy",
             "--config-file=",
             "--strict",
             "--no-incremental",
@@ -526,12 +529,16 @@ def test_type_checker_rejects_calls_that_violate_the_contract(
             sys.executable,
             str(good),
             str(bad),
-        ]
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
     )
 
-    assert stderr == ""
-    assert exit_code == 1
-    errors = [line.removeprefix(f"{tmp_path}/") for line in stdout.splitlines()]
+    assert result.stderr == ""
+    assert result.returncode == 1
+    errors = [line.removeprefix(f"{tmp_path}/") for line in result.stdout.splitlines()]
     assert not [line for line in errors if line.startswith("good_consumer.py")]
     assert (
         'bad_consumer.py:6: error: Argument 1 to "asyncio" has incompatible type "str"; '

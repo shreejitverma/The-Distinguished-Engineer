@@ -91,9 +91,11 @@ On Linux the walk reads `/proc/PID/cmdline` (skipping a leading `busybox`, `rose
 The match yields only a name: `parent_shell` then runs `which` on it, so the job shell is the first binary of that name on `PATH`, not necessarily the ancestor's own binary, and on Linux the first matching ancestor ends the search even when `which` finds nothing, which drops through to `$SHELL` (parallel 20261022 src/parallel, `parent_shell`).
 Measured on the macOS host: from `/bin/sh` (bash 3.2.57) the jobs ran `/run/current-system/sw/bin/sh` (bash 5.3.15), the first `sh` on `PATH`, and from `/bin/zsh` they ran a Nix-profile `zsh` (hand-run, 2026-11-21).
 In the Debian matrix image, `busybox ash` has no `ash` on `PATH`, so jobs ran `$SHELL` instead (hand-run, 2026-11-21).
+Under bats the Debian result differs: that image's parallel 20240222 reads `/proc/PID/cmdline` only up to the first NUL, so the ancestor `busybox ash gp.sh` is seen as `busybox`, which matches no shell name, and the walk continues to the bash that runs bats; `parallel -D init` printed `which bash => shell path /usr/bin/bash`, and lab test 21 asserts `[bash]` for BusyBox ash (2026-12-03).
 With `--fast` the shell is `$PARALLEL_SHELL`, then `dash`, then `/bin/sh`, never the parent (parallel 20261022 src/parallel, option processing).
 The design document lists where the guess fails: when `parallel` is `exec`ed, and when it is the last command of `sh -c`, because several shells `exec` the last command and the shell vanishes from the ancestry; appending `&& true` defeats that (parallel_design(7), "Which shell to use").
 The lab proves the positive case (test 21): started from a script run by the shell under test, with `PARALLEL_SHELL` unset, the job runs in that shell, and the lab's `gp.sh` deliberately does not `exec` for that reason.
+The same trap applies to a script's last command: ksh93u+m 1.0.10 `exec`s it, so with `parallel` last in `gp.sh` the Debian matrix ran ksh93 jobs in bash (`parallel -D init` printed `which bash`); `gp.sh` therefore ends that branch with `parallel ... && true`, after which the jobs ran `/usr/bin/ksh93` (2026-12-03).
 The test identifies the shell family from variables such as `BASH_VERSION`, so it cannot tell `/bin/sh` from another `sh` on `PATH`; the `PATH` lookup above is shown by the hand-run, not by the lab.
 The first hand-run of this note showed the trap live: the tool harness that produced the transcripts runs commands under zsh, so `parallel echo '[{}]' ::: 'a b'` printed `zsh:1: no matches found: [a b]` - zsh treated the unquoted `[a b]` in the command as a glob (hand-run, 2026-11-21; not a lab test).
 
@@ -246,16 +248,17 @@ Cells say whether they are lab-asserted (the lab has an arm for that family, run
 | dash | in the name list; job shell is dash (no `BASH_VERSION` and friends set) | Debian matrix image ran `/usr/bin/dash` from both `sh` and `dash`, and the macOS host ran Homebrew `dash`, hand-run 2026-11-21; `env_parallel.dash` exists |
 | ksh93, mksh | `ksh93`, `mksh`, `lksh`, `pdksh` are in the name list; `env_parallel.ksh`, `.mksh`, `.pdksh` exist | Debian matrix image ran `/usr/bin/ksh93` (from `ksh93` and `ksh`), `/usr/bin/mksh` and `/usr/bin/lksh`, hand-run 2026-11-21; tarball file list |
 | yash, posh | `yash` and `posh` are in the name list; no `env_parallel.yash` or `.posh` ships | posh: Debian matrix image ran `/usr/bin/posh`, hand-run 2026-11-21; yash: listed in the `parent_shell` name list (src/parallel line 7633), not run because neither matrix image has `yash`; tarball file list |
-| BusyBox ash | `ash` is in the name list, but `busybox ash` needs an `ash` name that `which` can find, else `parallel` falls back to `$SHELL`; on Alpine `/bin/ash` exists, but the matrix image has no Perl, so `parallel` cannot run there at all | Debian matrix image: no `ash` on `PATH`, jobs ran `$SHELL` (`/usr/bin/bash` with `SHELL=/bin/bash`), hand-run 2026-11-21; Alpine: `command -v perl` failed |
-| GNU parallel vs moreutils `parallel` | different programs; moreutils rejects `--version` with "illegal option -- -" and a Homebrew install put it first in `PATH` on the lab host | hand-run, 2026-11-21; the lab's `setup` fails unless `parallel --version` starts with `GNU parallel` |
+| BusyBox ash | `ash` is in the name list, but `busybox ash` needs an `ash` name that `which` can find, else `parallel` falls back to `$SHELL`; on Alpine `/bin/ash` exists, but the matrix image has Perl 5.40.4 and no `parallel` package installed, so the lab's GNU tests skip there | Debian matrix image: no `ash` on `PATH`, jobs ran `$SHELL` (`/usr/bin/bash` with `SHELL=/bin/bash`), hand-run 2026-11-21; Alpine: `command -v parallel` failed and `perl -v` reported 5.40.4, 2026-12-03 |
+| GNU parallel vs moreutils `parallel` | different programs; moreutils rejects `--version` with "illegal option -- -" and status 1, takes its arguments after `--` instead of `:::`, and a Homebrew install put it first in `PATH` on the lab host | hand-run, 2026-11-21; lab test 22 asserts which `parallel` is on `PATH` (GNU, moreutils, or none), and tests 1 to 21 skip, with that reason, unless it is GNU parallel |
 | GNU vs BSD/macOS `xargs` | POSIX says run once on empty input without `-r`; macOS `xargs` printed nothing and `parallel` runs zero jobs | POSIX.1-2024 XCU xargs; hand-run and lab test 8 |
-| Perl | 5.8.0 is the declared floor; the lab host used system Perl 5.34.1, the Debian matrix image has Perl 5.40.1, and the Alpine image has none | parallel_design(7) "Old Perl style"; `perl -v` on the host and in the images, 2026-11-21 |
+| Perl | 5.8.0 is the declared floor; the lab host used system Perl 5.34.1, the Debian matrix image has Perl 5.40.1, and the Alpine image has Perl 5.40.4 but no `parallel` | parallel_design(7) "Old Perl style"; `perl -v` on the host and in the images, 2026-11-21 and 2026-12-03 |
 
 ## Worked example
 
 [lab](../labs/15-gnu-parallel/)
 
-The lab runs real GNU parallel 20261022 (unpacked from the GNU tarball) through `gp.sh`, which silences the citation notice and pins `PARALLEL_SHELL=/bin/sh`, from whichever shell the matrix selects through `LAB_SHELL`.
+The lab runs real GNU parallel through `gp.sh`, which silences the citation notice and pins `PARALLEL_SHELL=/bin/sh`, from whichever shell the matrix selects through `LAB_SHELL`: 20261022 (unpacked from the GNU tarball) on the macOS host on 2026-11-21, and the packaged 20240222 in the Debian matrix image.
+Test 22 asserts which `parallel` is first on `PATH`; where it is not GNU parallel (the Alpine image installs none, and on 2026-12-03 the macOS host had only Homebrew's moreutils `parallel` on `PATH`), tests 1 to 21 skip with that reason, and the matrix counts them as skipped, never as passed.
 Two of its helper scripts, verbatim:
 
 ```sh
@@ -299,34 +302,36 @@ Simplified excerpt of the process-group test:
 }
 ```
 
-Captured output of the whole file: `LAB_SHELL=sh bats --timing gnu_parallel.bats` on macOS 27.3 arm64, where `sh` resolved to bash 5.3.15, GNU parallel 20261022, Perl 5.34.1, 2026-11-21 (the only run; the host was heavily loaded):
+Captured output of the whole file: `LAB_SHELL=sh bats --timing gnu_parallel.bats` in the Debian matrix image (aarch64), where `sh` is dash, GNU parallel 20240222, Perl 5.40.1, 2026-12-03.
+An earlier 21-test version of the file also passed on the macOS host with GNU parallel 20261022 (2026-11-21).
 
 ```text
-1..21
-ok 1 -jN gives N job slots: six 2 s jobs under -j3 peak at exactly 3 running in 5324ms
-ok 2 -j1 serializes: two 2 s jobs never overlap in 5209ms
-ok 3 arguments are shell-quoted but the command is not: a glob in the command expands, -q stops that in 6711ms
-ok 4 --dry-run prints the exact shell command line each job would run in 907ms
-ok 5 replacement strings take apart the input: {.} {/} {//} {/.} in 912ms
-ok 6 input is split on newline only (spaces survive) and -0 splits on NUL in 3082ms
-ok 7 -n3 packs three arguments per command line in 3970ms
-ok 8 empty input runs no job at all in 1422ms
-ok 9 {#} and {%} are expanded by parallel, $PARALLEL_SEQ only by the job shell in 1500ms
-ok 10 a job does not inherit parallel's stdin in 1370ms
-ok 11 output is grouped per job by default, mixed by -u, whole-line by --lb in 10806ms
-ok 12 -k prints in input order, not completion order in 7743ms
-ok 13 exit status is the number of failed jobs, capped at 101 in 3043ms
-ok 14 --halt now,fail=1 stops at the first failure and returns that job's status in 1645ms
-ok 15 --timeout kills the job's whole process group and the joblog records signal 15 in 3121ms
-ok 16 SIGTERM to parallel kills the running job's process group, not just the shell in 1161ms
-ok 17 --joblog is TSV with a header, and --resume skips every Seq already logged in 936ms
-ok 18 --retry-failed reruns only the failed Seq, taking the command from the joblog in 902ms
-ok 19 --semaphore with -j1 is a mutex across separate parallel invocations in 5257ms
-ok 20 an unexported shell function is invisible to jobs; bash needs export -f and PARALLEL_SHELL=bash in 1056ms
-ok 21 with PARALLEL_SHELL unset, jobs run in the shell that started parallel in 994ms
+1..22
+ok 1 -jN gives N job slots: six 2 s jobs under -j3 peak at exactly 3 running in 4177ms
+ok 2 -j1 serializes: two 2 s jobs never overlap in 4221ms
+ok 3 arguments are shell-quoted but the command is not: a glob in the command expands, -q stops that in 225ms
+ok 4 --dry-run prints the exact shell command line each job would run in 117ms
+ok 5 replacement strings take apart the input: {.} {/} {//} {/.} in 110ms
+ok 6 input is split on newline only (spaces survive) and -0 splits on NUL in 158ms
+ok 7 -n3 packs three arguments per command line in 116ms
+ok 8 empty input runs no job at all in 105ms
+ok 9 {#} and {%} are expanded by parallel, $PARALLEL_SEQ only by the job shell in 196ms
+ok 10 a job does not inherit parallel's stdin in 119ms
+ok 11 output is grouped per job by default, mixed by -u, whole-line by --lb in 6227ms
+ok 12 -k prints in input order, not completion order in 4162ms
+ok 13 exit status is the number of failed jobs, capped at 101 in 345ms
+ok 14 --halt now,fail=1 stops at the first failure and returns that job's status in 113ms
+ok 15 --timeout kills the job's whole process group and the joblog records signal 15 in 2048ms
+ok 16 SIGTERM to parallel kills the running job's process group, not just the shell in 249ms
+ok 17 --joblog is TSV with a header, and --resume skips every Seq already logged in 168ms
+ok 18 --retry-failed reruns only the failed Seq, taking the command from the joblog in 164ms
+ok 19 --semaphore with -j1 is a mutex across separate parallel invocations in 4286ms
+ok 20 an unexported shell function is invisible to jobs; bash needs export -f and PARALLEL_SHELL=bash in 116ms
+ok 21 with PARALLEL_SHELL unset, jobs run in the shell that started parallel in 111ms
+ok 22 parallel on PATH is GNU parallel, moreutils parallel, or absent, and each is told apart by --version in 74ms
 ```
 
-Hand-run transcripts of the behaviors the tests assert (same host, `PARALLEL_SHELL=/bin/sh`):
+Hand-run transcripts of the behaviors the tests assert (the macOS host with GNU parallel 20261022, 2026-11-21, `PARALLEL_SHELL=/bin/sh`):
 
 ```text
 $ parallel --dry-run echo {} ::: "it's" 'a b'

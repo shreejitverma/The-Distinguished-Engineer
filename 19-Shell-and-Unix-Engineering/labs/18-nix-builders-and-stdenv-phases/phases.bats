@@ -71,6 +71,7 @@ default buildPhase"
 }
 
 @test "the hook list name drops the Hook suffix only: fooHook reads fooHooks" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c '. "$1"; fooHooks="a b"; a() { echo A; }; b() { echo B; }; runHook fooHook' sh "$LIB"
   [ "$status" -eq 0 ]
   [ "$output" = "A
@@ -177,6 +178,7 @@ post-hook" ]
 }
 
 @test "phases after unpackPhase run inside sourceRoot, and dontUnpack leaves the directory alone" {
+  # shellcheck disable=SC2016 # the builder expands PWD when it evaluates the phase
   export buildPhase='basename "$PWD"'
   run_lab "$DEMO"
   [ "$status" -eq 0 ]
@@ -261,21 +263,32 @@ default installPhase"
   esac
 }
 
-@test "set -e stops at the first failing command inside a phase text" {
+@test "set -e stops at the first failing command inside a phase text, except in posh" {
   export buildPhase='false; echo not-reached'
   run_lab "$DEMO"
-  [ "$status" -eq 1 ]
-  case $output in
-    *not-reached*) false ;;
-    *) ;;
+  case $(lab_shell_family) in
+    posh)
+      # posh 0.14.1 does not apply set -e to the commands eval runs, so the build goes on to the end.
+      [ "$status" -eq 0 ]
+      [[ $output == *"not-reached"*"Running phase: fixupPhase"* ]]
+      ;;
+    *)
+      [ "$status" -eq 1 ]
+      case $output in
+        *not-reached*) false ;;
+        *) ;;
+      esac
+      ;;
   esac
 }
 
 # The original reads the phase text with bash's ${!curPhase:-$curPhase}; the model uses eval.
 @test "indirect expansion with a leading bang is a bash feature, so the model uses eval" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'name=val; val=hello; eval "x=\${$name-}"; echo "$x"'
   [ "$status" -eq 0 ]
   [ "$output" = hello ]
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'name=val; val=hello; echo "${!name}"'
   case $(lab_shell_family) in
     bash) [ "$status" -eq 0 ] && [ "$output" = hello ] ;;
@@ -290,6 +303,7 @@ default installPhase"
 }
 
 @test "pattern substitution with // is not in POSIX sh, and dash rejects it" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'v=aXbXc; echo "${v//X/-}"'
   case $(lab_shell_family) in
     bash | zsh | zsh-sh | ksh93) [ "$status" -eq 0 ] && [ "$output" = "a-b-c" ] ;;
@@ -300,13 +314,27 @@ default installPhase"
   esac
 }
 
-@test "command -v prints just the name for a function and a path for an external command" {
-  run_lab_c 'f() { :; }; printf "%s\n" "$(command -v f)" "$(command -v cat)"'
+@test "command -v prints just the name for a function or a built-in and a path for an external command" {
+  # sed is a built-in in no shell of the matrix; cat is one in Alpine's mksh, so command -v prints its bare name there.
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+  run_lab_c 'f() { :; }; printf "%s\n" "$(command -v f)" "$(command -v sed)" "$(command -v cat)"'
   [ "$status" -eq 0 ]
   [ "$(printf '%s\n' "$output" | sed -n 1p)" = f ]
   case $(printf '%s\n' "$output" | sed -n 2p) in
-    /*/cat) ;;
+    /*/sed) ;;
     *) false ;;
+  esac
+  # cat: a path, unless the shell has cat built in, as Alpine's mksh does and Debian's does not.
+  cat_is=$(printf '%s\n' "$output" | sed -n 3p)
+  cat_builtin=no
+  if [ "$(lab_shell_family)" = mksh ]; then
+    run_lab_c 'whence -v cat'
+    [ "$status" -eq 0 ]
+    if [ "$output" = "cat is a shell builtin" ]; then cat_builtin=yes; fi
+  fi
+  case $cat_builtin in
+    yes) [ "$cat_is" = cat ] ;;
+    *) [[ $cat_is == /*/cat ]] ;;
   esac
 }
 

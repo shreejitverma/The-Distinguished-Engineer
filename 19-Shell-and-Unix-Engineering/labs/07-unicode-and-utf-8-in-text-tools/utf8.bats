@@ -178,7 +178,14 @@ decode() {
   run "$PROBE" width C.UTF-8 zz
   [ "$status" -eq 2 ]
   run "$PROBE" mbmax no_SUCH.UTF-8
-  [ "$status" -eq 2 ]
+  case $output in
+    libc=other*)
+      # musl, the only other libc in the matrix, accepts any locale name and gives it UTF-8 ctype
+      [ "$status" -eq 0 ]
+      [ "$output" = "libc=other mb_cur_max=4" ]
+      ;;
+    *) [ "$status" -eq 2 ] ;;
+  esac
 }
 
 @test "the awk validator applies the RFC 3629 table and reports the first bad offset" {
@@ -271,7 +278,14 @@ decode() {
   [ "$(keyval locale)" = C ]
   [ "$(keyval len)" = 5 ]
   [ "$(keyval pad)" = bytes ]
-  [ "$(keyval prec)" = bytes ]
+  case $family:$("$PROBE" mbmax C) in
+    zsh*:libc=glibc*)
+      # glibc's C locale cannot decode bytes above 0x7F; zsh's printf stops counting at the first
+      # such byte and copies the rest of the argument, so '%.1s' prints all 3 bytes of e-acute x
+      [ "$(keyval prec)" = "other(3)" ]
+      ;;
+    *) [ "$(keyval prec)" = bytes ] ;;
+  esac
   export LC_ALL=C.UTF-8
   run_lab "$SHPROBE"
   [ "$status" -eq 0 ]
@@ -410,10 +424,10 @@ decode() {
   cbytes=$(printf '%s\n' "$CAFE" | LC_ALL=C sed 's/./x/g')
   [ "$cbytes" = xxxxx ]
   case $(flavor sed) in
-    gnu | bsd)
+    gnu | bsd | busybox)
       [ "$utf8" = xxxx ]
       ;;
-    busybox | uutils)
+    uutils)
       [ "$utf8" = xxxx ] || [ "$utf8" = xxxxx ]
       ;;
     *) false ;;
@@ -428,7 +442,12 @@ decode() {
       # macOS sed stops with "illegal byte sequence" and prints nothing
       [ "$bad" = "" ]
       ;;
-    busybox | uutils)
+    busybox)
+      # BusyBox sed on musl: the C library's regexec finds no match on a line with an invalid
+      # sequence, so not even the valid a and b are replaced and the line passes through unchanged
+      [ "$bad" = "61 ff 62 0a" ]
+      ;;
+    uutils)
       [ "$bad" = "78 ff 78 0a" ] || [ "$bad" = "78 78 78 0a" ] || [ "$bad" = "" ]
       ;;
     *) false ;;

@@ -18,6 +18,7 @@ import anyio.to_thread
 import httpx
 import pytest
 
+from api_labs.f12_asgi_servers_and_async_runtime import cpu_offload
 from api_labs.f12_asgi_servers_and_async_runtime.cpu_offload import (
     best_of,
     build_app,
@@ -311,3 +312,26 @@ def test_interpreter_pool_executor_exists_from_3_14_and_runs_on_separate_gils() 
 
         assert best_of(parallelism, at_least=2.0) > 2.0
     assert results == {spin(SPIN_N)}
+
+
+@pytest.mark.unit
+def test_benchmark_reports_all_three_offload_strategies() -> None:
+    rows = cpu_offload.run_benchmark(records=3, requests=3, concurrency=2, workers=1)
+    assert [row.strategy for row in rows] == ["inline", "thread", "process"]
+    assert all((row.requests, row.concurrency) == (3, 2) for row in rows)
+    assert all(0 < row.p50_ms <= row.max_ms for row in rows)
+    header, *results = cpu_offload.format_rows(rows).splitlines()
+    assert header.split() == [
+        "strategy",
+        "reqs",
+        "conc",
+        "wall_s",
+        "p50_ms",
+        "max_ms",
+        "loop_gap_ms",
+    ]
+    assert [row.split()[:3] for row in results] == [
+        ["inline", "3", "2"],
+        ["thread", "3", "2"],
+        ["process", "3", "2"],
+    ]

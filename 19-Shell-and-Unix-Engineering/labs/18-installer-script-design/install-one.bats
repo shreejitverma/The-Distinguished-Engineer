@@ -93,13 +93,37 @@ stub() {
   assert_clean
 }
 
+# path_without_sha256: print a one-directory PATH that links every command on PATH, first match
+# wins as in a PATH search, except sha256sum, shasum and openssl. An empty PATH would hide them too,
+# but yash runs a regular built-in such as [ or printf only when PATH finds a command of that name,
+# so under yash an empty PATH breaks the installer before it reaches its hash-tool check.
+path_without_sha256() {
+  local fake="$BATS_TEST_TMPDIR/no-sha256-path" dir entry name
+  local -a dirs links
+  mkdir "$fake"
+  IFS=: read -r -a dirs <<<"$PATH"
+  for dir in "${dirs[@]}"; do
+    [ -d "$dir" ] || continue
+    links=()
+    for entry in "$dir"/*; do
+      name=${entry##*/}
+      case $name in sha256sum | shasum | openssl) continue ;; *) ;; esac
+      [ -x "$entry" ] && [ ! -e "$fake/$name" ] && [ ! -L "$fake/$name" ] || continue
+      links+=("$entry")
+    done
+    [ "${#links[@]}" -eq 0 ] || ln -s "${links[@]}" "$fake/"
+  done
+  printf '%s\n' "$fake"
+}
+
 @test "with no SHA-256 tool the install exits 4 before taking the lock" {
-  empty="$BATS_TEST_TMPDIR/empty-path"
-  mkdir "$empty"
+  no_sha=$(path_without_sha256)
+  [ ! -e "$no_sha/sha256sum" ] && [ ! -e "$no_sha/shasum" ] && [ ! -e "$no_sha/openssl" ]
+  [ -e "$no_sha/mkdir" ] # the rest of the userland is still there
   lab_shell_words
   shell_path=$(command -v "${LAB_SHELL_WORDS[0]}")
-  # An empty PATH hides sha256sum, shasum and openssl; the shell is started by absolute path.
-  run_lab_c 'PATH=$1; export PATH; shift; exec "$@"' _ "$empty" \
+  # The shell is started by absolute path, then sees only the PATH without the hash tools.
+  run_lab_c 'PATH=$1; export PATH; shift; exec "$@"' _ "$no_sha" \
     "$shell_path" "${LAB_SHELL_WORDS[@]:1}" "$installer" install "$payload" "$prefix" "$digest"
   [ "$status" -eq 4 ]
   [ ! -e "$target" ]

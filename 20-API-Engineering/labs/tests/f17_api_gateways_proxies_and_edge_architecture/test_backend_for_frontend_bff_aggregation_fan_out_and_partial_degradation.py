@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import anyio
 import anyio.lowlevel
@@ -37,6 +37,7 @@ def hang(trace: list[str], name: str) -> Call:
         trace.append(f"{name}:start")
         try:
             await anyio.sleep_forever()
+            raise AssertionError("sleep_forever returned")
         finally:
             trace.append(f"{name}:cancelled")
 
@@ -50,8 +51,8 @@ def boom(exc: Exception) -> Call:
     return call
 
 
-def optional(deadline_s: float, **kwargs: float) -> Policy:
-    return Policy(deadline_s=deadline_s, fallback={"fallback": True}, **kwargs)
+def optional(deadline_s: float, *, hedge_after_s: float | None = None) -> Policy:
+    return Policy(deadline_s=deadline_s, fallback={"fallback": True}, hedge_after_s=hedge_after_s)
 
 
 async def get_home(
@@ -203,7 +204,7 @@ async def test_fallback_is_copied_so_mutating_one_page_cannot_corrupt_the_next()
     first = await fan_out(calls, policies, total_deadline_s=1.0)
     items = first.data["recs"]["items"]
     assert isinstance(items, list)
-    items.append("poison")
+    cast("list[object]", items).append("poison")
     second = await fan_out(calls, policies, total_deadline_s=1.0)
     assert second.data["recs"] == {"items": []}
     assert shared == {"items": []}

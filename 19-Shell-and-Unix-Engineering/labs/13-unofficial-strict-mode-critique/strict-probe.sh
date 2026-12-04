@@ -128,7 +128,7 @@ EOF
     # Control: without pipefail, a reader that exits early is harmless.
     control=$(
       set -e
-      yes | head -n 1 >/dev/null
+      { yes | head -n 1 >/dev/null; } 2>/dev/null
       printf 'survived'
     )
     printf 'control=<%s>\n' "$control"
@@ -138,14 +138,14 @@ EOF
       # shellcheck disable=SC3040 # pipefail is feature-detected
       pf_status=$(
         set -o pipefail
-        yes | head -n 1 >/dev/null
+        { yes | head -n 1 >/dev/null; } 2>/dev/null
         printf '%s' "$?"
       )
       # shellcheck disable=SC3040 # pipefail is feature-detected
       pf_out=$(
         set -e
         set -o pipefail
-        yes | head -n 1 >/dev/null
+        { yes | head -n 1 >/dev/null; } 2>/dev/null
         printf 'survived'
       )
       printf 'pipefail=on status=%s errexit_out=<%s>\n' "$pf_status" "$pf_out"

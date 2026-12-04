@@ -304,18 +304,18 @@ The generic builder is a bash program; the portable part is the model of it in t
 | macOS bash 3.2.57 (`/bin/bash`) | yes, measured | value | substitutes | refuses: "Detected Bash version that isn't supported by Nixpkgs (3.2.57(1)-release)"; also `local -n` is "invalid option", `;&` is a syntax error, `shopt inherit_errexit` is "invalid shell option name", `exec {fd}<` fails, measured |
 | bash 5.3 | yes, measured | value | substitutes | the supported shell |
 | zsh 5.9.2 (native) | yes, measured; the library runs `setopt sh_word_split` because native zsh does not split unquoted parameters | "bad substitution" | substitutes | not supported |
-| zsh `--emulate sh` 5.9.2 | not run under it | "bad substitution", measured | substitutes, measured | not supported |
+| zsh `--emulate sh` 5.9.2; 5.9 in the matrix | yes, shell matrix (2026-12-03) | "bad substitution", measured | substitutes, measured | not supported |
 | dash 0.5.13.5 (Homebrew); Debian dash 0.5.12 | yes, measured on 0.5.13.5 | "Bad substitution" (both, measured) | "Bad substitution" (both, measured) | fails at the first `[[`: `[[: not found` |
 | ksh93u+ 2012-08-01 (macOS `/bin/ksh`) | yes, measured | the variable's name, not its value | substitutes | not supported |
-| ksh93u+m 1.0.10 (Debian) | not run under it | the variable's name, not its value, measured | substitutes, measured | not supported |
-| mksh R59 (Debian 2025/04/26, Alpine 2020/10/31) | not run under it | the variable's name, not its value, measured | substitutes, measured | not supported |
-| yash 2.58.1 (Alpine) | not run under it | a syntax error ("invalid character" in the parameter expansion), measured | substitutes, measured | not supported |
-| posh 0.14.1 (Debian) | not run under it | "bad substitution", measured | "bad substitution", measured | not supported |
-| BusyBox ash 1.37.0 (Alpine, Debian) | not run under it | "syntax error: bad substitution", measured | substitutes, measured | not supported |
+| ksh93u+m 1.0.10 (Debian) | yes, shell matrix (2026-12-03) | the variable's name, not its value, measured | substitutes, measured | not supported |
+| mksh R59 (Debian 2025/04/26, Alpine 2020/10/31) | yes, shell matrix (2026-12-03); Alpine's build has `cat` as a built-in, so `command -v cat` prints `cat` there | the variable's name, not its value, measured | substitutes, measured | not supported |
+| yash 2.58.1 (Alpine) | yes, shell matrix (2026-12-03) | a syntax error ("invalid character" in the parameter expansion), measured | substitutes, measured | not supported |
+| posh 0.14.1 (Debian) | yes, shell matrix (2026-12-03), with two posh-specific results: an empty `"$@"` under `set -u` aborts with `@: parameter not set` (so `runHook` loops with `for _rh_h; do`), and `set -e` does not apply to commands run by `eval`, so a failing phase text keeps going | "bad substitution", measured | "bad substitution", measured | not supported |
+| BusyBox ash 1.37.0 (Alpine, Debian) | yes, shell matrix (2026-12-03) | "syntax error: bad substitution", measured | substitutes, measured | not supported |
 
 Utility notes: inside a Nix build the toolset is the GNU one named in the manual's "Tools provided by stdenv" (GNU coreutils, findutils, diffutils, sed, grep, awk, tar, make, bash, patch), so GNU-only options are safe there; `find -executable` measured as unsupported by macOS `find`, `cp --reflink=auto` and `tar --warning=no-timestamp` are GNU options in the `setup.sh` text, and uutils and BusyBox are not part of the stdenv toolset.
 The `${!name}` and `//` cells for the container shells were measured once with `sh -c` one-liners in the shell matrix's Debian 13 and Alpine 3.22 images (2026-11-28); the lab's per-family assertions for `${!name}` and `//` assert exactly these results, and ksh93u+m gives the same name-not-value answer as ksh93u+ 2012.
-The "not run under it" rows mean that only the two one-liner results are measured for those shells; the full lab suite was run only under the shells listed in the numbers table.
+The full lab suite also passes under every shell of both matrix images (Debian 13 and Alpine 3.22, 2026-12-03), with the posh and Alpine mksh differences above asserted per family.
 
 ## Worked example
 
@@ -328,7 +328,7 @@ runHook() {
   _rh_name=$1
   set -- $_rh_list
   _callImplicitHook "$_rh_name" || return $?
-  for _rh_h in "$@"; do
+  for _rh_h; do
     _callHook "$_rh_h" || return $?
   done
   return 0
@@ -386,7 +386,7 @@ failure-hook-ran
 status=3
 ```
 
-The 24 tests cover: default order and the three off-by-default phases, `printPhases`, hook text and hook functions and the `fooHook` to `fooHooks` naming rule, a phase override with and without `runHook`, variable-over-function precedence, `dontBuild=0` still skipping and `dontBuild=` not skipping, `doCheck=0` enabling checks, `return` inside hook text, `cd` into `sourceRoot` and `dontUnpack`, `preBuildPhases` and `postPhases` insertion, `phases` splitting, rejection of a phase name containing `;`, `buildCommand`, failure and success exit hooks, `set -e` inside phase text, `${!x}` and `${v//a/b}` per shell family, `command -v` output for functions, and that the library runs under whichever shell the matrix selects.
+The 24 tests cover: default order and the three off-by-default phases, `printPhases`, hook text and hook functions and the `fooHook` to `fooHooks` naming rule, a phase override with and without `runHook`, variable-over-function precedence, `dontBuild=0` still skipping and `dontBuild=` not skipping, `doCheck=0` enabling checks, `return` inside hook text, `cd` into `sourceRoot` and `dontUnpack`, `preBuildPhases` and `postPhases` insertion, `phases` splitting, rejection of a phase name containing `;`, `buildCommand`, failure and success exit hooks, `set -e` inside phase text (ignored by posh inside `eval`), `${!x}` and `${v//a/b}` per shell family, `command -v` output for functions, external commands and Alpine mksh's built-in `cat`, and that the library runs under whichever shell the matrix selects.
 
 ## Pitfalls
 

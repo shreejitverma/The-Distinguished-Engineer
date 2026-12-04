@@ -3,7 +3,7 @@
 #
 # Usage:
 #   holes.sh compile SRC OUT          build the C probe with "${CC:-cc}"
-#   holes.sh impl UTIL                print gnu, uutils, busybox, or bsd for dd or cp
+#   holes.sh impl UTIL                print gnu, uutils, busybox, or bsd for dd, cp, or cat
 #   holes.sh extend FILE BYTES        dd if=/dev/null seek=BYTES: set the size by ftruncate
 #   holes.sh extend-notrunc FILE BYTES   the same with conv=notrunc
 #   holes.sh zeros-sparse FILE KIB    dd conv=sparse from /dev/zero

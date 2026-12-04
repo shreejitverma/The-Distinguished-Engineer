@@ -140,7 +140,20 @@ setup() {
       [ "$status" -eq 0 ]
       [ "$output" = "nomatch" ]
       ;;
-    dash | zsh | zsh-sh | ksh93 | mksh | posh)
+    dash)
+      # Upstream dash defaults to libc fnmatch() (Alpine musl fnmatch runs in linear time);
+      # Debian and Homebrew build dash with --disable-fnmatch, whose recursive pmatch() backtracks.
+      lab_shell_words
+      dash_bin=$(command -v "${LAB_SHELL_WORDS[0]}")
+      if perl -0777 -ne 'exit(/fnmatch\0/ ? 0 : 1)' "$dash_bin"; then
+        [ "$status" -eq 0 ]
+        [ "$output" = "nomatch" ]
+      else
+        [ "$status" -eq 152 ]
+        [ "$output" = "" ]
+      fi
+      ;;
+    zsh | zsh-sh | ksh93 | mksh | posh)
       # killed by SIGXCPU (24): 128 + 24
       [ "$status" -eq 152 ]
       [ "$output" = "" ]

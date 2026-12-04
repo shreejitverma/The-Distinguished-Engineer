@@ -462,15 +462,12 @@ d>
 <e>" ]
       ;;
     none | 4.[0-3])
+      # Every shell parses and runs one command at a time, so even mksh and posh, which have no
+      # process substitution, stop at the version guard before reaching the mapfile line.
       case $(lab_shell_family) in
-        bash | zsh | zsh-sh | yash | busybox | ksh93 | dash)
+        bash | zsh | zsh-sh | yash | busybox | ksh93 | dash | mksh | posh)
           [ "$status" -eq 2 ]
           [ "$output" = "read-records.sh: needs bash 4.4 or later" ]
-          ;;
-        mksh | posh)
-          # these may reject the whole file at parse time (no process substitution)
-          [ "$status" -ne 0 ]
-          [[ $output != *records* ]]
           ;;
         *) false ;;
       esac

@@ -8,6 +8,7 @@ case $0 in
   */*) here=${0%/*} ;;
   *) here=. ;;
 esac
+# shellcheck source=SCRIPTDIR/pathlib.sh
 . "$here/pathlib.sh"
 
 audit_seen=:

@@ -1,6 +1,17 @@
 # shellcheck shell=bash
 # Helpers shared by the SSH lab tests. Load with: load helpers
 
+# need_openssh TOOL...: skip the test, naming what is missing, when an OpenSSH program it drives is not on PATH.
+# Every assertion here is about the real OpenSSH, so there is no substitute to fall back to; a skip is
+# counted apart from passes by bats and by run-matrix.sh, so a host without OpenSSH never reads as green.
+need_openssh() {
+  local tool missing=
+  for tool; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+  done
+  [ -z "$missing" ] || skip "OpenSSH is not installed here (missing:$missing)"
+}
+
 # ssh_version_major_minor: print "MAJOR MINOR" of the ssh on PATH, from its ssh -V line (OpenSSH_9.6p1 -> "9 6").
 ssh_version_major_minor() {
   local line
@@ -81,6 +92,7 @@ kv() {
         printf '%s\n' "${line#*=}"
         return 0
         ;;
+      *) ;;
     esac
   done <<<"$output"
   return 1

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     from hypothesis.strategies import SearchStrategy
     from schemathesis import APIOperation, Case
+    from schemathesis.generation.feedback import FeedbackSources
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 API_KEYS = frozenset({"tenant-a:EXAMPLE-NOT-A-REAL-KEY"})
@@ -181,7 +182,14 @@ def build_app(*, fixed: bool, document_400: bool = True) -> FastAPI:
     return app
 
 
-def load_schema(app: ASGIApp, *, phases: tuple[str, ...], max_examples: int, seed: int) -> Any:
+def load_schema(
+    app: ASGIApp,
+    *,
+    phases: tuple[str, ...],
+    max_examples: int,
+    seed: int,
+    hooks: tuple[Callable[..., object], ...] = (),
+) -> Any:
     """Load the app's OpenAPI document with a hermetic, deterministic Schemathesis config."""
     all_phases = ("examples", "coverage", "fuzzing", "stateful")
     config = schemathesis.Config.from_dict(  # pyright: ignore[reportUnknownMemberType]
@@ -196,7 +204,10 @@ def load_schema(app: ASGIApp, *, phases: tuple[str, ...], max_examples: int, see
             "phases": {name: {"enabled": name in phases} for name in all_phases},
         }
     )
-    return schemathesis.openapi.from_asgi("/openapi.json", app, config=config)
+    schema: Any = schemathesis.openapi.from_asgi("/openapi.json", app, config=config)
+    for hook in hooks:
+        schema.hook(hook)
+    return schema
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,10 +219,15 @@ class Finding:
 
 
 def run_engine(
-    app: ASGIApp, *, phases: tuple[str, ...], max_examples: int = 50, seed: int = 1
+    app: ASGIApp,
+    *,
+    phases: tuple[str, ...],
+    max_examples: int = 50,
+    seed: int = 1,
+    hooks: tuple[Callable[..., object], ...] = (),
 ) -> list[Finding]:
     """Run the Schemathesis engine (what `schemathesis run` drives) and collect failed checks."""
-    schema = load_schema(app, phases=phases, max_examples=max_examples, seed=seed)
+    schema = load_schema(app, phases=phases, max_examples=max_examples, seed=seed, hooks=hooks)
     found: set[Finding] = set()
     for event in from_schema(schema).execute():
         if isinstance(event, events.FatalError):
@@ -232,11 +248,17 @@ def search_settings(max_examples: int) -> settings:
 
 
 def minimal_failing_case(
-    app: ASGIApp, path: str, method: str, *, max_examples: int = 500
+    app: ASGIApp,
+    path: str,
+    method: str,
+    *,
+    max_examples: int = 500,
+    feedback: FeedbackSources | None = None,
+    hooks: tuple[Callable[..., object], ...] = (),
 ) -> FuzzCase:
     """Search one operation for a `500` and return the case Hypothesis shrinks it to."""
-    schema = load_schema(app, phases=("fuzzing",), max_examples=max_examples, seed=1)
-    strategy: SearchStrategy[FuzzCase] = schema[path][method].as_strategy()
+    schema = load_schema(app, phases=("fuzzing",), max_examples=max_examples, seed=1, hooks=hooks)
+    strategy: SearchStrategy[FuzzCase] = schema[path][method].as_strategy(feedback=feedback)
 
     def answers_500(case: FuzzCase) -> bool:
         return case.call().status_code == 500

@@ -20,6 +20,7 @@ else
   # shellcheck disable=SC3040 # probing for a "posix" option is the point
   case $( (set -o) 2>/dev/null) in
     *posix*) set -o posix ;;
+    *) ;;
   esac
 fi
 
@@ -100,6 +101,7 @@ for ac_option; do
   ac_optarg=
   case $ac_option in
     *=*) ac_optarg=${ac_option#*=} ;;
+    *) ;;
   esac
   case $ac_option in
     -help | --help | -h) ac_init_help=: ;;
@@ -121,6 +123,7 @@ for ac_option; do
       ac_useropt=${ac_useropt%%=*}
       case $ac_useropt in
         '' | *[!-+._A-Za-z0-9]*) as_fn_error 1 "invalid feature name: '$ac_useropt'" ;;
+        *) ;;
       esac
       ac_useropt=$(printf '%s\n' "$ac_useropt" | sed 's/[-+.]/_/g')
       case $ac_user_opts in
@@ -138,6 +141,7 @@ Try '$0 --help' for more information" ;;
       ac_envvar=${ac_option%%=*}
       case $ac_envvar in
         '' | [0-9]* | *[!_A-Za-z0-9]*) as_fn_error 1 "invalid variable name: '$ac_envvar'" ;;
+        *) ;;
       esac
       eval "$ac_envvar=\$ac_optarg"
       # shellcheck disable=SC2163 # exporting the variable that the name selects is the point

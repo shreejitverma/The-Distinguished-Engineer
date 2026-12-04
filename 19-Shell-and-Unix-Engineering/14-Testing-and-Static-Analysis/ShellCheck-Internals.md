@@ -121,6 +121,7 @@ The first match wins (`AnalyzerLib.hs`, `determineShell`; `Checker.hs`, `shellFr
 
 `shellForExecutable` maps `sh` to Sh, `bash` and `bats` to Bash, `dash` and `ash` to Dash, `ksh`, `ksh88`, `ksh93`, and `oksh` to Ksh, and `busybox`, `busybox sh`, and `busybox ash` to BusyboxSh (`Data.hs`).
 A second, stricter test runs at parse time (`Parser.hs`, `readScriptFile`): a shebang whose interpreter starts with `sh`, `ash`, `dash`, `busybox sh`, `bash`, `bats`, `ksh`, or `oksh` is good, one that starts with `awk`, `csh`, `expect`, `fish`, `perl`, `python`, `python3`, `ruby`, `tcsh`, or `zsh` is bad (SC1071 as an error, and the rest of the file is skipped), and anything else raises SC1008 and carries on.
+`oksh` joined both lists in commit 944d879 ("Recognize "oksh" executable name as ksh", 2024-11-11), first released in v0.11.0, so ShellCheck 0.10.0 (the Debian 13 and Alpine 3.22 package) still answers `#!/bin/oksh` with SC1008, which the lab asserts by version.
 The two lists disagree on purpose or by accident in two places the lab pins down: `#!/bin/busybox ash` is accepted by the dialect table but fails the parse-time test with SC1008, and `#!/bin/ash` is accepted but draws SC2187.
 For a shebang such as `#!/bin/mksh`, SC1008 is raised, the dialect lookup finds nothing, and the analysis proceeds as Bash, so the findings describe a dialect the script does not use.
 
@@ -285,7 +286,8 @@ The cells for the shell columns are the two probes in the lab (`probe.sh ifs-spl
 | GNU, BSD and macOS, BusyBox, and uutils utilities | not involved: ShellCheck is one binary that never runs the script or its commands | `lint-shell.sh` needs only POSIX `find -type f` and `LC_ALL=C sort`; lab tests 27 and 28 (a stub `shellcheck` and usage errors) need no ShellCheck, while tests 25 and 26 need a real one, which the matrix images do not install, so as of 2026-11 those two have run only on the macOS host | not applicable |
 
 Two portability facts sit outside the table.
-The matrix images do not install ShellCheck at all (the Alpine and Debian Dockerfiles list no such package), and Debian trixie's package is 0.10.0 against the 0.11.0 the gate pins, so any lab assertion about ShellCheck behavior must hold for 0.9.0 or newer, which is what the lab's own version test requires.
+The Debian matrix image installs Debian trixie's ShellCheck 0.10.0, against the 0.11.0 the gate pins, and the Alpine image installs none (Alpine 3.22 does package 0.10.0), so any lab assertion about ShellCheck behavior must hold for 0.9.0 or newer, which is what the lab's own version test requires, or branch on the version, as the `oksh` row does.
+Where ShellCheck is missing, each test that needs it asserts instead that the shell under test cannot find it, and the `lint-shell.sh` tests assert the driver's `shellcheck not found on PATH` and exit status 2.
 The dialect names a script declares are about the interpreter that will run it, and the table shows why that matters: a script that relies on `echo hi | read -r v` setting `v` is correct under ksh93 and native zsh and silently wrong under bash, dash, mksh, yash, posh, BusyBox ash, and `zsh --emulate sh`, and ShellCheck only warns for the dialect you told it.
 
 ## Worked example
@@ -390,7 +392,7 @@ ok 2 the exit status separates clean, findings, unreadable input, bad usage, and
 ok 3 a syntax error stops the analysis: only parse codes appear until the script parses
 ok 4 a zsh shebang is refused with SC1071 and not analyzed, and a shell directive overrides it
 ok 5 the dialect comes from a shell directive, the shebang, then the extension, and -s beats the shebang
-ok 6 only sh, ash, dash, bash, ksh, oksh, bats and busybox sh are accepted as shebang interpreters
+ok 6 only sh, ash, dash, bash, ksh, oksh (from 0.11.0), bats and busybox sh are accepted as shebang interpreters
 ok 7 a directive before the first command is file-wide
 ok 8 a later directive covers one AND-OR list: a && b is covered, a; b only its first command
 ok 9 a directive in front of an elif is a parse error, because directives bind to whole commands
@@ -431,7 +433,10 @@ I ran the bats file four times on one host with one shell family.
 The first run failed 15 of 27 tests, mostly because of the `finding` bug above.
 The second run failed 1 of 27, a fixture that bats itself had rewritten (see Pitfalls).
 The third run passed 27 of 27, and the fourth passed 28 of 28 after I added the shebang-table test.
-No other shell has run the bats suite yet, and no ShellCheck other than 0.11.0 has run it; a fifth host run during review passed 28 of 28 again, and `probe.sh` alone has since been run under every shell in the Debian and Alpine matrix images with the values in the Portability table.
+A fifth host run during review passed 28 of 28 again, and `probe.sh` alone has since been run under every shell in the Debian and Alpine matrix images with the values in the Portability table.
+On 2026-12-04 the whole suite passed 28 of 28 under every shell of both matrix images, with ShellCheck 0.10.0 on Debian and the absence assertions on Alpine.
+ShellCheck 0.12.0 (released 2026-12-02) changed one result: "fix(bats): treat run as setting status, output and lines" (commit 2be06cc, first in v0.12.0) makes any script that calls `run` count `status`, `output` and `lines` as assigned, so the plain-script half of the test "ShellCheck knows the variables that bats' run sets ..." now expects no SC2154 from 0.12.0 on; the suite passes 28 of 28 on the macOS host with both 0.11.0 and 0.12.0 (2026-12-04).
+That run found two portability bugs the macOS host had hidden: native zsh refused `lint-shell.sh` with `read-only variable: status`, because `status` is a read-only special parameter there (the driver now names its variable `rc`), and the `oksh` expectation held only for 0.11.0 and later.
 
 ## Pitfalls
 

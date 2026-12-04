@@ -193,9 +193,19 @@ shell_bin() {
       fi
       ;;
     ksh93)
-      # ksh93u+m 1.0.10 aborts ("realloc(): invalid pointer", 134); ksh93u+ 2012 runs the file.
+      # ksh93u+m 1.0.10 corrupts its heap on this path, so the outcome depends on the heap layout,
+      # which the size of the environment changes: a matrix run aborted ("realloc(): invalid pointer",
+      # 134), while a 2026-12-03 run under bats ran the file cleanly; a hand-run with `"$1"` instead of
+      # `$("$1")` aborted, or hit SIGSEGV after the script ran. Either measured outcome is accepted here.
+      # ksh93u+ 2012 runs the file.
       case $(lab_shell_version) in
-        *93u+m*) [ "$last" = status=134 ] ;;
+        *93u+m*)
+          case $last in
+            status=0) [ "$output" = "ran-as-shell-script"$'\n'"status=0" ] ;;
+            status=134) [[ $output == *"realloc(): invalid pointer"* ]] ;;
+            *) false ;;
+          esac
+          ;;
         *) [ "$output" = "ran-as-shell-script"$'\n'"status=0" ] ;;
       esac
       ;;

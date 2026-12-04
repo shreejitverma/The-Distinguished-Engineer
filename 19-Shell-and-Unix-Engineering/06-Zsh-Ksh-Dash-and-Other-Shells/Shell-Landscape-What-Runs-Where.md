@@ -137,11 +137,11 @@ What "a shell" means is left open, and every implementation answers differently 
 | :--- | :--- | :--- |
 | bash 5.3 | `shell_execve` in `execute_cmd.c` samples `HASH_BANG_BUFSIZ` (128) bytes, then calls `reset_parser`, `initialize_subshell`, builds `args[0] = shell_name`, and longjmps to `subshell_top_level`: the forked child interprets the file in place, with no second `execve`, and stays bash even when started as `sh` | `check_binary_file` on the sample; message `cannot execute binary file`, status 126 |
 | dash 0.5.12 | `tryexec` in `src/exec.c`: if `execve` fails with `ENOEXEC` and `cmd != path_bshell`, it rebuilds `argv` as `/bin/sh cmd ...` and repeats, so the script runs under whatever `/bin/sh` is | None upstream; Debian patch 0007 adds `file_is_binary`, which reads at most 128 bytes and rejects the file if a control byte (0 to 8, 16 to 31 except ESC, or DEL) appears before the first newline |
-| BusyBox ash 1.37 | `tryexec` in `shell/ash.c`: on `ENOEXEC` it sets `cmd = bb_busybox_exec_path` and retries; the source comment quotes the POSIX rule and says to "just call ourselves" instead of the user's shell or `/bin/sh` | None found in `tryexec` |
+| BusyBox ash 1.37 | `tryexec` in `shell/ash.c`: on `ENOEXEC` it sets `cmd = bb_busybox_exec_path` and retries; the source comment quotes the POSIX rule and says to "just call ourselves" instead of the user's shell or `/bin/sh`; Debian's build sets no `BB_ASH_VERSION`, so the lab identifies the re-executed shell there by `/proc/$$/exe` (`/usr/bin/busybox`, shell matrix) | None found in `tryexec` |
 | zsh 5.9 | `zexecve` in `Src/exec.c`: on `ENOEXEC` or `ENOENT` it reads `POUNDBANGLIMIT` (128) bytes; for a `#!` line it runs the interpreter itself; for no `#!` it applies a binary check (the file is binary when the sample holds a NUL and no newline-terminated line containing a lowercase letter, `$`, or a backtick comes before that NUL; the source comment says "This is consistent with FreeBSD sh") and then calls `execve("/bin/sh", ...)` with a hard-coded path | The NUL check; "bad interpreter" and `_exit(126)` for a shebang line that cannot be handled |
 | mksh | `scriptexec` in `exec.c`: in full builds (not `MKSH_SMALL`) it reads the file itself and handles a `#!` line; otherwise it runs the shell named by the `EXECSHELL` variable if set (searched in `PATH`), else `MKSH_DEFAULT_EXECSHELL`, which `Build.sh` documents as `"/bin/sh" (do not change)` | Compares the first octets with known magic numbers (ELF, `MZ`, gzip, xz, and others) and fails with 126 |
 | posh 0.14.1 | Same `EXECSHELL` mechanism; `sh.h` defaults `EXECSHELL` to `"/bin/sh"` (outside OS/2 and DOS) | Not examined |
-| yash | `exec_fall_back_on_sh` in `exec.c`: re-executes itself as `sh - file ...` through `/proc/self/exe` (or `/proc/curproc/file` and similar), or `_PATH_BSHELL` where no such path exists (one of these is chosen at build time), and if that `execve` fails, `sh` on `PATH` | Not examined |
+| yash | `exec_fall_back_on_sh` in `exec.c`: re-executes itself as `sh - file ...` through `/proc/self/exe` (or `/proc/curproc/file` and similar), or `_PATH_BSHELL` where no such path exists (one of these is chosen at build time), and if that `execve` fails, `sh` on `PATH`; Alpine's yash 2.58.1 binary does not contain `/proc/self/exe` and runs `/bin/sh - file` (BusyBox there, measured in the shell matrix) | Not examined |
 | ksh93u+m | `path.c`: on `ENOEXEC` it forks (when spawning) and runs the file with `exscript` in the child, with a reinitialized copy of itself | Not examined |
 
 Two consequences matter in practice.
@@ -240,7 +240,7 @@ Cells marked with a lab test number are asserted by `landscape.bats`; the others
 | **zsh 5.9, `--emulate sh`** | n/a | Yes (test 4) | Yes, base 0 because `KSH_ARRAYS` is set (test 2; Options manual) | Yes (test 3) | Yes (test 5) | Yes | `/bin/sh` (test 6) | 128 + N |
 | **ksh93 (u+ 2012 and u+m 1.0.10)** | Not asserted here | Yes (test 4) | Yes, base 0 (test 2) | Yes (test 3) | Yes (test 5) | Yes | Itself, in the forked child (test 6) | 256 + N |
 | **mksh** | n/a | Yes (test 4) | Yes, base 0 (test 2) | Yes (test 3) | Yes (test 5) | Yes, and reads more than two hex digits after `\x` (matrix) | `/bin/sh` unless `EXECSHELL` is set (test 6) | 128 + N |
-| **yash 2.58** | n/a | Yes (test 4) | Yes, base 1 (test 2; yash manual); not in POSIX mode | Yes (test 3); not in POSIX mode | Yes (test 5) | Yes, but no `\u` or `\U` (matrix) | Itself through `/proc/self/exe` where present (test 6) | 384 + N |
+| **yash 2.58** | n/a | Yes (test 4) | Yes, base 1 (test 2; yash manual); not in POSIX mode | Yes (test 3); not in POSIX mode | Yes (test 5) | Yes, but no `\u` or `\U` (matrix) | Itself through `/proc/self/exe` in builds that chose it; `/bin/sh` in Alpine's package (test 6) | 384 + N |
 | **posh 0.14.1** | n/a | Yes (test 4) | Syntax error (test 2) | Not found (test 3) | No (test 5) | No, literal (matrix) | `/bin/sh` unless `EXECSHELL` is set (test 6) | 128 + N |
 
 Utility implementations (GNU, BSD and macOS, BusyBox, uutils) do not vary with the shell, and the only utility in this note's launch path is `env`: GNU `env -S` since coreutils 8.30, and macOS `env -S` measured; BusyBox and uutils `env` were not examined.
@@ -315,8 +315,10 @@ case "$mode" in
     fi
     ;;
   check-dbracket)
-    # Both a true and a false test, so a shell that merely accepts the syntax cannot pass.
-    if (eval '[[ "alpha" = "alpha" ]] && ! [[ "alpha" = "beta" ]]') 2>/dev/null; then
+    # Both a true and a false test, so a shell that merely accepts the syntax cannot pass; && inside
+    # the brackets and an unquoted empty operand need the keyword, so an external [[ command (BusyBox
+    # installs one on Alpine, where dash would otherwise find it on PATH) cannot pass either.
+    if (eval 'empty=; [[ "alpha" = "alpha" && -z $empty ]] && ! [[ "alpha" = "beta" ]]') 2>/dev/null; then
       printf 'dbracket: supported\n'
     else
       printf 'dbracket: unsupported\n'
@@ -333,7 +335,12 @@ case "$mode" in
   check-pipefail)
     # Supported means the option is accepted and a failing first stage changes the status.
     # The subshell contains the exit that a rejected "set -o" causes in POSIX shells.
-    if (eval 'set -o pipefail; false | true; [ "$?" -ne 0 ]') 2>/dev/null; then
+    # set +e first: mksh R59 applies errexit inside eval even in an if condition, so the failing
+    # pipeline would end the subshell before its status is tested (measured in both matrix images).
+    if (
+      set +e
+      eval 'set -o pipefail; false | true; [ "$?" -ne 0 ]'
+    ) 2>/dev/null; then
       printf 'pipefail: supported\n'
     else
       printf 'pipefail: unsupported\n'
@@ -550,8 +557,11 @@ setup() {
   sh_tag=$(/bin/sh -c "printf '%s' \"$tag\"")
   noshebang="$BATS_TEST_TMPDIR/noshebang.sh"
   # shellcheck disable=SC2016 # expressions inside single quotes belong to the generated script
-  printf 'printf "enoexec_ran: %%s\\n" "$1"\nprintf "interp: %%s\\n" "%s"\n' "$tag" >"$noshebang"
+  printf 'printf "enoexec_ran: %%s\\n" "$1"\nprintf "interp: %%s\\n" "%s"\nprintf "exe: %%s\\n" "$(readlink /proc/$$/exe 2>/dev/null)"\n' "$tag" >"$noshebang"
   chmod +x "$noshebang"
+  lab_shell_words
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+  bb_version=$("${LAB_SHELL_WORDS[@]}" -c 'printf "%s" "${BB_ASH_VERSION-}"' 2>/dev/null) || bb_version=
   run_lab "$PROBE" check-enoexec "$noshebang" "verified-payload"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "enoexec_ran: verified-payload" ]
@@ -562,15 +572,23 @@ setup() {
       ;;
     busybox)
       # busybox-1.37.0 ash.c tryexec: re-executes itself, never /bin/sh.
-      expect=busybox
+      if [ -n "$bb_version" ]; then
+        expect=busybox
+      else
+        # Debian's build sets no BB_ASH_VERSION, so the re-executed shell is identified by its executable.
+        expect=
+        [[ ${lines[2]} == "exe: "*/busybox ]]
+      fi
       ;;
     ksh93)
       # ksh93 path.c: the forked child runs exscript in-process.
       expect=ksh
       ;;
     yash)
-      # yash exec.c exec_fall_back_on_sh: /proc/self/exe where it exists, else the system sh.
-      if [ -e /proc/self/exe ]; then
+      # yash exec.c exec_fall_back_on_sh: itself through /proc/self/exe when the build chose that path,
+      # else the system sh; Alpine's 2.58.1 binary does not contain the path and runs /bin/sh.
+      yash_bin=$(command -v "${LAB_SHELL_WORDS[0]}")
+      if [ -e /proc/self/exe ] && grep -q /proc/self/exe "$yash_bin"; then
         expect=yash
       else
         expect=$sh_tag
@@ -630,11 +648,13 @@ make_chain() {
   "${CC:-cc}" -o "$tryexec" "$BATS_TEST_DIRNAME/try-exec.c"
   printf 'echo not-run\n' >"$BATS_TEST_TMPDIR/noshebang"
   chmod +x "$BATS_TEST_TMPDIR/noshebang"
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c '"$1" "$2"' lab "$tryexec" "$BATS_TEST_TMPDIR/noshebang"
   [ "$status" -eq 99 ]
   [ "$output" = "execv failed: ENOEXEC" ]
   printf '#!%s/no-such-interpreter\n' "$BATS_TEST_TMPDIR" >"$BATS_TEST_TMPDIR/nointerp"
   chmod +x "$BATS_TEST_TMPDIR/nointerp"
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c '"$1" "$2"' lab "$tryexec" "$BATS_TEST_TMPDIR/nointerp"
   [ "$status" -eq 99 ]
   [ "$output" = "execv failed: ENOENT" ]
@@ -646,6 +666,7 @@ make_chain() {
   "${CC:-cc}" -o "$tryexec" "$BATS_TEST_DIRNAME/try-exec.c"
   "${CC:-cc}" -o "$dump" "$BATS_TEST_DIRNAME/argv-dump.c"
   one=$(make_chain "$dump" 1)
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c '"$1" "$2"' lab "$tryexec" "$one"
   [ "$status" -eq 0 ]
   [ "${lines[1]}" = "argv[0]=$dump" ]
@@ -654,10 +675,12 @@ make_chain() {
       # fs/exec.c exec_binprm allows depth 0..5, so the original script plus four script
       # interpreters (execve(2): "four recursions") run, and a sixth script fails with ELOOP.
       five=$(make_chain "$dump" 5)
+      # shellcheck disable=SC2016 # expand the variables in the shell under test
       run_lab_c '"$1" "$2"' lab "$tryexec" "$five"
       [ "$status" -eq 0 ]
       [ "${lines[1]}" = "argv[0]=$dump" ]
       six=$(make_chain "$dump" 6)
+      # shellcheck disable=SC2016 # expand the variables in the shell under test
       run_lab_c '"$1" "$2"' lab "$tryexec" "$six"
       [ "$status" -eq 99 ]
       [ "$output" = "execv failed: ELOOP" ]
@@ -665,6 +688,7 @@ make_chain() {
     Darwin)
       # Measured on macOS 27.3: a script whose interpreter is itself a script fails with ENOEXEC.
       two=$(make_chain "$dump" 2)
+      # shellcheck disable=SC2016 # expand the variables in the shell under test
       run_lab_c '"$1" "$2"' lab "$tryexec" "$two"
       [ "$status" -eq 99 ]
       [ "$output" = "execv failed: ENOEXEC" ]

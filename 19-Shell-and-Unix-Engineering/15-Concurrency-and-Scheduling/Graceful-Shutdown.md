@@ -205,15 +205,14 @@ A related rule, XCU 2.12: asynchronous lists run without job control inherit `SI
 | dash (macOS `/bin/dash`) | one trap | >128, child alive | lab, 2026-11-21 |
 | ksh93u+ 2012 (macOS `/bin/ksh`) | one trap | 1, child alive | lab, 2026-11-21 |
 | ksh93u+m 1.0.10 | not run here | 1 (`job_wait` sets `exitval = 1`) | shell matrix, 2026-10 |
-| mksh | not asserted by the lab; catches `SIGTERM` non-interactively, so a kill between `fork` and `exec` can be swallowed | not asserted by the lab | shell matrix, 2026-10 |
-| yash | not asserted by the lab; exit status of a signaled child is 384+N | not asserted by the lab | shell matrix, 2026-10 |
-| posh | not asserted by the lab; leaves `SIGINT` and `SIGQUIT` at default in `&` lists | not asserted by the lab | shell matrix, 2026-10 |
-| BusyBox ash | not asserted by the lab | source returns `128 \| pending_sig` | BusyBox shell/ash.c `waitcmd` |
+| mksh R59 | one trap; separately, catches `SIGTERM` non-interactively, so a kill between `fork` and `exec` can be swallowed | >128, child alive | lab in the Alpine and Debian matrix images, 2026-12-03; fork-exec window: shell matrix, 2026-10 |
+| yash 2.58.1 | one trap; separately, the exit status of a signaled child is 384+N | >128, child alive | lab in the Alpine matrix image, 2026-12-03; 384+N: shell matrix, 2026-10 |
+| posh 0.14.1 | one trap; separately, leaves `SIGINT` and `SIGQUIT` at default in `&` lists | >128, child alive | lab in the Debian matrix image, 2026-12-03; `&` lists: shell matrix, 2026-10 |
+| BusyBox ash 1.37.0 | one trap | >128, child alive; the source returns `128 \| pending_sig` | lab in the Alpine and Debian matrix images, 2026-12-03; BusyBox shell/ash.c `waitcmd` |
 | GNU, BSD, BusyBox, uutils utilities | the lab uses only `/bin/sleep`, `kill` (builtin) and `grep`; no utility divergence is relied on | n/a | not exercised |
 
-The `.bats` file asserts only the shells measured for this note in the foreground test and the interrupted-`wait` test: bash, dash and ksh93 (one trap, or `1` from `wait` in ksh93) and zsh (two traps).
-For any other shell family those two tests skip with a message instead of asserting a prediction.
-BusyBox ash's `signal_handler` keeps one `gotsig` flag per signal, like dash, but that is a reading of the source, not a measured result.
+The foreground test and the interrupted-`wait` test assert every shell family in the matrix: one trap in bash, dash, ksh93, mksh, yash, posh and BusyBox ash, two in zsh, and an interrupted `wait` above 128 everywhere except ksh93, which returns `1`; a family the lab has not measured fails the test instead of passing unasserted.
+BusyBox ash's `signal_handler` keeps one `gotsig` flag per signal, like dash, which matches the one trap the lab measured.
 
 ## Worked example
 

@@ -162,8 +162,10 @@ Divergences in this area, all from the shell matrix:
 - ksh93 (u+m 1.0.10 and u+ 2012) returns `1` from an interrupted `wait`, which violates `> 128`.
 - yash reports `384 + N` for signal death, so its interrupted `wait` after `SIGTERM` is `399` (probed in the Alpine image, 2026-11-29).
 - zsh 5.9 checks only `last_signal` after `signal_suspend()` in `waitforpid` and `zwaitjob` (`Src/jobs.c`), so a `SIGCHLD` from the sender's own exit that lands in the same wakeup can hide the trapped signal, and `wait` returns later with `0`.
+  A trap action that runs an external command or a command substitution does this every time, because its own child's `SIGCHLD` becomes the last signal: `trap '/bin/true' TERM` makes `wait` resume, while `trap 'echo t' TERM` returns `143` at once (zsh 5.9, native and `--emulate sh`, Debian matrix image, 2026-12-03; lab test 20).
 - After a bare `wait`, bash and yash forget every job (a later `wait "$pid"` gives `127`), dash, BusyBox ash, ksh93, and zsh keep every status, and mksh and posh forget only the jobs that were still running when `wait` started.
 - Non-interactive mksh catches `SIGTERM`, so a `kill` that lands between `fork` and the child's `execve` is swallowed and `wait` can report `0`; wait until the child has exec'd before signaling it.
+- When mksh itself dies of that caught `SIGTERM`, it sends `TERM` on to its process group, so without job control its background children die with it (lab test 1).
 
 ### 5. `$!` names one process, not the pipeline
 
@@ -295,7 +297,7 @@ The [lab](../labs/15-signal-propagation-to-children/) builds a process tree unde
 `hold.c` writes `NAME.info` with `pid`, `ppid`, `pgid`, `sid`, and the inherited disposition (`dfl`, `ign`, or `handler`) of `INT`, `QUIT`, `TERM`, and `HUP`, then waits.
 `newsession.c` calls `setsid`, so the shell's PID is also the group ID and a test can signal "the group" without touching the test runner; with `-i` it hands the shell an ignored `TERM`.
 `orphanwatch.c` forks a parent that exits, with and without `prctl(PR_SET_PDEATHSIG, SIGTERM)`.
-`tree.sh` has thirteen modes:
+`tree.sh` has fourteen modes:
 
 ```sh
 #!/bin/sh
@@ -308,6 +310,7 @@ The [lab](../labs/15-signal-propagation-to-children/) builds a process tree unde
 #   exec      replace the shell with hold: one process, no wrapper to leave a child behind
 #   fgtrap    trap TERM, run hold in the foreground: when does the trap run?
 #   waittrap  trap TERM, run hold in the background and wait: when does the trap run?
+#   forktrap  as waittrap, but the trap runs an external command and hold lasts 3 seconds
 #   pipeline  an asynchronous two-stage pipeline: which process does $! name?
 #   group     three background holds, one of them under a subshell
 #   async     background hold: which dispositions does it inherit?
@@ -324,8 +327,10 @@ hold=$3
 printf '%s\n' "$$" >"$dir/shell.pid"
 
 # report NAME: write "alive" or "dead" to DIR/trap.state, by whether hold NAME is still running.
+# Built-ins only: a trap that forks changes how zsh's wait ends (see forktrap).
 report() {
-  first=$(cut -d ' ' -f 1 "$dir/$1.info")
+  read -r first <"$dir/$1.info"
+  first=${first%% *}
   pid=${first#pid=}
   if kill -0 "$pid" 2>/dev/null; then
     state=alive
@@ -366,6 +371,15 @@ case $mode in
     printf '%s\n' "$?" >"$dir/wait.status"
     kill -KILL "$child"
     wait "$child"
+    ;;
+  forktrap)
+    trap 'report c; cat "$dir/c.info" >/dev/null' TERM
+    "$hold" "$dir/c" 3 &
+    child=$!
+    wait "$child"
+    printf '%s\n' "$?" >"$dir/wait.status"
+    kill -KILL "$child" 2>/dev/null
+    wait "$child" 2>/dev/null
     ;;
   pipeline)
     # shellcheck disable=SC2312 # the pipeline is the probe; its status is never used
@@ -418,9 +432,10 @@ case $mode in
     {
       kill -TERM "$child"
       wait "$child"
-      status=$?
+      rc=$?
     } 2>/dev/null
-    printf 'status=%s\n' "$status"
+    # Not "status": zsh has a read-only special parameter of that name, and assigning it is fatal.
+    printf 'status=%s\n' "$rc"
     ;;
   *)
     printf 'tree.sh: unknown mode %s\n' "$mode" >&2
@@ -433,7 +448,7 @@ Running `bats --tap signal_propagation.bats` with `LAB_SHELL=sh` (macOS `/bin/sh
 
 ```
 1..19
-ok 1 naive: a TERM that kills the shell leaves its background child running
+ok 1 naive: a TERM that kills the shell leaves its background child running, except in mksh
 ok 2 forward: a TERM trap that forwards the signal takes the child down with the shell
 ok 3 exec: the shell becomes the program, so there is no wrapper to leave a child behind
 ok 4 fgtrap: a trap on TERM waits for the foreground command (POSIX XCU 2.12)
@@ -452,16 +467,19 @@ ok 16 orphan: a child whose parent exits gets no signal and is reparented
 ok 17 pdeathsig: PR_SET_PDEATHSIG delivers TERM to the child when the parent dies (Linux only)
 ok 18 an unknown mode is rejected with status 2
 ok 19 newsession without a command prints usage and exits 2
+ok 20 forktrap: in zsh a trap that runs an external command lets wait resume until the child exits
 ```
 
 What the tests prove, by number:
-- 1 and 13: the child outlives the shell, and its `ppid` is the shell's PID until the shell dies (`naive`, `leave`).
+- 1 and 13: the child outlives the shell, and its `ppid` is the shell's PID until the shell dies (`naive`, `leave`); mksh is the exception in test 1, because it catches `TERM` and, as it dies, sends it on to its own process group, which holds the child (a child moved to its own session got no `TERM`; measured in both matrix images, 2026-12-03).
 - 2 and 3: a forwarding trap, and `exec`, are the two ways to make "kill the shell" mean "kill the work".
 - 4 and 5: the same trap on `TERM` runs after a 5 second foreground command (test 4 asserts the child is still alive one second after the signal and that the trap then sees it dead), and at once when the shell is in `wait` (test 5 asserts the trap saw the child alive and `wait` returned `143`, `399`, or `1` according to the shell family).
 - 6 and 7: `$!` names the last pipeline stage and a kill by `$!` misses the first, while a group signal reaches three background commands, one of them under a subshell, and the shell itself.
 - 8 to 12: dispositions across `exec`, read by `hold` from `sigaction`, including the entry-ignored case through `newsession -i`.
 - 14 and 15: signal-death status per family, and whether `sh -c` replaces itself with its last command (`$$` equals the probe's PID).
+  `tree.sh` keeps the status in `rc`, because `status` is a read-only special parameter in native zsh and `status=$?` aborts the script there with nothing printed (Debian matrix image, 2026-12-03).
 - 16 and 17: an orphan gets no signal and is reparented, and `PR_SET_PDEATHSIG` delivers `TERM` on Linux while macOS reports `supported=no`.
+- 20: in zsh a trap action that forks (here `cat`) makes the interrupted `wait` resume, so `wait` reports the child's own exit 0 three seconds later instead of `143`; `report` in `tree.sh` therefore uses only built-ins, which keeps test 5 an honest probe of the interrupt itself.
 
 The expected non-bash results were not run here, and the same file asserts them per family: for example `ksh93` expects `status=271` in test 14 and `1` in test 5, and `yash` expects `status=399`.
 

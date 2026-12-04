@@ -236,6 +236,7 @@ Homebrew's `gmake` on the same host reports GNU Make 4.4.1, built for Darwin (me
 
 The first table covers make implementations and the second the shell that runs the recipe, selected with `SHELL=...` so the shell, not make, produces the result.
 Cells marked "not run here" are not asserted by this note: the lab will measure them in the matrix, and the entries for mksh, yash, posh, and BusyBox ash come from the shell matrix where stated and are otherwise left open.
+With GNU make 4.4.1 added to the matrix images, all 18 lab tests pass under every shell of both images (Debian 13 and Alpine 3.22, 2026-12-03); the matrix images themselves ship no make, so there `setup` skips every test with `GNU make is not installed here`, and the matrix row counts the 18 skips apart from passes.
 
 | Implementation | Default shell flags | `.POSIX` adds `-e` | `.SHELLFLAGS` honored | Shell per | Skips shell for plain lines | Backslash-newline inside `'...'` |
 |---|---|---|---|---|---|---|
@@ -370,6 +371,8 @@ target-after=absent                          target-after=present
 deleting-message-lines=1                     deleting-message-lines=0
 recipe-process=gone                          recipe-process=gone
 ```
+
+The probe redirects its own output around a plain `make &` instead of writing `make >log 2>&1 &`, because yash runs an asynchronous command that carries its own redirection in a child of a forked subshell, so `$!` names the subshell and the `SIGTERM` never reaches make (target left behind, recipe still running; measured in the Alpine image, 2026-12-03).
 
 The last is the size limit: a 100000-byte line runs, and a 3000000-byte line fails before any shell starts.
 

@@ -2,6 +2,7 @@
 # `direnv exec` from any POSIX shell: the .envrc is evaluated by bash whatever shell calls direnv,
 # an unapproved .envrc stops the command, and the command's exit status is the caller's status.
 # usage: exec-probe.sh ROOT
+# shellcheck source=SCRIPTDIR/isolate.sh
 . "${0%/*}/isolate.sh"
 root=$(cd "$1" && pwd -P) || exit 2
 lab_isolate "$root"

@@ -315,7 +315,13 @@ summary: 2 tasks, 1 failed" ]
         pool_unsupported "$status" "$output"
       fi
       ;;
-    zsh | zsh-sh | busybox | dash | ksh93 | yash | mksh | posh) pool_unsupported "$status" "$output" ;;
+    zsh | zsh-sh | busybox | dash | ksh93 | yash | mksh) pool_unsupported "$status" "$output" ;;
+    # posh parses a whole -c string before running any of it, so the bash-only <<< later in the
+    # script is a syntax error before the wait -n probe runs (a script file runs line by line).
+    posh)
+      [ "$status" -eq 1 ]
+      [ "$output" = "pool.sh: syntax error: \`< ' unexpected" ]
+      ;;
     *) false ;;
   esac
 }

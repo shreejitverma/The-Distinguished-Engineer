@@ -233,12 +233,18 @@ EOF
       precious) makefile=precious.mk ;;
       *) bad_variant ;;
     esac
+    # The test signals make itself, so $! must be make's pid. yash forks a subshell for an
+    # asynchronous command that carries its own redirection and runs the command in a child of it,
+    # so $! would name that subshell and the TERM would never reach make. Redirecting the shell's
+    # own output around a plain "make &" gives every shell's $! the make process.
+    exec 4>&1 5>&2 >log 2>&1
     if [ -n "$recipe_shell" ]; then
-      "$make" "SHELL=$recipe_shell" -f "$makefile" >log 2>&1 &
+      "$make" "SHELL=$recipe_shell" -f "$makefile" &
     else
-      "$make" -f "$makefile" >log 2>&1 &
+      "$make" -f "$makefile" &
     fi
     pid=$!
+    exec 1>&4 2>&5 4>&- 5>&-
     tries=100
     while [ ! -s child.pid ] && [ "$tries" -gt 0 ]; do
       sleep 0.1

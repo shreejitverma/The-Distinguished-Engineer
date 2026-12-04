@@ -12,7 +12,7 @@
 #   jobserver borrow a token from a make-style FIFO jobserver
 set -u
 here=$(dirname "$0")
-# shellcheck source=sem.sh
+# shellcheck source=SCRIPTDIR/sem.sh
 . "$here/sem.sh"
 
 mode=${1:?usage: semprobe.sh MODE DIR [ARG]}
@@ -113,7 +113,10 @@ case $mode in
     mkfifo -m 600 "$dir/js" || exit 1
     exec 3<>"$dir/js" || exit 1
     printf '++' >&3 || exit 1
-    MAKEFLAGS=" -j3 --jobserver-auth=fifo:$dir/js" "$here/borrow.sh"
+    # Keep the FIFO open in this process until the client returns its token.
+    # An exec of the last command would drop fd 3 in ksh93, leaving no FIFO peer.
+    MAKEFLAGS=" -j3 --jobserver-auth=fifo:$dir/js" "$here/borrow.sh" || exit "$?"
+    exec 3>&-
     ;;
   *)
     echo "semprobe.sh: unknown mode $mode" >&2

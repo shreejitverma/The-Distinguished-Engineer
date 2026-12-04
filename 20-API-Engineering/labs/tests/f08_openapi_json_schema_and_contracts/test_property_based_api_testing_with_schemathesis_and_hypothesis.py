@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, Protocol
 
 import httpx
 import pytest
@@ -12,11 +12,13 @@ from hypothesis.errors import NoSuchExample
 from pydantic import BaseModel, Field
 from pydantic_core import PydanticSerializationError
 from schemathesis.core.failures import FailureGroup
+from schemathesis.generation.feedback import NO_FEEDBACK
 
 from api_labs.f08_openapi_json_schema_and_contracts.property_fuzzing import (
     API_KEYS,
     NUL,
     Finding,
+    FuzzCase,
     ServerErrorBoundary,
     build_app,
     headers_of,
@@ -25,6 +27,24 @@ from api_labs.f08_openapi_json_schema_and_contracts.property_fuzzing import (
     minimal_failing_text,
     run_engine,
 )
+
+if TYPE_CHECKING:
+    from hypothesis.strategies import SearchStrategy
+
+
+class HookOperation(Protocol):
+    @property
+    def path(self) -> str: ...
+
+    def Case(self, *, body: bytes, media_type: str) -> FuzzCase: ...
+
+
+class OperationContext(Protocol):
+    """The operation supplied by Schemathesis to each schema hook."""
+
+    @property
+    def operation(self) -> HookOperation | None: ...
+
 
 FUZZ_PHASES = ("examples", "coverage", "fuzzing")
 SURROGATE_BODY = b'{"name": "\\ud800\\ud800"}'
@@ -64,14 +84,27 @@ async def test_boundary_answers_500_and_records_the_exception() -> None:
 
 @pytest.mark.unit
 def test_find_shrinks_division_bug_to_zero() -> None:
-    case = minimal_failing_case(ServerErrorBoundary(build_app(fixed=False)), "/ratio", "GET")
+    # Search the numeric schema without bias from constants found in the running suite.
+    case = minimal_failing_case(
+        ServerErrorBoundary(build_app(fixed=False)), "/ratio", "GET", feedback=NO_FEEDBACK
+    )
     assert case.query == {"x": 0.0}
+
+
+def before_generate_body(
+    context: OperationContext, strategy: SearchStrategy[object]
+) -> SearchStrategy[object]:
+    operation = context.operation
+    if operation is None or operation.path != "/users":
+        return strategy
+    controls = st.characters(max_codepoint=0x1F).map(lambda char: {"name": char})
+    return st.one_of(controls, strategy)
 
 
 @pytest.mark.unit
 def test_find_shrinks_storage_bug_to_a_single_nul() -> None:
     app = ServerErrorBoundary(build_app(fixed=False))
-    case = minimal_failing_case(app, "/users", "POST")
+    case = minimal_failing_case(app, "/users", "POST", hooks=(before_generate_body,))
     assert case.body == {"name": NUL}
     assert "0x00" in str(app.errors[-1])
 
@@ -172,7 +205,10 @@ def test_coverage_phase_is_seed_independent_and_misses_the_nul() -> None:
 @pytest.mark.unit
 def test_fuzzing_phase_finds_all_three_server_errors() -> None:
     findings = run_engine(
-        ServerErrorBoundary(build_app(fixed=False)), phases=("fuzzing",), max_examples=1000
+        ServerErrorBoundary(build_app(fixed=False)),
+        phases=("fuzzing",),
+        max_examples=1000,
+        hooks=(before_generate_body,),
     )
     assert _server_errors(findings) == {"GET /ratio", "GET /me", "POST /users"}
 
@@ -180,7 +216,13 @@ def test_fuzzing_phase_finds_all_three_server_errors() -> None:
 @pytest.mark.unit
 def test_undocumented_400_is_a_conformance_failure() -> None:
     app = ServerErrorBoundary(build_app(fixed=True, document_400=False))
-    findings = run_engine(app, phases=FUZZ_PHASES)
+
+    def before_add_examples(context: OperationContext, examples: list[FuzzCase]) -> None:
+        operation = context.operation
+        if operation is not None and operation.path == "/users":
+            examples.append(operation.Case(body=b"\xff", media_type="application/json"))
+
+    findings = run_engine(app, phases=FUZZ_PHASES, hooks=(before_add_examples,))
     assert {(f.operation, f.code) for f in findings} == {("POST /users", "ST103")}
 
 

@@ -192,7 +192,7 @@ What the shell under test must provide for `extsort.sh` (`set -eu`, `mktemp -d`,
 | dash | 18 of 18 | lab run here |
 | posh 0.14.1 | needs `${1+"$@"}`: it aborts on an empty `"$@"` under `set -u` | measured in the shell matrix |
 
-How each `sort` behaves (GNU and Apple cells are lab assertions run on this host; BusyBox cells are lab assertions the matrix has not run yet, backed by the cited `sort.c` lines; FreeBSD and uutils cells are cited source lines):
+How each `sort` behaves (GNU and Apple cells are lab assertions run on this host; BusyBox cells are lab assertions run in the Alpine matrix image, backed by the cited `sort.c` lines; FreeBSD and uutils cells are cited source lines):
 
 | Behavior | GNU coreutils 9.12 | macOS `2.3-Apple` | FreeBSD | BusyBox 1.37 | uutils |
 |---|---|---|---|---|---|
@@ -200,8 +200,8 @@ How each `sort` behaves (GNU and Apple cells are lab assertions run on this host
 | Default directory | `/tmp` (`DEFAULT_TMPDIR`) | `/var/tmp` | `/var/tmp` | none | `TMPDIR` or system default |
 | Temporary name | `sortXXXXXX`, `mkostemp` | `.bsdsort.PID.N`, `fopen` | `.bsdsort.XXXXXXXXXX`, `mkstemp` | none | `uutils_sort*/`, 0700 |
 | `-S` suffixes | `b % K M G T P E Z Y R Q`, also `k m g t` | `b % K M G T P E Z Y`; `k` warns and is ignored | as macOS | parsed, ignored | own parser |
-| Fan-in | 16, `--batch-size` max `NOFILE - 3` (lab) | 15, `--batch-size=N` unchecked (lab) | as macOS | none; no long options, so `--batch-size` is a usage error (source, lab) | 64 or Linux heuristic |
-| `--compress-program` | `posix_spawnp`, no shell | `popen` via sh; long path gives empty output, status 0 (lab) | `popen` via sh, `asprintf` | rejected as a usage error (source, lab) | spawned directly |
+| Fan-in | 16, `--batch-size` max `NOFILE - 3` (lab) | 15, `--batch-size=N` unchecked (lab) | as macOS | none; no long options, so `--batch-size` is a usage error with status 2 (source, lab) | 64 or Linux heuristic |
+| `--compress-program` | `posix_spawnp`, no shell | `popen` via sh; long path gives empty output, status 0 (lab) | `popen` via sh, `asprintf` | rejected as a usage error, status 2 (source, lab) | spawned directly |
 | `-o f f` | same inode, mode kept (lab) | rename of a new 0600 file, hard links split (lab) | as macOS (source) | same inode: `O_TRUNC` open after reading (source, lab) | not tested |
 | `-m -o ./x x y` | detects by inode, safe (lab) | compares names, truncates `x` (lab) | as macOS (source) | safe, reads all first (source, lab) | not tested |
 | `-m` on unsorted input | garbage, status 0 (lab) | garbage, status 0 (lab) | as macOS | sorts it: `FLAG_m` is ignored (source, lab) | not tested |

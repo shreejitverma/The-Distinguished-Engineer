@@ -51,10 +51,19 @@ setup() {
   [ "$output" = "loop: left after the trap" ]
 }
 
-@test "the value of dollar-question after the trap action is the value from before it" {
+@test "dollar-question after a trap action normally preserves the foreground status" {
   run_lab "$PROBE" status
   [ "$status" -eq 0 ]
-  [ "$output" = "after trap: status=7" ]
+  family=$(lab_shell_family)
+  version=$(lab_shell_version)
+  case $family:$version in
+    ksh93:*93u+m/1.0.10*)
+      [ "$output" = "after trap: status=3" ]
+      ;;
+    *)
+      [ "$output" = "after trap: status=7" ]
+      ;;
+  esac
 }
 
 @test "with no trap the default action ends the shell at once, with no deferral" {
@@ -80,12 +89,35 @@ setup() {
   esac
 }
 
+# read_bash_status MODE VERSION SIGNAL: print the expected read status for the selected bash.
+# Bash 4.3 made trapped signals interrupt read in POSIX mode (NEWS).
+read_bash_status() {
+  local mode=$1 version=$2 signal=$3
+  case $mode:$version in
+    posix:4.[3-9]* | posix:5.*) printf '%s\n' "$((128 + signal))" ;;
+    *) printf '0\n' ;;
+  esac
+}
+
 @test "a trapped signal while read blocks: restart or return early depends on the shell" {
+  family=$(lab_shell_family)
+  if [ "$family" = bash ]; then
+    run_lab_c 'if [ -o posix ]; then echo posix; else echo default; fi; kill -l USR1'
+    [ "$status" -eq 0 ]
+    version=$(lab_shell_version)
+    expected_status=$(read_bash_status "${lines[0]}" "$version" "${lines[1]}")
+  fi
   run_lab "$PROBE" read
   [ "$status" -eq 0 ]
-  case $(lab_shell_family) in
-    bash | zsh | zsh-sh)
-      # the trap runs, read restarts, and the late line still arrives
+  case $family in
+    bash)
+      if [ "$expected_status" -eq 0 ]; then
+        [ "$output" = "$(printf '%s\n' 'trap: ran' 'read: status=0 line=<late>')" ]
+      else
+        [ "$output" = "$(printf '%s\n' 'trap: ran' "read: status=$expected_status line=<>")" ]
+      fi
+      ;;
+    zsh | zsh-sh)
       [ "$output" = "$(printf '%s\n' 'trap: ran' 'read: status=0 line=<late>')" ]
       ;;
     dash)
@@ -104,17 +136,22 @@ setup() {
 }
 
 @test "bash POSIX mode makes read interruptible by a trapped signal from bash 4.3 on" {
-  run_lab "$PROBE" read-posix
   case $(lab_shell_family) in
     bash)
+      run_lab_c 'kill -l USR1'
       [ "$status" -eq 0 ]
-      case $(lab_shell_version) in
-        3.* | 4.[0-2]*) [ "$output" = "$(printf '%s\n' 'trap: ran' 'read: status=0 line=<late>')" ] ;;
-        4.[3-9]* | 5.*) [[ $output == "trap: ran"$'\n'"read: status="1[0-9][0-9]" line=<>" || $output == "trap: ran"$'\n'"read: status="[2-9][0-9][0-9]" line=<>" ]] ;;
-        *) false ;;
-      esac
+      version=$(lab_shell_version)
+      expected_status=$(read_bash_status posix "$version" "$output")
+      run_lab "$PROBE" read-posix
+      [ "$status" -eq 0 ]
+      if [ "$expected_status" -eq 0 ]; then
+        [ "$output" = "$(printf '%s\n' 'trap: ran' 'read: status=0 line=<late>')" ]
+      else
+        [ "$output" = "$(printf '%s\n' 'trap: ran' "read: status=$expected_status line=<>")" ]
+      fi
       ;;
     zsh | zsh-sh | yash | busybox | posh | mksh | ksh93 | dash)
+      run_lab "$PROBE" read-posix
       [ "$status" -eq 3 ]
       [[ $output == *"read-posix needs bash"* ]]
       ;;
@@ -149,7 +186,7 @@ setup() {
   esac
 }
 
-@test "a second signal during a trap action runs at the next safe point inside the action" {
+@test "a second signal during a trap action runs inside or after the first action, depending on the shell" {
   run_lab "$PROBE" nested
   [ "$status" -eq 0 ]
   standard=$(printf '%s\n' 'usr1: begin' 'usr2: ran' 'usr1: end' 'main: returned')
@@ -170,7 +207,10 @@ setup() {
         *) false ;;
       esac
       ;;
-    zsh | zsh-sh | dash | ksh93 | busybox | yash | posh | mksh) [ "$output" = "$standard" ] ;;
+    yash)
+      [ "$output" = "$(printf '%s\n' 'usr1: begin' 'usr1: end' 'usr2: ran' 'main: returned')" ]
+      ;;
+    zsh | zsh-sh | dash | ksh93 | busybox | posh | mksh) [ "$output" = "$standard" ] ;;
     *) false ;;
   esac
 }

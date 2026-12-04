@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from pydantic import (
     AfterValidator,
@@ -272,7 +272,7 @@ class DuckHolder(BaseModel):
 
 def extra_overrides() -> tuple[dict[str, Any] | None, ErrorSummary | None]:
     """`extra='allow'` stores extras; a per-call `extra='forbid'` overrides the model config."""
-    kept = Allowing(a=1, b=2)
+    kept = Allowing.model_validate({"a": 1, "b": 2})
     forbidden = attempt(lambda: Allowing.model_validate({"a": 1, "z": 1}, extra="forbid"))
     return kept.__pydantic_extra__, forbidden
 
@@ -294,7 +294,7 @@ def temporal_json() -> tuple[str, Temporal]:
 
 def _step(label: str) -> typing.Callable[[Any, ValidationInfo], Any]:
     def run(value: Any, info: ValidationInfo) -> Any:
-        context: dict[str, list[str]] = info.context
+        context = cast("dict[str, list[str]]", info.context)
         context["log"].append(label)
         return value
 
@@ -358,7 +358,7 @@ def _wrap_to_minus_one(value: Any, handler: ValidatorFunctionWrapHandler) -> int
 
 
 class Modes(BaseModel):
-    plain: Annotated[int, PlainValidator(lambda v: str(v))]  # type: ignore[arg-type,return-value]
+    plain: Annotated[int, PlainValidator(lambda v: str(v))]
     wrapped: Annotated[int, WrapValidator(_wrap_to_minus_one)]
 
 
@@ -433,7 +433,7 @@ class Dependent(BaseModel):
 
 class Serialized(BaseModel):
     a: int
-    b: set[int] = Field(default_factory=set)
+    b: set[int] = Field(default_factory=set[int])
 
     @field_serializer("b")
     def sorted_list(self, v: set[int]) -> list[int]:

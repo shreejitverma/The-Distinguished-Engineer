@@ -151,7 +151,8 @@ case $mode in
     child=$(cat "$tmp/zpid")
     wait_state "$child" Z || exit 1
     report "$mode" "$child"
-    printf 'args=%s\n' "$(ps_col "$child" args)"
+    args=$(ps_col "$child" args) || exit 1
+    printf 'args=%s\n' "$args"
     ;;
   named)
     script=$tmp/$2

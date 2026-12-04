@@ -116,9 +116,10 @@ Maxwell's own remedy is the right one, an `if` statement, and his other observat
 POSIX.1-2024 defines `-u` as: "When the shell tries to expand, in a parameter expansion or an arithmetic expansion, an unset parameter other than the '@' and '*' special parameters, it shall write a message to standard error and the expansion shall fail with the consequences specified in 2.8.1 Consequences of Shell Errors" (POSIX.1-2024 XCU 2.15 `set`; Issue 8 applied Austin Group Defect 559 to this text).
 Section 2.8.1 says an expansion error makes a non-interactive shell exit, and "If any of the errors shown as 'shall exit' or 'may exit' occur in a subshell environment, the shell shall (respectively, may) exit from the subshell environment with a non-zero status and continue in the environment from which that subshell environment was invoked" (POSIX.1-2024 XCU 2.8.1).
 
-Two consequences follow, and both surprise people who think of `-u` as part of `-e`.
-First, `-u` needs no `-e` and ignores every errexit exemption: `set -u; if [ -n "$undef" ]; then ...` and `f || handle` with an unset reference inside `f` both kill the shell, and the handler never runs (lab tests `set -u aborts inside an if condition` and `set -u aborts inside a function called on the left of ||`).
-Second, inside `$(...)` only the subshell dies, so `x=$(printf %s "$undef"; echo inner)` leaves `x` empty and the parent continues with status 1 in bash, zsh, and ksh93 and 2 in dash (lab test `set -u in a command substitution ends only the subshell`); without `-e`, the script carries on with an empty value.
+The `-u` diagnostic applies even with `-e` disabled and inside an `if` condition.
+Most measured shells also exit when an unset variable is expanded inside a function on the left of `||`.
+In mksh R59 and posh 0.14.1, the diagnostic still appears, but the function returns failure, the right side runs, and the script continues.
+Inside `$(...)` only the subshell dies, so `x=$(printf %s "$undef"; echo inner)` leaves `x` empty and the parent continues with status 1 in bash, zsh, and ksh93 and 2 in dash (lab test `set -u in a command substitution ends only the subshell`); without `-e`, the script carries on with an empty value.
 
 In bash, `err_unboundvar()` prints `%s: unbound variable` (bash-5.3 `error.c`, `err_unboundvar`), and the exit status depends on how the shell was started: a script exits 1, while `bash -c` exits 127 because the fatal expansion longjmps to top level with `FORCE_EOF` and `run_one_command()` maps that to `last_command_exit_value = 127` (bash-5.3 `shell.c`, `run_one_command`; both measured on bash 5.3.15 and 3.2.57).
 dash prints `parameter not set` and exits 2; zsh and ksh93 exit 1 (measured on dash 0.5.13.5, zsh, and ksh93u+ 2012).
@@ -248,7 +249,7 @@ The ad hoc run contradicted one lab assertion, the mksh empty-array cell (fatal,
 | `IFS=$'\n\t'` length | 2 (XCU 2.2.4) | 2 | 2 | 2 | 2 | 0.5.12: 5; 0.5.13: 2 | 2 | 2 | 2 | 5 | 2 |
 | Unquoted `$x` splits on strict `IFS` | yes | yes | yes | no split | yes | yes | yes | yes | yes | yes | yes |
 | Unquoted `$pat` globs under strict `IFS` | yes | yes | yes | no glob | yes | yes | yes | yes | yes | yes | yes |
-| `set -u` fatal inside `if` and left of `\|\|` | yes (XCU 2.8.1) | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `set -u` fatal inside `if` and left of `\|\|` | yes (XCU 2.8.1) | yes | yes | yes | yes | yes | yes | fatal in if only | yes | fatal in if only | yes |
 | `set -u` on unset `$1` | fatal | fatal | fatal | fatal | fatal | fatal | u+ 2012: expands empty; u+m: fatal | fatal | fatal | fatal | fatal |
 | `set -u` on empty `"$@"` | exempt | exempt | exempt | exempt | exempt | exempt | exempt | exempt | exempt | fatal | exempt |
 | `set -u; a=(); "${a[@]}"` | no arrays | fatal | zero fields | zero fields | zero fields | no arrays | `a=()` is a compound variable, prints `(` and `)` | fatal (`a[@]: parameter not set`) | zero fields | no arrays | no arrays |
@@ -303,20 +304,20 @@ case $mode in
   pipefail_sigpipe)
     control=$(
       set -e
-      yes | head -n 1 >/dev/null
+      { yes | head -n 1 >/dev/null; } 2>/dev/null
       printf 'survived'
     )
     printf 'control=<%s>\n' "$control"
     if (set -o pipefail) 2>/dev/null; then
       pf_status=$(
         set -o pipefail
-        yes | head -n 1 >/dev/null
+        { yes | head -n 1 >/dev/null; } 2>/dev/null
         printf '%s' "$?"
       )
       pf_out=$(
         set -e
         set -o pipefail
-        yes | head -n 1 >/dev/null
+        { yes | head -n 1 >/dev/null; } 2>/dev/null
         printf 'survived'
       )
       printf 'pipefail=on status=%s errexit_out=<%s>\n' "$pf_status" "$pf_out"

@@ -65,13 +65,17 @@ setup() {
   [ -z "$output" ]
 }
 
-@test "syntax_trailing_plus reports error when plus does not follow braces" {
+@test "syntax_trailing_plus reports error when plus does not follow braces, except BusyBox find runs the command" {
   run_lab "$PROBE" syntax_trailing_plus "$TEST_DIR"
   [ "$status" -eq 0 ]
   # shellcheck disable=SC2312 # a failing find --help only means it is not BusyBox
   if find --help 2>&1 | grep -q BusyBox; then
-    # BusyBox find ends -exec at any standalone +, so it runs echo and exits 0
-    [ "$output" = "0" ]
+    # BusyBox find ends -exec at any standalone +, so it runs echo once with the file list and extra, and exits 0
+    [ "${#lines[@]}" -eq 2 ]
+    [[ ${lines[0]} == "$TEST_DIR"/test_*" extra" ]]
+    read -r -a words <<<"${lines[0]}"
+    [ "${#words[@]}" -eq 6 ]
+    [ "${lines[1]}" = "0" ]
   else
     [ "$output" -ne 0 ]
   fi

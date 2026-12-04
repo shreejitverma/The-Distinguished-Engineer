@@ -263,7 +263,11 @@ g
 m=$(emulate)
 echo "after g: mode=$m"
 # shellcheck disable=SC2086 # the unquoted expansion is the behavior under test
-h() { x="a b"; set -- $x; echo "h sees $# fields"; }
+h() {
+  x="a b"
+  set -- $x
+  echo "h sees $# fields"
+}
 h
 
 ```

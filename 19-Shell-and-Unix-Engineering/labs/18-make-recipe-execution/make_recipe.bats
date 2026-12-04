@@ -11,9 +11,15 @@ setup() {
   RSHELL=${LAB_SHELL:-sh}
   W="$BATS_TEST_TMPDIR/w"
   mkdir -p "$W"
-  MAKE_VERSION=$("$MAKE_CMD" --version 2>&1 | head -n 1)
-  [[ $MAKE_VERSION == "GNU Make "* ]]
-  MAKE_PATH=$(command -v "$MAKE_CMD")
+  # Where make is absent (the matrix images do not install it yet) every test is reported as skipped
+  # with the reason, never as a pass; a make that is present but not GNU make still fails below.
+  MAKE_PATH=$(command -v "$MAKE_CMD") || skip "GNU make is not installed here ($MAKE_CMD not found on PATH; install make or set LAB_MAKE)"
+  MAKE_VERSION=$("$MAKE_CMD" --version 2>&1)
+  MAKE_VERSION=${MAKE_VERSION%%$'\n'*}
+  [[ $MAKE_VERSION == "GNU Make "* ]] || {
+    printf 'make_recipe.bats: %s is not GNU make: %s\n' "$MAKE_CMD" "$MAKE_VERSION" >&2
+    return 1
+  }
 }
 
 # make_381: succeed when the make under test is GNU make 3.81 (macOS ships it), which predates .SHELLFLAGS and the .POSIX -e rule.
@@ -198,7 +204,7 @@ make_apple() {
     [ "${lines[0]}" = "ab|cd|ef|" ]
     [ "${lines[1]}" = "status=0" ]
   else
-    [ "${lines[0]}" = 'a\' ]
+    [ "${lines[0]}" = "a\\" ]
     [ "${lines[1]}" = "b|cd|ef|" ]
     [ "${lines[2]}" = "status=0" ]
   fi

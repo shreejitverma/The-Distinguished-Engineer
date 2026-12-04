@@ -57,7 +57,7 @@ EOF")
         '$v') result=literal ;;
         *) result="unexpected:$out" ;;
       esac
-      echo "<<$spelling -> $result"
+      printf '<<%s -> %s\n' "$spelling" "$result"
     done
     ;;
   nested)

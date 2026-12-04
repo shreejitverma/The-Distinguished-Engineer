@@ -1,16 +1,15 @@
 #!/usr/bin/env bats
 # Tests for xsv/qsv indexing, RFC 4180 parsing, and Unix line-tool divergences.
 
+setup_file() {
+  "${CC:-cc}" -O2 -Wall -Wextra -Werror "$BATS_TEST_DIRNAME/csv_indexer.c" \
+    -o "$BATS_FILE_TMPDIR/csv_indexer"
+}
+
 setup() {
   load ../lib/lab
-  LAB_DIR="$BATS_TEST_DIRNAME"
-  PROBE="$LAB_DIR/xsv_probe.sh"
-  CC_BIN="${CC:-cc}"
-
-  # Ensure csv_indexer binary is compiled
-  if [ ! -x "$LAB_DIR/csv_indexer" ]; then
-    "$CC_BIN" -O2 -Wall -Wextra -Werror "$LAB_DIR/csv_indexer.c" -o "$LAB_DIR/csv_indexer"
-  fi
+  PROBE="$BATS_TEST_DIRNAME/xsv_probe.sh"
+  export CSV_INDEXER="$BATS_FILE_TMPDIR/csv_indexer"
 }
 
 @test "naive line count fails on multi-line quoted CSV records" {
@@ -45,12 +44,10 @@ EOF
   # Naive cut splits field 2 at the embedded comma
   run_lab "$PROBE" naive-cut "$BATS_TEST_TMPDIR/quoted_commas.csv" 2
   [ "$status" -eq 0 ]
-  cat <<'EOF' >"$BATS_TEST_TMPDIR/expected_broken.txt"
-name
+  expected='name
 "Doe
-"Smith
-EOF
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/expected_broken.txt")" ]
+"Smith'
+  [ "$output" = "$expected" ]
 }
 
 @test "indexed-index creates binary (N+1)*8 byte index layout" {
@@ -65,7 +62,7 @@ EOF
   [ "$status" -eq 0 ]
 
   # Total records: 4 (header + 3 data records). Expected index size = (4 + 1) * 8 = 40 bytes.
-  idx_size=$(wc -c <"$BATS_TEST_TMPDIR/simple.idx" | tr -d ' ')
+  idx_size=$(wc -c <"$BATS_TEST_TMPDIR/simple.idx")
   [ "$idx_size" -eq 40 ]
 
   run_lab "$PROBE" validate-index "$BATS_TEST_TMPDIR/simple.csv" "$BATS_TEST_TMPDIR/simple.idx"
@@ -93,13 +90,11 @@ EOF
   run_lab "$PROBE" indexed-slice "$BATS_TEST_TMPDIR/slice_data.csv" "$BATS_TEST_TMPDIR/slice_data.idx" 2 2
   [ "$status" -eq 0 ]
 
-  cat <<'EOF' >"$BATS_TEST_TMPDIR/expected_slice.txt"
-2,"Second
+  expected='2,"Second
 record"
 3,"Third
-record"
-EOF
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/expected_slice.txt")" ]
+record"'
+  [ "$output" = "$expected" ]
 }
 
 @test "validate-index detects and rejects truncated index file" {
@@ -113,7 +108,7 @@ EOF
   [ "$status" -eq 0 ]
 
   # Truncate index by 4 bytes (invalidating 8-byte alignment)
-  orig_size=$(wc -c <"$BATS_TEST_TMPDIR/valid.idx" | tr -d ' ')
+  orig_size=$(wc -c <"$BATS_TEST_TMPDIR/valid.idx")
   trunc_size=$((orig_size - 4))
   dd if="$BATS_TEST_TMPDIR/valid.idx" of="$BATS_TEST_TMPDIR/corrupt.idx" bs=1 count="$trunc_size" 2>/dev/null
 
@@ -141,26 +136,26 @@ EOF
   run_lab "$PROBE" hash-join "$BATS_TEST_TMPDIR/users.csv" "$BATS_TEST_TMPDIR/orders.csv" 1 2
   [ "$status" -eq 0 ]
 
-  cat <<'EOF' >"$BATS_TEST_TMPDIR/expected_hash_join.csv"
-uid,username,oid,uid,item
+  expected='uid,username,oid,uid,item
 20,bob,101,20,book
 10,alice,102,10,pen
-30,charlie,103,30,laptop
-EOF
-  [ "$output" = "$(cat "$BATS_TEST_TMPDIR/expected_hash_join.csv")" ]
+30,charlie,103,30,laptop'
+  [ "$output" = "$expected" ]
 
   # Naive line join expects sorted order by key.
   # A merge join over these unsorted inputs can pair at most one data row (key 30), never all three.
-  # Where join is absent (the Alpine image), the comparison would be vacuous, so skip it.
-  command -v join >/dev/null 2>&1 || skip "join is not installed"
   run_lab "$PROBE" naive-join "$BATS_TEST_TMPDIR/users.csv" "$BATS_TEST_TMPDIR/orders.csv" 1 2
-  naive_join_output="$output"
-  naive_data_rows=$(printf '%s\n' "$naive_join_output" | grep -c '^[0-9]' || true)
-  [ "$naive_data_rows" -lt 3 ]
+  if command -v join >/dev/null 2>&1; then
+    naive_data_rows=$(printf '%s\n' "$output" | grep -c '^[0-9]' || true)
+    [ "$naive_data_rows" -lt 3 ]
+  else
+    [ "$status" -eq 127 ]
+    [ "$output" = 'xsv_probe.sh: join is unavailable' ]
+  fi
 }
 
 @test "shell IFS comma splitting splits inside double quotes across all families" {
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016 # the IFS and field references belong to the shell under test
   run_lab_c '
     line='\''1,"Alpha, Beta",300'\''
     IFS=, read -r f1 f2 f3 f4 <<EOF

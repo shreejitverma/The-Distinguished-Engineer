@@ -3,7 +3,7 @@
 set -eu
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-INDEXER="$SCRIPT_DIR/csv_indexer"
+INDEXER=${CSV_INDEXER:-$SCRIPT_DIR/csv_indexer}
 
 usage() {
   printf 'Usage: %s <mode> [args...]\n' "$0" >&2
@@ -37,6 +37,10 @@ case "$mode" in
       printf 'Usage: naive-join <file1> <file2> <field1> <field2>\n' >&2
       exit 1
     }
+    if ! command -v join >/dev/null 2>&1; then
+      printf '%s\n' 'xsv_probe.sh: join is unavailable' >&2
+      exit 127
+    fi
     join -t, -1 "$3" -2 "$4" "$1" "$2"
     ;;
 

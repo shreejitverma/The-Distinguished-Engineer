@@ -163,7 +163,8 @@ So `x=aXbXc` gives `bXc`, `c`, `aXb`, and `a` for `#*X`, `##*X`, `%X*`, and `%%X
 
 `sed`'s `g` flag substitutes "all non-overlapping instances of the RE" `(POSIX.1-2024 XCU sed)` and says nothing about empty matches.
 GNU sed adds one rule, documented in its source: skip "an empty string immediately following another match", which "avoids that baaaac, when passed through s,a*,x,g, gives 'xbxxcx' instead of xbxcx" (GNU sed `sed/execute.c`, `do_subst`); BusyBox sed implements the same rule ("Second match is NOT replaced!") (BusyBox `editors/sed.c`, `do_subst_command`).
-The lab confirms `XbXcX` for `s/a*/X/g` on `baaac` with macOS sed, and the same three replacements from `gsub(/a*/, "X")` in the one true awk and gawk (lab).
+The lab confirms `XbXcX` for `s/a*/X/g` on `baaac` with macOS sed, GNU sed, and BusyBox sed, and the same three replacements from `gsub(/a*/, "X")` in the one true awk, gawk, and mawk (lab).
+BusyBox awk does not apply the rule: its `gsub` also replaces the empty string between `aaa` and `c`, returning 4 and `XbXXcX` (lab asserts, BusyBox 1.37.0), so the same BusyBox binary disagrees with itself between `sed` and `awk`.
 `awk`'s `match()` sets `RSTART` and `RLENGTH` "to the length of the matched string, -1 if no match is found" `(POSIX.1-2024 XCU awk)`, and the match is the XBD 9.1 one.
 `awk` field splitting with an ERE `FS` is different again: "Each occurrence of a sequence of one or more characters matching the extended regular expression shall delimit fields" `(POSIX.1-2024 XCU awk)`, so an empty match never splits a field.
 `grep -o` is not in POSIX; macOS grep 2.6.0-FreeBSD prints `abc` for `a|ab|abc` on `xabcd` (measured by hand).
@@ -193,7 +194,7 @@ The regex rows are decided by the C library or the utility's own engine, never b
 | POSIX.1-2024 | required `(POSIX.1-2024 XBD 9.1)` | `\1` = `ab` | -1 `(POSIX.1-2024 XSH regcomp)` | minimal, 3 characters `(POSIX.1-2024 XBD 9.4.6)` |
 | macOS libc (`regexec`, macOS sed, bash, zsh on macOS) | yes (lab) | `ab` (lab) | -1 (lab) | `REG_BADRPT`; minimal only with `REG_ENHANCED` (lab); macOS sed errors (measured by hand) |
 | glibc (`regexec` on Debian) | yes (lab asserts; GNU regex measured by hand) | `a` (lab asserts; GNU regex measured by hand) | stale `(0,1)` (lab asserts; glibc `update_regs`) | greedy `(0,7)` (lab asserts; glibc `parse_expression`) |
-| musl (`regexec` on Alpine) | not measured | not measured | not measured | greedy `(0,7)` (lab asserts; musl `tre_parse` builds every iteration with `minimal` 0) |
+| musl (`regexec` on Alpine) | yes (lab asserts) | `ab` (lab asserts) | -1 (lab asserts) | greedy `(0,7)` (lab asserts; musl `tre_parse` builds every iteration with `minimal` 0) |
 | GNU sed 4.10 | yes (measured by hand) | `a` (measured by hand) | `a` (measured by hand) | greedy (measured by hand) |
 | gawk 5.4.1, default MinRX | yes (lab) | `ab` (measured by hand) | unset, no `m[2]` element (measured by hand) | minimal, `RLENGTH` 3 (measured by hand) |
 | gawk 5.4.1, `GAWK_GNU_MATCHERS=1` | yes (measured by hand) | `a` (measured by hand) | `a` (measured by hand) | greedy, `RLENGTH` 7 (measured by hand) |
@@ -268,8 +269,8 @@ One test from `leftmost.bats`, verbatim, shows how a per-library divergence is a
   [ "$status" -eq 0 ]
   case $(lab_libc) in
     darwin) [ "$output" = "(0,3)(0,2)(2,3)" ] ;;
+    musl) [ "$output" = "(0,3)(0,2)(2,3)" ] ;;  # the POSIX answer, as on macOS
     glibc) [ "$output" = "(0,3)(0,1)(1,3)" ] ;; # first viable alternative, not the longest
-    musl) skip "musl result not measured" ;;
     *) false ;;
   esac
 }
@@ -295,7 +296,8 @@ $ regoff -E -M -X '(.*)c' abcabc
 ```
 
 The lab asserts the glibc values `(0,3)(0,1)(1,3)`, `(0,2)(1,2)(0,1)`, and `(0,7)` for the same first three patterns; the GNU regex code that glibc shares with gawk and GNU sed produced exactly those splits on the host.
-The whole suite, run once under macOS `/bin/sh` on 2026-11-14:
+On Alpine the lab asserts the musl values: `(0,3)(0,2)(2,3)` and `(0,2)(1,2)(-1,-1)`, the same as macOS, but `(0,4)(0,1)(1,4)(4,4)` for the three-way split `(a|ab)(c|bcd)(d*)` on `abcd`, the same as glibc rather than macOS's `(0,4)(0,2)(2,3)(3,4)`.
+The whole suite, run once under macOS `/bin/sh` on 2026-12-02:
 
 ```text
 1..18
@@ -315,7 +317,7 @@ ok 13 the POSIX.1-2024 minimal modifier .*? is rejected or silently greedy in th
 ok 14 macOS honors .*? only with REG_ENHANCED; other libraries have no such flag
 ok 15 REG_MINIMAL: undefined in glibc and musl, defined but inert without REG_ENHANCED on macOS
 ok 16 s///g skips an empty match that directly follows a non-empty one
-ok 17 awk gsub() with a pattern that can match empty makes three replacements in baaac
+ok 17 awk gsub() with a pattern that can match empty: three replacements in baaac, four in BusyBox awk
 ok 18 shell patterns are anchored: # and ## pick the shortest or longest prefix, not a leftmost match
 ```
 

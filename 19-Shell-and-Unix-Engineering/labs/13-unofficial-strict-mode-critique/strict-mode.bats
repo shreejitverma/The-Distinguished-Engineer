@@ -112,12 +112,22 @@ bash_is_posix_mode() {
   [[ "$output" != *survived* ]]
 }
 
-@test "set -u aborts inside a function called on the left of ||: the handler never runs" {
+@test "set -u diagnoses an unset variable in a function guarded by ||" {
   run_lab "$PROBE" nounset_or
-  [ "$status" -ne 0 ]
-  [[ "$output" == *undef_var* ]]
-  [[ "$output" != *handled* ]]
-  [[ "$output" != *survived* ]]
+  [[ "${lines[0]}" == *undef_var* ]]
+  case $(lab_shell_family) in
+    mksh | posh)
+      [ "$status" -eq 0 ]
+      [ "${#lines[@]}" -eq 3 ]
+      [ "${lines[1]}" = handled ]
+      [ "${lines[2]}" = survived ]
+      ;;
+    bash | dash | zsh | zsh-sh | ksh93 | yash | busybox)
+      [ "$status" -ne 0 ]
+      [ "${#lines[@]}" -eq 1 ]
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "set -u in a command substitution ends only the subshell; the parent continues with a non-zero status" {

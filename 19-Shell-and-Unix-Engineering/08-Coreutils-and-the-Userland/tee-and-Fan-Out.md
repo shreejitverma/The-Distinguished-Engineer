@@ -163,7 +163,9 @@ In bash 5.3 a bare `wait` covers "the last-executed process substitution, if its
 `$!` names a substitution only when the current shell made it: in `printf x | tee >(cmd)` bash runs `tee` in a pipeline subshell, so the script's `$!` is left unchanged (measured with Debian bash in the shell matrix and bash 5.3 on the macOS host, 2026-11-15).
 zsh 5.9 waits for a `>(...)` itself before running the next command and leaves `$!` unset, while ksh93 (93u+ 2012 and 93u+m 1.0.10) sets `$!` to the substitution's pid, and `wait "$!"` returns 0 (measured, 2026-11-15).
 bash 3.2 (macOS `/bin/bash`) rejects `>(...)` in POSIX mode, which is how macOS `/bin/sh` runs, and its `wait $!` after one reports "not a child of this shell" (status 127, measured on the macOS host, 2026-11-15).
-zsh and ksh93 support `>(...)`; dash, mksh, posh, and BusyBox ash do not; yash's `>(cmd)` is process redirection, which redirects the command's output instead of expanding to a file name (lab test 12; known divergence measured in the shell matrix).
+zsh, ksh93, and BusyBox ash 1.37 support `>(...)` (BusyBox leaves `$!` unset, so `wait "$!"` fails with `Illegal number`, measured on Alpine); dash, mksh, and posh do not; yash's `>(cmd)` is process redirection, which redirects the command's output instead of expanding to a file name (lab test 12; known divergence measured in the shell matrix).
+A pipeline does not always wait for `tee` either: POSIX.1-2024 XCU 2.9.2 requires the shell to wait only for the last command, and ksh93u+m 1.0.10 returns as soon as a `| head -n 1` stage exits while an earlier `tee` stage is still writing its file operand, so a check of the file right after the pipeline sees it truncated (measured in the Debian matrix image).
+The lab's probes therefore wait for the status the `tee` stage records after `tee` ends before they inspect the file.
 
 zsh has a second mechanism, MULTIOS: when a descriptor is redirected for output more than once, "the shell opens the file descriptor as a pipe to a process that copies its input to all the specified outputs, similar to tee", and the option is on by default in native zsh `(zsh manual, Redirection, Multios; Options, MULTIOS <Z>)`.
 So `{ echo hi; } >a >b` writes `hi` to both files in native zsh, while every POSIX shell, and zsh in sh emulation, evaluates the redirections "from beginning to end" `(POSIX.1-2024 XCU 2.7)`, truncating `a` and writing only `b` (lab test 11).
@@ -221,12 +223,12 @@ Shell-level fan-out, which depends on the shell:
 
 | Construct | POSIX sh | bash 3.2 as macOS `/bin/sh` | bash 3.2 to 5.0 | bash 5.1 and later | zsh native | `zsh --emulate sh` | dash | ksh93 | mksh | yash | posh | BusyBox ash |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `tee >(cmd)` | no | syntax error (lab test 12) | yes, not in POSIX mode (CHANGES) | yes, also in POSIX mode (CHANGES) | yes (lab test 12) | yes (lab test 12) | syntax error (lab test 12) | yes (lab test 12) | error (lab test 12) | process redirection (lab test 12) | error (lab test 12) | error (lab test 12) |
+| `tee >(cmd)` | no | syntax error (lab test 12) | yes, not in POSIX mode (CHANGES) | yes, also in POSIX mode (CHANGES) | yes (lab test 12) | yes (lab test 12) | syntax error (lab test 12) | yes (lab test 12) | error (lab test 12) | process redirection (lab test 12) | error (lab test 12) | yes (lab test 12) |
 | `{ cmd; } >a >b` | last wins, `a` truncated | last wins (lab test 11) | last wins (lab test 11) | last wins (lab test 11) | both get the data (MULTIOS, lab test 11) | last wins (lab test 11) | last wins (lab test 11) | last wins (lab test 11) | last wins (lab test 11) | last wins (lab test 11) | last wins (lab test 11) | last wins (lab test 11) |
-| `wait "$!"` for a `>(...)` | n/a | n/a | "not a child" in 3.2 (measured); allowed from 4.4 (CHANGES) | allowed, unless `tee` ran in a pipeline subshell (measured) | `$!` unset, status 127; zsh already waited (measured) | `$!` unset, status 127 (measured) | n/a | `$!` set, `wait` returns 0 (measured) | n/a | n/a | n/a | n/a |
+| `wait "$!"` for a `>(...)` | n/a | n/a | "not a child" in 3.2 (measured); allowed from 4.4 (CHANGES) | allowed, unless `tee` ran in a pipeline subshell (measured) | `$!` unset, status 127; zsh already waited (measured) | `$!` unset, status 127 (measured) | n/a | `$!` set, `wait` returns 0 (measured) | n/a | n/a | n/a | `$!` unset, `wait` status 2 (measured) |
 | FIFO fan-out with `mkfifo`, `&`, `wait` | yes `(POSIX.1-2024 XCU mkfifo, 2.9.3.1)` | yes (lab test 10) | yes (lab test 10) | yes (lab test 10) | yes (lab test 10) | yes (lab test 10) | yes (lab test 10) | yes (lab test 10) | yes (lab test 10) | yes (lab test 10) | yes (lab test 10) | yes (lab test 10) |
 
-Cells marked with a lab test were run on the macOS host (bash 3.2 as `sh`, with macOS `tee`); for every other shell and userland they are what the lab asserts, and the shell matrix run of this lab is still pending (as of 2026-11).
+Cells marked with a lab test were run on the macOS host (bash 3.2 as `sh`, with macOS `tee`); for every other shell and userland they are what the lab asserts, and the shell matrix runs them in the Alpine and Debian images (2026-12-02).
 The BusyBox 1.37 cells were also checked by hand on Alpine (`-` gives two copies and no file, `-p` is rejected with exit 1, SIGPIPE ignored gives a complete file, no diagnostics, and exit 0, default SIGPIPE gives 141 and a truncated file), and the GNU 9.12 cells on the macOS host; the uutils cells come from `tee.rs` and `uucore_procs` and have not been run.
 
 ## Worked example
@@ -279,6 +281,18 @@ verdict() {
   if [ "$got" -eq "$n" ]; then echo complete; else echo truncated; fi
 }
 
+# await_status: wait until the tee stage has saved its status in $dir/status, for up to 10 s.
+# POSIX (XCU 2.9.2) makes a shell wait only for the last command of a pipeline, and ksh93u+m
+# returns as soon as head exits, while tee may still be writing the file operand; the saved
+# status is written after tee ends, so once it exists the file is final.
+await_status() {
+  tries=0
+  while [ ! -s "$dir/status" ] && [ "$tries" -lt 10 ]; do
+    sleep 1
+    tries=$((tries + 1))
+  done
+}
+
 # status_word: classify the status that a pipeline stage saved in $dir/status.
 status_word() {
   s=$(cat "$dir/status")
@@ -287,6 +301,7 @@ status_word() {
 
 # report: print whether $dir/f is complete (or absent) and how the tee stage ended.
 report() {
+  await_status
   if [ -e "$dir/f" ]; then v=$(verdict "$dir/f"); else v=absent; fi
   w=$(status_word)
   printf 'f: %s\ntee: %s\n' "$v" "$w"

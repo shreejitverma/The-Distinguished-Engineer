@@ -110,7 +110,7 @@ In 5.3 the `shopt` table still has exactly seven of them, `compat31` through `co
 `sv_shcompat()` in `variables.c` parses the value with two exact patterns, digit-dot-digit or digit-digit, so `5.10`, `4.2.0`, and ` 42` are all errors (measured under 5.3.20, as is `30`); it rejects anything below `MIN_COMPAT_LEVEL` (31) or above the running release's default with "compatibility value out of range" and falls back to the default level; an unset or empty `BASH_COMPAT` also means the default.
 A level is a threshold, not a snapshot: setting `compat32` also enables the ASCII `[[ < ]]` comparison that changed in 4.1, because each level controls "behavior that changed in that version of bash", and every newer behavior gated at a higher number is switched off too.
 A `grep` of the 5.3 tarball finds 53 comparisons of `shell_compatibility_level` against a literal level from 31 to 52 (measured here, 2026-11-12); that is the full extent of what `BASH_COMPAT` can undo, and anything not behind one of those checks, such as new syntax or new default-on options, is unaffected.
-For example `redir.c` `here_document_to_fd()` checks `shell_compatibility_level <= 50` before choosing a pipe, while `patsub_replacement` is a plain `shopt` default, so `BASH_COMPAT=51` does not turn it off (the lab shows `BASH_COMPAT=50` restoring temporary files and `shopt -u patsub_replacement` restoring a literal `&`).
+For example `redir.c` `here_document_to_fd()` checks `shell_compatibility_level <= 50` before choosing a pipe, while `patsub_replacement` is a plain `shopt` default, so `BASH_COMPAT=51` does not turn it off (the lab shows `BASH_COMPAT=50` restoring temporary files from 5.2 on, and `shopt -u patsub_replacement` restoring a literal `&`).
 
 The levels and what each restores (bash-5.3 `COMPAT`):
 
@@ -171,7 +171,7 @@ Most releases only add syntax, which fails loudly on older shells; these changed
 
 ### Mechanisms behind two recent changes
 
-Here-documents in 5.1+: `redir.c` `here_document_to_fd()` expands the document first, returns `/dev/null` for an empty one, jumps to the temporary-file path when `shell_compatibility_level <= 50`, and otherwise, if the document is no longer than `HEREDOC_PIPESIZE`, creates a `pipe(2)`, checks `fcntl(F_GETPIPE_SZ)` where the kernel has it, writes the whole document, closes the write end, and returns the read end; larger documents still go to a `sh-thd` temporary file.
+Here-documents in 5.1+: `redir.c` `here_document_to_fd()` expands the document first, returns `/dev/null` for an empty one, jumps to the temporary-file path when `shell_compatibility_level <= 50` (a check that 5.2 added: 5.1.16 hands a short here-string over on a pipe even with `BASH_COMPAT=50`, measured in the Alpine matrix image, 2026-12-04), and otherwise, if the document is no longer than `HEREDOC_PIPESIZE`, creates a `pipe(2)`, checks `fcntl(F_GETPIPE_SZ)` where the kernel has it, writes the whole document, closes the write end, and returns the read end; larger documents still go to a `sh-thd` temporary file.
 `HEREDOC_PIPESIZE` defaults to `PIPESIZE`, which `builtins/psize.sh` measures at build time (writing 512 if the measurement produces nothing; `redir.c` falls back to `PIPE_BUF` or 4096 only when `PIPESIZE` is not defined at all), an optional `HEREDOC_PIPEMAX` caps it, and FreeBSD is pinned to 4096 because, per the source comment, "FreeBSD 13 can reliably handle atomic writes at this capacity without hanging".
 The point is to write the whole document before any reader runs: a document bigger than the pipe would block the writing shell, which is also the reader's parent, so it would deadlock.
 
@@ -182,7 +182,7 @@ Side effects persist: `n=0; x=${ n=1; echo hi; }` leaves `n` set to 1, where `$(
 ### Detecting the version and the feature
 
 There is no standard way to ask which shell is running: none of the variables POSIX defines in XCU 2.5.3 names the implementation or its version.
-Each shell announces itself with its own variable instead (`BASH_VERSION`, `ZSH_VERSION`, `KSH_VERSION` for ksh93 and mksh, `YASH_VERSION`, `POSH_VERSION`, `BB_ASH_VERSION`), dash sets none, and the lab asserts that each family sets its own and that only bash sets `BASH_VERSION`.
+Each shell announces itself with its own variable instead (`BASH_VERSION`, `ZSH_VERSION`, `KSH_VERSION` for ksh93 and mksh, `YASH_VERSION`, `POSH_VERSION`, and `BB_ASH_VERSION` in Alpine's BusyBox only), dash and Debian's BusyBox ash set none, and the lab asserts that each family sets its own and that only bash sets `BASH_VERSION`.
 A version check costs nothing and documents the floor:
 
 ```bash
@@ -242,7 +242,7 @@ Cells marked "lab" are asserted by the lab's tests, which the integrator's matri
 | mksh | `KSH_VERSION` set (lab), containing `MIRBSD` (`@(#)MIRBSD KSH R59 2025/04/26 +Debian`, measured in the shell matrix), `BASH_VERSION` unset (lab) | `not-bash` (lab) | none |
 | yash | `YASH_VERSION` set, `BASH_VERSION` unset (lab) | `not-bash` (lab) | none |
 | posh | `POSH_VERSION` set, `BASH_VERSION` unset (lab) | `not-bash` (lab) | none |
-| BusyBox ash | `BB_ASH_VERSION` set, `BASH_VERSION` unset (lab) | `not-bash` (lab) | none |
+| BusyBox ash | `BASH_VERSION` unset (lab); `BB_ASH_VERSION` set by Alpine's build only, from aports patch `0003-ash-add-built-in-BB_ASH_VERSION-variable.patch` (unset in Debian's 1.37.0, and upstream `shell/ash.c` never mentions it; lab, both matrix images) | `not-bash` (lab) | none |
 
 Distribution bash releases (as of 2026-11): Debian 13 (trixie) `5.2.37-2`, Debian 12 `5.2.15-2`, Debian 11 `5.1-2+deb11u1`, Debian forky and sid `5.3-4` (sources.debian.org); Alpine 3.22 `5.2.37-r0` (pkgs.alpinelinux.org); macOS 3.2.57 (measured).
 In the shell matrix's Debian 13 and Alpine 3.22 images bash reports `5.2.37(1)-release` and the lab probe finds 30 of 33 features, every one except the three 5.3 additions.
@@ -382,7 +382,7 @@ All 21 tests passed under bash 5.3.20 here; the matrix runs the same file under 
 > [!warning] Here-documents became pipes in 5.1
 > Trigger: a program that `lseek(2)`s, `mmap(2)`s, or `fstat(2)`s its stdin for a size is fed a small here-document or here-string.
 > Symptom: on 5.1 and later stdin is a pipe (lab: `pipe`), so `lseek` fails with `ESPIPE` and the size is 0; on 5.0 and earlier, or for a document larger than the pipe capacity, it is a regular unlinked file and works, so the bug appears only for short inputs.
-> Fix: redirect from a real file when the consumer needs one, or run that script with `BASH_COMPAT=50` (lab: `file`), which `here_document_to_fd()` checks before choosing a pipe.
+> Fix: redirect from a real file when the consumer needs one, or, on 5.2 and later, run that script with `BASH_COMPAT=50` (lab: `file`), which `here_document_to_fd()` checks before choosing a pipe; 5.1 has no such check and still uses a pipe (lab: `pipe`).
 
 > [!warning] `set -u` and empty arrays before 4.4
 > Trigger: `set -u` and `"${args[@]}"` with an empty array.
@@ -492,7 +492,7 @@ When a tool needs things bash added late and still lacks (structured data, real 
 > > [!success]- Answer
 > > A pipe avoids creating, writing, and unlinking a temporary file for every small here-document, so `here_document_to_fd()` uses one when the document fits within the build-time pipe capacity and writes it fully before the command runs.
 > > Consumers that seek, `mmap`, or size their stdin now see a pipe, and `lseek` returns `ESPIPE`, but only for short documents, which makes the bug input-dependent.
-> > `BASH_COMPAT=50` or redirecting from a real file restores seekable input.
+> > Redirecting from a real file restores seekable input everywhere, and `BASH_COMPAT=50` does so from 5.2 on (5.1 has no compatibility check for it).
 > >
 > > Follow-up: Why must the document fit in the pipe? (The shell writes it before the reader runs; a larger write would block the writer, which is the reader's parent, so it would deadlock.)
 

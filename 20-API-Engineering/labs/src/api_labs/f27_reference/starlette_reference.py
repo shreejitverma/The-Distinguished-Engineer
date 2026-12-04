@@ -1,7 +1,7 @@
 """Starlette 1.10.0 apps whose events the lab records."""
 
 import contextlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -97,7 +97,7 @@ def build_lifespan_app(log: list[str], *, fail_at: str | None = None) -> Starlet
     """A lifespan that logs startup and shutdown and yields `{"db": ...}` as request state."""
 
     @contextlib.asynccontextmanager
-    async def lifespan(app: Starlette) -> AsyncIterator[dict[str, str]]:
+    async def lifespan(app: Starlette) -> AsyncGenerator[dict[str, str]]:
         log.append("startup")
         if fail_at == "startup":
             raise ValueError("startup exploded")

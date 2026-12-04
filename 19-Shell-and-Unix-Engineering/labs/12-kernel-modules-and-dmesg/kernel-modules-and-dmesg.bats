@@ -68,11 +68,22 @@ kern.err [   12.000123] usb 1-1: device descriptor read/64, error -71"
   esac
 }
 
-@test "kmsg: a timestamp past a day keeps full microsecond precision (64-bit arithmetic)" {
-  printf '6,1,100000123456,-;late\n' >"$BATS_TEST_TMPDIR/in"
+@test "kmsg: a timestamp past a day keeps full microsecond precision (split as a string, not divided)" {
+  printf '6,1,100000123456,-;late\n6,2,0,-;boot\n6,3,1000000,-;one\n' >"$BATS_TEST_TMPDIR/in"
   run_lab "$HERE/kmsg-decode.sh" "$BATS_TEST_TMPDIR/in"
   [ "$status" -eq 0 ]
-  [ "$output" = "kern.info [100000.123456] late" ]
+  [ "$output" = "$(printf '%s\n' 'kern.info [100000.123456] late' 'kern.info [    0.000000] boot' \
+    'kern.info [    1.000000] one')" ]
+}
+
+@test "kmsg: shell arithmetic on a microsecond timestamp wraps in mksh, whose integers are 32-bit" {
+  # shellcheck disable=SC2016 # the arithmetic belongs to the shell under test
+  run_lab_c 'echo "$((100000123456 / 1000000)) $((2147483647 + 1))"'
+  [ "$status" -eq 0 ]
+  case $(lab_shell_family) in
+    mksh) [ "$output" = "1215 -2147483648" ] ;;
+    *) [ "$output" = "100000 2147483648" ] ;;
+  esac
 }
 
 @test "kmsg: more than one input operand is a usage error" {
@@ -186,7 +197,8 @@ nf_conntrack" ]
 @test "live: platform and module state match what the kernel exposes here" {
   run_lab "$HERE/live-probe.sh"
   [ "$status" -eq 0 ]
-  if [ "$(uname -s)" = Linux ]; then
+  platform=$(uname -s)
+  if [ "$platform" = Linux ]; then
     [ "${lines[0]}" = "platform=linux" ]
     case ${lines[1]} in
       "modules_disabled=0" | "modules_disabled=1") true ;;
@@ -198,9 +210,15 @@ nf_conntrack" ]
     esac
     printk=$(tr '\t' ' ' </proc/sys/kernel/printk)
     [ "${lines[3]}" = "printk=$printk" ]
-    set -- $printk
-    [ "$#" -eq 4 ]
-    if : </dev/kmsg 2>/dev/null; then want=open-ok; else want=open-denied; fi
+    read -r -a levels <<<"$printk"
+    [ "${#levels[@]}" -eq 4 ]
+    if [ ! -e /dev/kmsg ]; then
+      want=absent
+    elif (: </dev/kmsg) 2>/dev/null; then
+      want=open-ok
+    else
+      want=open-denied
+    fi
     [ "${lines[5]}" = "kmsg=$want" ]
     [ "${lines[7]}" = "modules_without_sysfs_dir=0" ]
   else
@@ -210,14 +228,16 @@ nf_conntrack" ]
 
 @test "syscalls: unprivileged delete_module and finit_module fail with EPERM before looking at their arguments" {
   "${CC:-cc}" -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 -o "$BATS_TEST_TMPDIR/modctl" "$HERE/modctl.c"
-  if [ "$(uname -s)" != Linux ]; then
+  platform=$(uname -s)
+  uid=$(id -u)
+  if [ "$platform" != Linux ]; then
     run "$BATS_TEST_TMPDIR/modctl" delete nosuchmod
     [ "$output" = "platform=not-linux" ]
     return 0
   fi
   run "$BATS_TEST_TMPDIR/modctl" delete nosuchmod_lab
   [ "$status" -eq 0 ]
-  if [ "$(id -u)" -ne 0 ]; then
+  if [ "$uid" -ne 0 ]; then
     [ "$output" = "ret=-1 errno=EPERM" ]
     run "$BATS_TEST_TMPDIR/modctl" finit
     [ "$output" = "ret=-1 errno=EPERM" ]

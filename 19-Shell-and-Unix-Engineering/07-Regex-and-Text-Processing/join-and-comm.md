@@ -187,6 +187,7 @@ A literal tab for `-t` also differs by shell: dash 0.5.12 and posh 0.14.1 do not
 | Collation | `strcoll` in a hard locale, `memcmp` in C | locale | `wcscoll` or `strcoll` | `strcmp`, byte order always | has a `use_locale` flag in both `join` and `comm` |
 
 Where a cell says "lab", the lab asserts it per implementation by running `--version` on the utility (the shell under test never changes which `join` or `comm` runs); the BusyBox `comm` cells marked "lab" were run once in the Alpine image of the shell matrix (BusyBox 1.37.0, where `busybox join` reports "applet not found"), and the uutils cells marked "source" were not executed here.
+Where `join` is missing, as in the Alpine image, the lab asserts the absence rather than skipping: the `demo` mode prints `join: absent` before its `comm` lines, and the `cross`, `sortkey`, `blanks` and `ext-join` modes exit 127 with `join-comm.sh: join: not found` (the shell matrix, 2026-12-04).
 The macOS `join -a` with no file number is rejected with "-a option file number not 1 or 2" on the host used here (measured), although the FreeBSD source has an `obsolete()` shim for it, so Apple's tree and FreeBSD's have diverged and a script should never rely on the historical form.
 
 ## Worked example

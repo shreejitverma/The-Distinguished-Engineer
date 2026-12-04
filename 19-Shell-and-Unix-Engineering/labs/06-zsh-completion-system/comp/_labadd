@@ -1,4 +1,5 @@
 #compdef labadd
+# shellcheck shell=zsh
 # Shows compset -P and compadd with a suffix: `labadd color=re` completes the value part only.
 # Records the special parameters before and after compset.
 

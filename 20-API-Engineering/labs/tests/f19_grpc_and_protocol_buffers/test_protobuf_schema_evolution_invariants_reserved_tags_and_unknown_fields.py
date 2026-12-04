@@ -5,8 +5,8 @@ from __future__ import annotations
 import itertools
 
 import pytest
-from google.protobuf import json_format
-from google.protobuf.message import DecodeError
+from google.protobuf import json_format  # type: ignore[import-untyped]  # No Protobuf stubs.
+from google.protobuf.message import DecodeError  # type: ignore[import-untyped]  # No Protobuf stubs.
 
 from api_labs.f19_grpc_and_protocol_buffers.protobuf_schema_evolution import (
     SCALAR_TYPES,

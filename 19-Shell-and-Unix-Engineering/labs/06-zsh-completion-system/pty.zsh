@@ -9,14 +9,18 @@ emulate -L zsh
 setopt extendedglob
 zmodload zsh/zpty zsh/zselect || exit 70
 
-{ [ -n "${LABTMP-}" ] && [ -d "$LABTMP" ]; } || { print -u2 "pty.zsh: LABTMP must name a directory"; exit 64 }
+{ [ -n "${LABTMP-}" ] && [ -d "$LABTMP" ]; } || {
+  print -u2 "pty.zsh: LABTMP must name a directory"
+  exit 64
+}
 export LABOUT=$LABTMP/out.txt HOME=$LABTMP TERM=xterm LABTMP LABDIR
 export LABSTYLE=${LABSTYLE-none} LABBASH=${LABBASH-}
 : >"$LABOUT"
 
 typeset -i want=0 i n
 for arg; do
-  want+=${#arg//[^$'\013']/}
+  markers=${arg//[^$'\013']/}
+  want+=${#markers}
 done
 
 drain() {
@@ -28,10 +32,10 @@ drain() {
 # Poll until `grep -c` of PATTERN in the output reaches COUNT, for at most SECS seconds.
 waitfor() {
   local pattern=$1 count=$2 secs=$3 got
-  for (( i = 0; i < secs * 10; i++ )); do
+  for ((i = 0; i < secs * 10; i++)); do
     drain
     got=$(grep -c -- "$pattern" "$LABOUT")
-    (( got >= count )) && return 0
+    ((got >= count)) && return 0
     zselect -t 10
   done
   return 1

@@ -93,7 +93,7 @@ The getters in bash 5.3, read in variables.c:
 
 | Name | Getter | What it reads | Assignment |
 | --- | --- | --- | --- |
-| `BASHPID` | `get_bashpid` | `getpid()` on every expansion | `null_assign`: ignored |
+| `BASHPID` | `get_bashpid` | `getpid()` on every expansion | `null_assign`: ignored (5.0+); readonly in 4.0 to 4.4 |
 | `BASH_SUBSHELL` | `get_subshell` | the executor counter `subshell_level` | `assign_subshell`: sets the counter |
 | `LINENO` | `get_lineno` | `executing_line_number()` | `assign_lineno`: sets `line_number` |
 | `BASH_COMMAND` | `get_bash_command` | `the_printed_command_except_trap` | none |
@@ -107,6 +107,7 @@ The getters in bash 5.3, read in variables.c:
 | `FUNCNAME` | `get_funcname` | the array itself (`ARRAY_VARS` builds) | `null_array_assign`: ignored |
 
 The manual repeats one sentence for most of them, "If BASHPID is unset, it loses its special properties, even if it is subsequently reset" (bash-5.3 doc/bashref.texi, Bash Variables), and the lab shows it: `BASHPID=5` is ignored, but after `unset BASHPID` the same assignment sticks.
+That holds from bash 5.0; bash 4.0 to 4.4 create `BASHPID` with `att_integer|att_readonly` (bash-4.0 and bash-4.4 variables.c), so `unset BASHPID` fails and `BASHPID=5` ends a non-interactive shell with status 1 and no message (lab, bash 4.4.23), and bash 3.2 has no `BASHPID`, so the name is an ordinary variable.
 The stack arrays are protected the other way: `init_dynamic_array_var` gives `BASH_SOURCE`, `BASH_LINENO`, `BASH_ARGV`, and `BASH_ARGC` the attributes `att_noassign|att_nounset`, so `unset BASH_SOURCE` fails with status 1 and "cannot unset" in bash 3.2 and 5.3 (lab), and assignment is a silent no-op.
 The lab runs `unset BASH_SOURCE` in a subshell so the surrounding probe can report the failure even when POSIX mode makes it fatal to that subshell.
 `FUNCNAME` is created `att_invisible|att_noassign` by `init_funcname_var`, and `execute_function` calls `make_funcname_visible (1)` on entry while `function_misc_cleanup` hides it again at the top level, which is why `${FUNCNAME-unset}` prints `unset` outside a function even though the `main` frame is on the stack (lab).
@@ -116,7 +117,7 @@ The lab runs `unset BASH_SOURCE` in a subshell so the surrounding probe can repo
 
 `execute_function` in bash-5.3 execute_cmd.c does the pushing for functions, in this order: `array_push` of the function name onto `FUNCNAME`, `push_source` of `shell_fn->source_file` onto `BASH_SOURCE`, and `array_push` of `GET_LINE_NUMBER()`, the line of the call, onto `BASH_LINENO`.
 `source_file` is recorded when the function is defined: make_cmd.c `make_function_def` copies `BASH_SOURCE[0]` at definition time, so `BASH_SOURCE[i]` is where `FUNCNAME[i]` was written, not where it was called from.
-When there is no file, bash 5.3 records `"environment"` for a function imported before the shell is initialized, `"main"` in an interactive shell, and `$0` for a function defined by `bash -c`; bash 4.4 to 5.2 record `"main"` for the `-c` case (bash-5.2 make_cmd.c: `shell_initialized ? "main" : "environment"`), and bash 3.2 records nothing, so the array stays empty and `caller` fails (lab, all three behaviors).
+When there is no file, bash 5.3 records `"environment"` for a function imported before the shell is initialized, `"main"` in an interactive shell, and `$0` for a function defined by `bash -c`; bash 4.4 to 5.2 record `"environment"` for the `-c` case too, because shell.c runs the `-c` string before it sets `shell_initialized = 1` and make_cmd.c chooses `shell_initialized ? "main" : "environment"` (bash-4.4 and bash-5.2 source), and bash 3.2 records nothing, so the array stays empty and `caller` fails (lab, all three behaviors).
 The `"environment"` value arrived in bash 4.4 (bash CHANGES, 4.4-rc1 item h: "Fixed values added to BASH_SOURCE and BASH_LINENO for functions inherited from the environment"); bash 4.0 to 4.3 make_cmd.c has no such default.
 shell.c `open_shell_script` pushes the bottom frame: the script's filename onto `BASH_SOURCE`, `executing_line_number()` (0 at that point) onto `BASH_LINENO`, and `"main"` onto `FUNCNAME`, so a script's stack always ends in `main`, while `bash -c` and an interactive shell have no `main` frame.
 builtins/evalfile.c `_evalfile` pushes the file, the line of the `.` command, and the name `"source"` (the source comment says "not exactly right"), so a function called from a sourced file's top level sees `FUNCNAME=(k source)`, measured here.
@@ -377,6 +378,7 @@ The loop uses `${#FUNCNAME[@]}` and `[top]` instead of `[-1]` because negative s
 ## Security and robustness
 
 - A function's `BASH_SOURCE` entry for a function imported from the environment is `environment` (bash 4.4+, lab), which is a cheap audit signal: a trace that shows `environment` means code came from an exported function, the channel Shellshock (CVE-2014-6271, NVD) abused, rather than from a file under review.
+  On bash 4.4 to 5.2 a function defined by a `bash -c` string carries the same label (lab), so there the signal means "not from a file" rather than "from the environment".
 - `BASH_CMDS[name]=path` and `BASH_ALIASES[name]=text` rewrite command lookup without `hash` or `alias` appearing in the script (measured here), so code that accepts a variable name from input and assigns to it through `printf -v`, `declare`, or a nameref can redirect later commands; validate names against a fixed list before indirect assignment (see [[Namerefs-and-Dynamic-Scope]]).
 - Restricted bash refuses a `BASH_CMDS` value containing a slash (measured here), but restricted mode is not a sandbox, and `BASH_ALIASES` still adds aliases there.
 - Stack traces and `BASH_COMMAND` print source text, and `BASH_ARGV` under `extdebug` holds every argument of every frame: printing them in a log can leak secrets passed as arguments, so redact or print only names and line numbers in production logs.

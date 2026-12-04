@@ -245,7 +245,9 @@ Every wait needs a bound (`flock -w`, `lockf -t`, `lock_acquire LOCK SECS`; lab 
 `$$` "Expands to the shortest representation of the decimal process ID of the invoked shell. In a subshell ..., '$' shall expand to the same value as that of the current shell" (`(POSIX.1-2024 XCU 2.5.2)`).
 So two subshells of one script write the same PID into a lock record, and a record written from a background subshell names the parent, which may exit while the subshell still works.
 The lab hit the mirror image of this while being written: starting a holder through a shell function in the background (`helper holder ... &`) runs the function in a forked subshell (an asynchronous list runs "in a subshell environment", `(POSIX.1-2024 XCU 2.9.3.1)`), so `$!` was that subshell, `kill -9 "$!"` killed it, and the real holder kept running as an orphan with its lock live; test 5 failed until the helper was started as a background simple command, which the shell execs directly in the forked child.
-Lock holders that must be signalled should be started as simple commands, or should write their own PID somewhere the controller reads.
+yash 2.58.1 adds a second trap: a background simple command that carries its own redirections (`cmd >/dev/null 2>&1 &`) is run by a forked yash that forks again for the command, so `$!` names that intermediate yash, and `kill -9 "$!"` again orphaned the holder (lab tests 5, 10, and 11 failed under yash only; measured in the Alpine image, 2026-12-04).
+Putting the redirections on a brace group around the command, `{ cmd & } >/dev/null 2>&1`, makes `$!` the command itself in every shell of both matrix images, yash included, so the lab starts every holder it kills that way.
+Lock holders that must be signalled should be started as simple commands without redirections of their own, or should write their own PID somewhere the controller reads.
 
 ### Where the lock lives, and who can touch it
 
@@ -293,7 +295,7 @@ The fix is structural: put locks in a directory only the lock's users can write 
 | dash | yes (lab, run here; also matrix) | yes (lab, run here; also matrix) | pass (lab, run here; tests 5 to 9 also pass as Debian `sh`, matrix) | pass (lab, run here; also as Debian `sh`, matrix) |
 | ksh93 | yes (probe, run here, ksh93u+ 2012; ksh93u+m 1.0.10, matrix) | yes (probe, run here, ksh93u+ 2012; ksh93u+m 1.0.10, matrix) | stale-kill and pid-reuse pass (probe, run here); pid-reuse pass (ksh93u+m, matrix) | shell-independent C probe; the `sh` run passes on Linux (matrix) |
 | mksh, posh, BusyBox ash | yes (matrix) | yes, as POSIX requires (matrix) | pid-reuse pass (matrix); tests 5 to 9 pass as Alpine `sh` (BusyBox ash, matrix); other cells lab asserts | shell-independent C probe; passes as Alpine `sh` (matrix) |
-| yash 2.58.1 | yes (matrix) | no in its default mode (`survived status=2`); yes under `yash -o posix` (matrix) | pid-reuse pass (matrix); other cells lab asserts | shell-independent C probe; the `sh` run passes on Linux (matrix) |
+| yash 2.58.1 | yes (matrix) | no in its default mode (`survived status=2`); yes under `yash -o posix` (matrix) | stale-kill, live holder, pid-reuse, and both break races pass (matrix) | shell-independent C probe; passes under yash (matrix) |
 
 | Utility | GNU / util-linux | BSD and macOS | BusyBox 1.37 | uutils |
 |---|---|---|---|---|
@@ -438,7 +440,7 @@ The design choices, each tied to a test:
 - `lock_acquire` has a bound in seconds; polling once a second is coarse but cheap, and the jittered alternative is in [[Retries-Backoff-and-Jitter]].
 - The library sets no traps, because traps are global to the shell; the caller's `EXIT` trap should call `lock_release` ([[Cleanup-Traps-and-Re-Raising-Signals]]).
 
-Captured output of the suite (`bats lkprobe.bats`, macOS 27.3, 2026-11-15; identical under `LAB_SHELL=dash`):
+Captured output of the suite (`bats lkprobe.bats`, macOS 27.3, 2026-11-15; identical under `LAB_SHELL=dash`, and on 2026-12-04 all 14 tests passed on the macOS host and under every shell of the Alpine and Debian matrix images):
 
 ```text
 1..14
@@ -534,7 +536,7 @@ run_report 9>&- # the job does not need the lock descriptor; its children must n
 > [!warning] The holder is not who `$$` or `$!` says
 > Trigger: taking a lock inside `( ... )`, a pipeline, or a background function, or killing a lock holder by `$!` after starting it through a function.
 > Symptom: the record names the parent shell, which may exit first; `kill "$!"` kills a wrapper subshell and orphans the real holder with the lock held (this lab's own first run, test 5).
-> Fix: take and release locks in the top-level shell of the process that does the work, and start holders you must signal as background simple commands.
+> Fix: take and release locks in the top-level shell of the process that does the work, and start holders you must signal as background simple commands, with any redirections on a brace group around them (`{ holder & } >/dev/null`) because yash forks once more for a background command that has its own.
 
 > [!warning] Locks on network file systems
 > Trigger: a lock directory on NFS or SMB shared by several hosts.

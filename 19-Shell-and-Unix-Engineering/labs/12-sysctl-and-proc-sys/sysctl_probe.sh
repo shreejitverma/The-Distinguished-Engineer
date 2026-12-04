@@ -29,11 +29,21 @@ normalize() {
   esac
 }
 
+# The character sets below are spelled out because posh 0.14.1 has no bracket character classes
+# ([:space:], [:alnum:]) in patterns; they are expanded unquoted inside the brackets, because yash
+# 2.58.1 stops matching when the expansion is quoted there. Both measured in the shell matrix.
+# WS is the C-locale [:space:]: space, tab, newline, vertical tab, form feed, carriage return.
+WS=$(printf ' \t\n\v\f\rx')
+WS=${WS%x}
+# KEYCHARS is the ASCII part of [:alnum:] plus _ . / -, which is also locale-independent.
+KEYCHARS=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-
+
 # trim STRING: print STRING without leading and trailing whitespace.
+# shellcheck disable=SC2295 # WS must expand unquoted inside the bracket expression; see above
 trim() {
-  lead=${1%%[![:space:]]*}
+  lead=${1%%[!$WS]*}
   out=${1#"$lead"}
-  trail=${out##*[![:space:]]}
+  trail=${out##*[!$WS]}
   printf '%s\n' "${out%"$trail"}"
 }
 
@@ -96,7 +106,7 @@ intarg() {
 
 # checkkey KEY: after the sysctl.d(5) normalization, accept only characters that occur in real keys
 # and refuse an empty or dot-only component, an absolute path, and a trailing slash.
-# The character class is locale-dependent for non-ASCII letters, so a production check should run under LC_ALL=C.
+# KEYCHARS lists ASCII letters explicitly, so no locale can widen it to non-ASCII letters.
 checkkey() {
   p=$(normalize "$1")
   case $p in
@@ -104,7 +114,7 @@ checkkey() {
       printf 'bad\n'
       return 0
       ;;
-    *[![:alnum:]_./-]*)
+    *[!$KEYCHARS]*)
       printf 'bad\n'
       return 0
       ;;
@@ -113,12 +123,12 @@ checkkey() {
   printf 'ok\n'
 }
 
-# proc_path KEY: print the /proc/sys path for KEY, or fail when procfs has no such entry.
+# proc_path REL KEY: resolve the normalized path, using the original key in diagnostics.
 proc_path() {
-  rel=$(normalize "$1")
+  rel=$1
   if [ ! -e "$PROC_SYS/$rel" ]; then
-    printf 'error: unknown key %s\n' "$1" >&2
-    return 1
+    printf 'error: unknown key %s\n' "$2" >&2
+    exit 2
   fi
   printf '%s/%s\n' "$PROC_SYS" "$rel"
 }
@@ -136,8 +146,9 @@ case $action in
   value)
     case $(uname -s) in
       Linux)
-        path=$(proc_path "$1") || exit 2
-        cat "$path"
+        rel=$(normalize "$1")
+        file=$(proc_path "$rel" "$1")
+        cat "$file"
         ;;
       *)
         sysctl -n "$1"
@@ -145,26 +156,28 @@ case $action in
     esac
     ;;
   shape)
-    path=$(proc_path "$1") || exit 2
-    lines=$(wc -l <"$path" | tr -d ' ')
-    content=$(cat "$path")
+    rel=$(normalize "$1")
+    file=$(proc_path "$rel" "$1")
+    lines=$(wc -l <"$file" | tr -d ' ')
+    content=$(cat "$file")
     tabs=$(printf '%s' "$content" | tr -cd '\t' | wc -c | tr -d ' ')
     printf 'lines=%s tabs=%s\n' "$lines" "$tabs"
     ;;
   meta)
-    path=$(proc_path "$1") || exit 2
-    listing=$(ls -ln "$path")
+    rel=$(normalize "$1")
+    file=$(proc_path "$rel" "$1")
+    listing=$(ls -ln "$file")
     read -r mode _ _ _ size _ <<EOT
 $listing
 EOT
     mode=$(printf '%.10s' "$mode")
-    bytes=$(wc -c <"$path" | tr -d ' ')
+    bytes=$(wc -c <"$file" | tr -d ' ')
     r=no
     w=no
     x=no
-    [ -r "$path" ] && r=yes
-    [ -w "$path" ] && w=yes
-    [ -x "$path" ] && x=yes
+    [ -r "$file" ] && r=yes
+    [ -w "$file" ] && w=yes
+    [ -x "$file" ] && x=yes
     printf 'mode=%s size=%s bytes=%s r=%s w=%s x=%s\n' "$mode" "$size" "$bytes" "$r" "$w" "$x"
     ;;
   unknown)

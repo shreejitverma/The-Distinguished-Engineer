@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # sq.sh: POSIX single-quote helpers for building a remote command line. Source it: . ./sq.sh
 # Each word is wrapped in single quotes and every embedded single quote becomes '\'' (POSIX.1-2024 XCU 2.2.2).
 

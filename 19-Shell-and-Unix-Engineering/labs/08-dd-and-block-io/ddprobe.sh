@@ -11,8 +11,10 @@ set -u
 DD=${DD:-dd}
 
 # dd_ ARG...: run the dd under test with ARGs.
+# ${1+"$@"} rather than "$@": posh 0.14 treats "$@" with no arguments as an unset parameter
+# under set -u, prints "@: parameter not set", and does not run the command.
 dd_() {
-  eval "$DD"' "$@"'
+  eval "$DD"' ${1+"$@"}'
 }
 
 # count_bytes: print the number of bytes on stdin with no padding.
@@ -55,7 +57,7 @@ mode_shortread() {
 recs() {
   label=$1
   shift
-  slow_writer aaaa bbbb | dd_ "$@" 2>"$tmp/err" >/dev/null
+  slow_writer aaaa bbbb | dd_ ${1+"$@"} 2>"$tmp/err" >/dev/null
   rin=$(sed -n 's/ records in$//p' "$tmp/err")
   rout=$(sed -n 's/ records out$//p' "$tmp/err")
   printf '%s: in=%s out=%s\n' "$label" "$rin" "$rout"
@@ -135,8 +137,12 @@ mode_signal() {
   sig=$1
   mkfifo "$tmp/fifo" || exit 1
   # Start dd itself as the background job (not a function, which would be a
-  # subshell), so $! is the dd process that the signal must reach.
-  eval "$DD"' if="$tmp/fifo" of="$tmp/out" bs=1 2>"$tmp/err" &'
+  # subshell), so $! is the dd process that the signal must reach. The exec
+  # matters in yash 2.58, which runs an asynchronous command that has a
+  # redirection in a forked subshell that forks again for the command, so
+  # without exec $! would name that subshell and the signal would kill it
+  # instead of dd.
+  eval 'exec '"$DD"' if="$tmp/fifo" of="$tmp/out" bs=1 2>"$tmp/err" &'
   pid=$!
   # O_RDWR does not block on open, so a dd that fails to start cannot hang us.
   exec 3<>"$tmp/fifo"

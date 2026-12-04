@@ -444,7 +444,7 @@ exit: 0
 exit: 0
 ```
 
-Under BusyBox `find` (the Alpine image), `syntax_trailing_plus` prints `0` instead of `1`, because BusyBox accepts the trailing `+`; the lab's test branches on that.
+Under BusyBox `find` (the Alpine image), `syntax_trailing_plus` prints one `echo` line (the five `test_*.txt` paths followed by `extra`) and then `0` instead of `1`, because BusyBox accepts the trailing `+`; the lab's test branches on that.
 
 ## Pitfalls
 

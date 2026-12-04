@@ -77,7 +77,9 @@ There are four sources: `st_stdin` (an interactive shell reading through readlin
 For a non-interactive shell the script is read with `with_input_from_buffered_stream` (bash-5.3 shell.c, `set_bash_input`, and input.c, `with_input_from_buffered_stream`).
 `fd_to_buffered_stream` sizes the buffer as the smaller of the file size and `MAX_INPUT_BUFFER_SIZE` (8192, or 8172 with bash's own malloc) when the descriptor is seekable, and as a single byte when it is not (bash-5.3 input.c, `fd_to_buffered_stream`).
 A one-byte buffer is how bash meets the requirement that a shell reading a script from a pipe must not read ahead of a command that shares the descriptor (POSIX.1-2024 XCU `sh`, STDIN); for a seekable descriptor bash reads a block and, before it forks a child in `make_child` (except an asynchronous child whose standard input is already `/dev/null`), seeks back over the unread part with `sync_buffered_stream` (bash-5.3 jobs.c, `make_child`; input.c, `sync_buffered_stream`).
-dash and BusyBox ash do not do this and read ahead, which the lab shows with `cat` followed by a data line (lab `a script on standard input is not read ahead ...`).
+BusyBox ash and dash up to 0.5.12 do not do this and read ahead, which the lab shows with `cat` followed by a data line (lab `a script on standard input is not read ahead ...`).
+dash 0.5.13 stopped reading ahead: it reads standard input byte-wise, seeks back when the descriptor is seekable, and uses tee(2) on a pipe (dash git, commits 5f094d0 "input: Read standard input byte-wise", b1864ee "input: Use lseek on stdin when possible" and 44b15ea "input: Use tee(2) for stdin pipe", all first released in v0.5.13).
+dash has no version variable, so the lab tells the releases apart by `$'...'`, which arrived in the same release (776424a "parser: Add dollar single quote"); `set -o pipefail` is no marker, because Debian's 0.5.12-12 has it and still reads ahead (measured in the Debian image).
 
 ### The line buffer: `shell_getc`
 
@@ -244,7 +246,7 @@ Lexer and reader behavior (lab file `heredoc-lexer.bats`):
 | bash 5.1, 5.2 | joined | status 2, message | kept | same as 3.2.57 (hand-measured on source builds and Debian's 5.2.37) | no |
 | bash 5.3 | joined | status 2, message | kept | works | no |
 | zsh native and `--emulate sh` | syntax error | accepted | kept | works | no |
-| dash | joined | accepted | kept | works | yes |
+| dash | joined | accepted | kept | works | yes up to 0.5.12 (Debian, Alpine), no from 0.5.13 (macOS host, 0.5.13.6) |
 | ksh93 | syntax error (u+ 2012 and u+m 1.0.10) | accepted | kept | works | no |
 | mksh | joined | error at the 11th, `too many <<s`, status 1 | kept | works | no |
 | yash | joined | accepted | kept | works | no |
@@ -357,9 +359,9 @@ The suite was run only under `LAB_SHELL=/opt/homebrew/bin/bash` (bash 5.3.20), a
 > Symptom: the byte disappears (the lab's `a 0x01 byte in an unquoted body ...` shows `a`, `b`, 0x7f, `c` with no 0x01); with a quoted delimiter nothing is lost.
 > Fix: quote the delimiter, or avoid control bytes in text templates; bash 5.0 fixed it (bash-5.3 CHANGES, 5.0-alpha section, entry zzzz).
 
-> [!warning] A script on standard input is read ahead by dash and BusyBox ash
+> [!warning] A script on standard input is read ahead by BusyBox ash and dash before 0.5.13
 > Trigger: `curl ... | sh` or `sh < script` where a command in the script, for example `cat`, `read` or `ssh`, also reads standard input.
-> Symptom: under bash, zsh, ksh93, mksh, yash and posh the command sees the following script lines; under dash and BusyBox ash it sees nothing and the shell then runs those lines as commands (lab `a script on standard input is not read ahead ...`); POSIX forbids the read-ahead (XCU `sh`, STDIN).
+> Symptom: under bash, zsh, ksh93, mksh, yash, posh and dash 0.5.13 or later the command sees the following script lines; under BusyBox ash and dash 0.5.12 (the Debian 13 and Alpine 3.22 packages) it sees nothing and the shell then runs those lines as commands (lab `a script on standard input is not read ahead ...`); POSIX forbids the read-ahead (XCU `sh`, STDIN).
 > Fix: give commands an explicit input (`</dev/null`, a file), and do not rely on a command consuming the script.
 
 > [!warning] A large body costs about five times its size in memory, and an unquoted one several times the time

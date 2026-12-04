@@ -51,7 +51,8 @@ runHook() {
   # shellcheck disable=SC2086,SC2248,SC2154 # the list is space separated by design and assigned by the eval above
   set -- $_rh_list
   _callImplicitHook "$_rh_name" || return $?
-  for _rh_h in "$@"; do
+  # "for _rh_h; do", not "in "$@"": posh aborts on an empty "$@" under set -u.
+  for _rh_h; do
     _callHook "$_rh_h" || return $?
   done
   return 0

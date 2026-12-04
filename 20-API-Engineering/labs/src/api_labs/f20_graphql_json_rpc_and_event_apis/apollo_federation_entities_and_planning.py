@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import strawberry
 from graphql import (
@@ -38,7 +38,7 @@ from strawberry.federation.types import FieldSet
 from strawberry.types import Info  # noqa: TC002  (strawberry reads this annotation at runtime)
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     import httpx
 
@@ -64,9 +64,9 @@ class OrderRow:
 class SubgraphContext:
     """Data plus the observation log a test reads back."""
 
-    users: dict[str, UserRow] = field(default_factory=dict)
-    orders: list[OrderRow] = field(default_factory=list)
-    reference_calls: list[str] = field(default_factory=list)
+    users: dict[str, UserRow] = field(default_factory=dict[str, UserRow])
+    orders: list[OrderRow] = field(default_factory=list[OrderRow])
+    reference_calls: list[str] = field(default_factory=list[str])
 
 
 # ---------------------------------------------------------------------------
@@ -264,8 +264,8 @@ class KeyDef:
 @dataclass
 class TypeDef:
     name: str
-    fields: dict[str, FieldDef] = field(default_factory=dict)
-    keys: list[KeyDef] = field(default_factory=list)
+    fields: dict[str, FieldDef] = field(default_factory=dict[str, FieldDef])
+    keys: list[KeyDef] = field(default_factory=list[KeyDef])
     shareable: bool = False
 
 
@@ -324,7 +324,14 @@ def parse_subgraph_sdl(name: str, sdl: str) -> SubgraphSchema:
             flags = {d.name.value: d for d in field_node.directives or ()}
             requires: tuple[str, ...] = ()
             if "requires" in flags:
-                requires_node = (flags["requires"].arguments or ())[0].value
+                requires_node = next(
+                    (
+                        a.value
+                        for a in flags["requires"].arguments or ()
+                        if a.name.value == "fields"
+                    ),
+                    None,
+                )
                 if not isinstance(requires_node, StringValueNode):
                     raise PlanError("@requires(fields:) must be a string")
                 requires = _fieldset(requires_node.value)
@@ -348,7 +355,7 @@ class Supergraph:
     subgraphs: dict[str, SubgraphSchema]
 
     def owners(self, type_name: str, field_name: str) -> list[str]:
-        found = []
+        found: list[str] = []
         for name in sorted(self.subgraphs):
             type_def = self.subgraphs[name].types.get(type_name)
             definition = None if type_def is None else type_def.fields.get(field_name)
@@ -442,7 +449,7 @@ def parse_operation(text: str) -> tuple[Sel, ...]:
             children.append(convert(child))
         return Sel(node.name.value, args, tuple(children))
 
-    selections = []
+    selections: list[Sel] = []
     for item in operation.selection_set.selections:
         if not isinstance(item, FieldNode):
             raise PlanError("fragments are out of scope")
@@ -459,7 +466,7 @@ def parse_operation(text: str) -> tuple[Sel, ...]:
 class SelNode:
     name: str
     args: str = ""
-    children: dict[str, SelNode] = field(default_factory=dict)
+    children: dict[str, SelNode] = field(default_factory=lambda: dict[str, SelNode]())
 
     def child(self, name: str, args: str = "") -> SelNode:
         existing = self.children.get(name)
@@ -488,8 +495,8 @@ class FetchGroup:
     type_name: str
     root: SelNode = field(default_factory=lambda: SelNode(""))
     key: tuple[str, ...] = ()
-    extra_inputs: list[str] = field(default_factory=list)
-    depends_on: set[int] = field(default_factory=set)
+    extra_inputs: list[str] = field(default_factory=list[str])
+    depends_on: set[int] = field(default_factory=set[int])
 
     @property
     def is_entity(self) -> bool:
@@ -686,33 +693,41 @@ def _collect(data: dict[str, Any], path: tuple[str, ...]) -> list[dict[str, Any]
         following: list[Any] = []
         for node in nodes:
             if element == "@":
-                following.extend(node if isinstance(node, list) else [])
-            elif isinstance(node, dict) and node.get(element) is not None:
-                following.append(node[element])
+                if isinstance(node, list):
+                    following.extend(cast("Sequence[object]", node))
+            elif isinstance(node, dict):
+                child = cast("dict[str, Any]", node).get(element)
+                if child is not None:
+                    following.append(child)
         nodes = following
-    return [n for n in nodes if isinstance(n, dict)]
+    return [cast("dict[str, Any]", node) for node in nodes if isinstance(node, dict)]
 
 
 def _merge(target: dict[str, Any], source: Mapping[str, Any]) -> None:
     for key, value in source.items():
         existing = target.get(key)
         if isinstance(existing, dict) and isinstance(value, dict):
-            _merge(existing, value)
-        elif isinstance(existing, list) and isinstance(value, list) and len(existing) == len(value):
-            for old, new in zip(existing, value, strict=True):
-                if isinstance(old, dict) and isinstance(new, dict):
-                    _merge(old, new)
-        else:
-            target[key] = value
+            _merge(cast("dict[str, Any]", existing), cast("dict[str, Any]", value))
+            continue
+        if isinstance(existing, list) and isinstance(value, list):
+            old_items = cast("Sequence[object]", existing)
+            new_items = cast("Sequence[object]", value)
+            if len(old_items) == len(new_items):
+                for old, new in zip(old_items, new_items, strict=True):
+                    if isinstance(old, dict) and isinstance(new, dict):
+                        _merge(cast("dict[str, Any]", old), cast("dict[str, Any]", new))
+                continue
+        target[key] = value
 
 
 def _project(value: Any, selections: tuple[Sel, ...]) -> Any:
     if isinstance(value, list):
-        return [_project(v, selections) for v in value]
+        return [_project(v, selections) for v in cast("Sequence[object]", value)]
     if not isinstance(value, dict):
         return value
+    obj = cast("dict[str, Any]", value)
     return {
-        s.name: _project(value.get(s.name), s.children) if s.children else value.get(s.name)
+        s.name: _project(obj.get(s.name), s.children) if s.children else obj.get(s.name)
         for s in selections
     }
 
@@ -797,8 +812,9 @@ class Router:
         payload = await self._post(client, query, {"representations": representations})
         fetches.append(FetchRecord(fetch.subgraph, True, len(representations)))
         errors.extend({"subgraph": fetch.subgraph, **e} for e in payload.get("errors", []))
-        results = (payload.get("data") or {}).get("_entities") or []
+        entity_data: dict[str, Any] = payload.get("data") or {}
+        results: list[object] = entity_data.get("_entities") or []
         for index, result in enumerate(results):
             if isinstance(result, dict):
                 for target in owners_of[index]:
-                    _merge(target, result)
+                    _merge(target, cast("dict[str, Any]", result))

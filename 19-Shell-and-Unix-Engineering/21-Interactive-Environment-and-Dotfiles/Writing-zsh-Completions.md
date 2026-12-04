@@ -225,7 +225,7 @@ Use `compadd -U` only when the function does the matching itself (for example a 
 Anything that shells out at TAB time pays on every TAB.
 `_call_program TAG cmd args...` runs the command through `eval` with the locale categories reset to `C` (except `LC_CTYPE`), and lets the user substitute a command through the `command` style with that tag (`Completion/Base/Utility/_call_program`).
 Because it is `eval`, arguments built from data need quoting such as `${(q-)file}` (style guide, item 9).
-The cache layer is three functions: `_store_cache ID var...` writes the named parameters as shell code to `${cache-path:-${ZDOTDIR:-$HOME}/.zcompcache}/ID` (creating the directory with `mkdir -m 0700`, lab: mode `8#700`), `_retrieve_cache ID` `source`s that file, and `_cache_invalid ID` runs the function named by the `cache-policy` style and treats status 0 as "rebuild".
+The cache layer is three functions: `_store_cache ID var...` writes the named parameters as shell code to `${cache-path:-${ZDOTDIR:-$HOME}/.zcompcache}/ID` (creating the directory with `mkdir -m 0700`, lab: mode `700` in octal), `_retrieve_cache ID` `source`s that file, and `_cache_invalid ID` runs the function named by the `cache-policy` style and treats status 0 as "rebuild".
 Nothing happens unless the `use-cache` style is true.
 Two behaviors follow from the source and are lab-proven: with no `cache-policy`, `_cache_invalid` returns 1 forever (the cache never expires), and `_retrieve_cache` executes whatever the file contains.
 The documented policy example rebuilds after a week: `oldp=( "$1"(Nm+7) ); (( $#oldp ))`.
@@ -250,7 +250,7 @@ The older `compctl` system still exists behind the `use-compctl` style and `comp
 | `compinit -C -d dump` | median 27 ms (min 27, max 29, n=15) | measured here |
 | `compinit -D -u`, full `fpath` scan, no dump | median 174 ms (min 169, max 266, n=15) | measured here |
 | Files below which `compinit` and `compaudit` add `_compdir` subdirectories | fewer than 20 `_*` files (also done whenever `_compdir` ends in `/Base` or has a `Base` subdirectory) | `Completion/compaudit` (`$#_i_files -lt 20 \|\| $_compdir = */Base \|\| -d $_compdir/Base`) |
-| Cache directory mode created by `_store_cache` | `8#700` (0700) | lab; `mkdir -m 0700` in `Completion/Base/Utility/_store_cache` |
+| Cache directory mode created by `_store_cache` | `0700` (the lab prints `700` in octal) | lab; `mkdir -m 0700` in `Completion/Base/Utility/_store_cache` |
 | `_arguments` default match spec | `r:\|[_-]=* r:\|=*` (partial words after `_` and `-`) | `compsys.yo`, `_arguments -M` |
 | Default `completer` style | `_complete _ignored` | `compsys.yo`, style `completer` |
 | Return status when a `->state` is pending and `-R` is given | 300 | `compsys.yo`, `_arguments -R` |

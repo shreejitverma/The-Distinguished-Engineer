@@ -91,6 +91,20 @@ elapsed_since() {
   [ "$output" = "with-timeout: durations must be whole seconds" ]
   run_lab "$WT" 5
   [ "$status" -eq 125 ]
+  [ "$output" = "usage: with-timeout.sh [-k GRACE] SECONDS COMMAND [ARG...]" ]
+  run_lab "$WT" -z 5 /bin/true
+  [ "$status" -eq 125 ]
+  run_lab "$WT" -k
+  [ "$status" -eq 125 ]
+}
+
+@test "with-timeout: options end at the first operand, so the command keeps its own options" {
+  # shellcheck disable=SC2016 # $0 and $1 belong to the wrapped sh -c
+  run_lab "$WT" -k 1 5 /bin/sh -c 'echo "$0 $1"' -k x
+  [ "$status" -eq 0 ]
+  [ "$output" = "-k x" ]
+  run_lab "$WT" -k1 -- 5 /bin/sh -c 'exit 7'
+  [ "$status" -eq 7 ]
 }
 
 @test "read -t: a timeout ends a read that has no input, with a per-shell status" {

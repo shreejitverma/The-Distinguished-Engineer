@@ -20,6 +20,7 @@ case $port in
     echo "init-render: port must be a number: $port" >&2
     exit 64
     ;;
+  *) ;;
 esac
 tmp=$outdir/.app.conf.tmp
 printf 'host=%s\nport=%s\n' "$host" "$port" >"$tmp"

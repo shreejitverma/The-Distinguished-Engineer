@@ -355,6 +355,108 @@ def test_selected_nodes_of_mixed_kinds_are_rejected() -> None:
         apply_overlay(doc, overlay({"target": "$['x-mixed'].*", "update": {"a": 1}}))
 
 
+@pytest.mark.unit
+def test_filter_composes_ordering_negation_and_a_root_query() -> None:
+    document: dict[str, object] = {
+        "cutoff": 10,
+        "rows": [
+            {"n": 9, "name": "alpha", "archived": False},
+            {"n": 15, "name": "beta", "archived": False},
+            {"n": 17, "name": "zulu", "archived": False},
+            {"n": 30, "name": "delta", "archived": True},
+            {"n": "50", "name": "epsilon"},
+            {"name": None},
+        ],
+    }
+    assert paths_of(
+        JsonPath("$.rows[?(@.n >= $.cutoff && @.name < 'g') || @.name == null]").find(document)
+    ) == [
+        "$['rows'][1]",
+        "$['rows'][3]",
+        "$['rows'][5]",
+    ]
+    assert paths_of(JsonPath("$.rows[?!(@.archived == false) && @.n > 1.5e1]").find(document)) == [
+        "$['rows'][3]",
+    ]
+    assert paths_of(JsonPath("$.rows[?@.n <= 9]").find(document)) == ["$['rows'][0]"]
+    assert paths_of(JsonPath("$.rows[-1,99].name").find(document)) == ["$['rows'][5]['name']"]
+
+
+@pytest.mark.unit
+def test_jsonpath_resolves_escaped_member_names() -> None:
+    doc = {"\U00010000": 1, "\n": 2, '"': 3}
+    query = r"""$['\ud800\udc00','\n',"\""]"""
+    assert [node.value for node in JsonPath(query).find(doc)] == [1, 2, 3]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("query", "message"),
+    [
+        ("$[9007199254740992]", "index outside"),
+        ("$[?1]", "literal must be compared"),
+        ("$[?!1]", "expected '@'"),
+        ("$['a\\", "dangling escape"),
+        (r"$['\q']", "invalid escape"),
+        (r"$['\u001q']", "expected four hex digits"),
+        (r"$['\udc00']", "lone low surrogate"),
+        (r"$['\ud800']", "high surrogate without low surrogate"),
+        (r"$['\ud800\u0041']", "high surrogate without low surrogate"),
+        ("$['a\x01']", "control character"),
+    ],
+)
+def test_jsonpath_rejects_invalid_selectors_and_strings(query: str, message: str) -> None:
+    with pytest.raises(JsonPathSyntaxError, match=message):
+        JsonPath(query)
+
+
+INVALID_OVERLAYS: tuple[tuple[dict[str, Any], str], ...] = (
+    ({"info": {"title": "t"}}, "info.title and info.version"),
+    ({"actions": []}, "actions MUST contain"),
+    ({"actions": [None]}, "each action must be an object"),
+    ({"actions": [{"update": {}}]}, "target is REQUIRED"),
+    ({"actions": [{"target": "$", "remove": "yes"}]}, "remove must be a boolean"),
+    ({"actions": [{"target": "$"}]}, "no update, copy, or remove"),
+    ({"actions": [{"target": "$", "remove": True}]}, "root cannot be removed"),
+    ({"actions": [{"target": "$", "update": 1}]}, "object targets need an object"),
+    ({"actions": [{"target": "$.openapi", "update": {"version": 2}}]}, "need a primitive"),
+    ({"actions": [{"target": "$", "$ref": "#/components/actions/missing"}]}, "unresolvable"),
+    (
+        {"actions": [{"target": "$", "$ref": "#/components/actions/nested/key"}]},
+        "must point into",
+    ),
+    (
+        {
+            "components": {"actions": {"rule": {"fields": {"target": "$", "update": {}}}}},
+            "actions": [{"target": "$", "$ref": "#/components/actions/rule"}],
+        },
+        "MUST NOT include target",
+    ),
+)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("overrides", "message"), INVALID_OVERLAYS)
+def test_overlay_rejects_malformed_actions_without_changing_source(
+    overrides: dict[str, Any], message: str
+) -> None:
+    source = spec({})
+    document = overlay({"target": "$", "update": {}}) | overrides
+    with pytest.raises(OverlayError, match=message):
+        apply_overlay(source, document)
+    assert source == spec({})
+
+
+@pytest.mark.unit
+def test_overlay_updates_a_repeated_target_once() -> None:
+    source = spec({}, tags=[{"name": "existing"}])
+    result = apply_overlay(
+        source, overlay({"target": "$['tags','tags']", "update": {"name": "new"}})
+    )
+    assert result.document["tags"] == [{"name": "existing"}, {"name": "new"}]
+    assert result.actions[0].matched == ("$['tags']",)
+
+
 # ---------------------------------------------------------------- FastAPI and publication
 
 
@@ -482,7 +584,7 @@ def test_pruning_follows_default_mapping_and_refuses_relative_uri_targets() -> N
     def pets(discriminator: dict[str, Any]) -> dict[str, Any]:
         pet = {"oneOf": [{"$ref": "#/components/schemas/Cat"}], "discriminator": discriminator}
         ok = {"description": "OK", "content": {"application/json": {"schema": pet}}}
-        schemas = {"Cat": {}, "OtherPet": {}, "Unused": {}}
+        schemas: dict[str, dict[str, object]] = {"Cat": {}, "OtherPet": {}, "Unused": {}}
         return spec({"/pets": {"get": {"responses": {"200": ok}}}}, components={"schemas": schemas})
 
     pruned, _ = prune_for_publication(pets({"propertyName": "k", "defaultMapping": "OtherPet"}))
@@ -513,7 +615,7 @@ def test_removing_an_internal_property_leaves_it_required_until_required_is_edit
 def test_validator_rejects_an_extension_beside_a_reference_object_ref() -> None:
     # OpenAPI 3.1.2 Section 4.8.23: added properties on a Reference Object SHALL be
     # ignored; the 3.1 meta-schema in openapi-spec-validator 0.9.0 rejects them outright.
-    param = {"name": "p", "in": "query", "schema": {"type": "string"}}
+    param: dict[str, object] = {"name": "p", "in": "query", "schema": {"type": "string"}}
     ref = {"$ref": "#/components/parameters/P", "x-internal": True}
     doc = spec(
         {"/a": {"get": {"parameters": [ref], "responses": OK}}},

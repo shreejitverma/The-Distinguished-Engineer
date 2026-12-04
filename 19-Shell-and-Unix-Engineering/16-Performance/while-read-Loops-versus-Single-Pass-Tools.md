@@ -87,6 +87,7 @@ The two paths read the same input, which is why the lab checks that they print t
 `read` returns 0 when it read a line terminated by the delimiter, 1 when it hit end-of-file first, and greater than 1 on error (POSIX.1-2024 XCU read, EXIT STATUS), so `while read -r line` ends at the first EOF, and a final line with no newline both ends the loop and is delivered in the variable (see the pitfalls and [[The-read-Builtin]]).
 `read` has to affect the current shell environment, so POSIX requires it to be intrinsic (POSIX.1-2024 XCU read, APPLICATION USAGE and RATIONALE); a `read` that is a separate utility could not set your variables.
 That is the first cost of the loop, and also its one real advantage: `read`, `printf`, `[`, and parameter expansion run inside the shell with no process creation (see [[Fork-Avoidance]] and [[Shell-Cost-Model]]).
+The exception is `printf` in posh 0.14.1 and mksh R59, which have no `printf` builtin (mksh offers `print`), so a `printf` in the loop body there runs `/usr/bin/printf` once per line; lab test 3 counts 100 runs for 100 lines in those two shells and 0 elsewhere (Debian matrix image, 2026-12-03).
 
 ### What `read` asks of the kernel
 
@@ -350,7 +351,7 @@ Expected output, which is what the assertions check (the TAP from `LAB_SHELL=bas
 1..16
 ok 1 gen_lines prints N deterministic lines
 ok 2 a per-line pipe into tr runs tr once per line, a single pass runs it once, same output
-ok 3 a loop that stays on builtins runs no external process, cut runs once, same output
+ok 3 a loop on read and printf forks per line only where printf is not a builtin; cut runs once, same output
 ok 4 the loop and awk agree on a field sum; the loop forks nothing and awk runs once
 ok 5 every installed awk computes the same sum in one pass
 ok 6 a loop on the right of a pipe loses its counter in shells that fork the last stage

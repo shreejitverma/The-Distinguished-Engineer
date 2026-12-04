@@ -1,3 +1,4 @@
+#!/usr/bin/env elvish
 # demo.elv: the Elvish side of contrast.sh. Needs elvish 0.21.0 and LABIMPORTED in the environment.
 # Run it through run-demo.sh; the matrix does not run it (no matrix image has elvish).
 

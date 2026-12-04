@@ -241,6 +241,8 @@ Because `-P` is not standardized by POSIX, options, limits, and runtime behavior
 | `posh` 0.14.1 | External tool | External tool | External tool | External tool | Inherits tool status | No function export |
 
 The "No function export" cells for `dash` and `zsh` were measured on the macOS host (`export -f` is an illegal option, and a function defined in the parent is `not found` in a child `bash`; as of 2026-11).
+The lab's driver scripts start xargs as `(exec xargs ... <file) &` rather than `xargs ... <file &`, because yash 2.58.1 runs an asynchronous command that has a redirection in a subshell that forks it, so `$!` names that subshell and a `kill -USR2 "$!"` kills the subshell while xargs keeps running every job (measured in the Alpine matrix image, as of 2026-12).
+The `exec` inside the subshell makes `$!` the xargs process in every shell of the matrix.
 For `ksh93`, host `/bin/ksh` (ksh93u+ 2012-08-01) accepts `typeset -fx f` but a child `bash` still reports `f: not found`; the `ksh93u+m` 1.0.10 row was not run (as of 2026-11).
 For `posh`, its Debian manual page documents no way to export a function; this rests on the manual, not on a run.
 
@@ -264,17 +266,20 @@ secs=$3
 dir=$4
 here=$(cd "$(dirname "$0")" && pwd)
 x=${XARGS:-xargs}
-rm -f "$dir/peak.log" "$dir"/run.*
+# The script also runs under native zsh, so it avoids the names zsh reserves (status) and globs
+# that may match nothing (zsh stops such a command with "no matches found").
+rm -f "$dir/peak.log"
+find "$dir" -name 'run.*' -exec rm -f {} +
 if [ "$jobs" = default ]; then
   set -- -n 1
 else
   set -- -P "$jobs" -n 1
 fi
 seq 1 "$n" | "$x" "$@" "$here/peak_worker.sh" "$dir" "$secs"
-status=$?
+rc=$?
 peak=$(sort -n "$dir/peak.log" | tail -n 1)
 count=$(wc -l <"$dir/peak.log")
-printf 'peak=%s invocations=%s status=%s\n' "$peak" "$((count))" "$status"
+printf 'peak=%s invocations=%s status=%s\n' "$peak" "$((count))" "$rc"
 ```
 
 Here is the exact code for `peak_worker.sh`:

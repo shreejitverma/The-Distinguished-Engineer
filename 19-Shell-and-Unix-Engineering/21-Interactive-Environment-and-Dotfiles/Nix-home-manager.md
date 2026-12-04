@@ -262,6 +262,8 @@ Generated shell code (the `hm-session-vars.sh` shape):
 | Last element of a pipeline runs in the current shell, so `... \| while read` can set a variable | no: each element is a subshell, "as an extension" any may run in the current environment (XCU 2.13) | subshell (measured, `/bin/sh`) | subshell (measured, bash 5.3.15) | current shell (measured, zsh 5.9.2) | subshell (measured, zsh 5.9.2 `--emulate sh` and `emulate sh`: `n=0`) | subshell (measured, dash) | current shell (measured, ksh93u+ 2012 `/bin/ksh`; ksh93u+m not measured) |
 | Bash-only constructs of the activation script (`declare -A`, `[[ -v x ]]`, `< <(cmd)`) | not in POSIX | `declare -A` and `[[ -v HOME ]]` are rejected (measured) | accepted: the script runs under nixpkgs bash 5.3p15 (deployed shebang) | not used, not tested | not used, not tested | not used, not tested | not used, not tested |
 
+yash 2.58.1 adds a wrinkle to test 17: it finds its `[` builtin only while `PATH` holds a `[` file, so with `PATH` empty the generated file's `if [ -n "${__HM_SESS_VARS_SOURCED-}" ]` guard fails with ``no such command `['`` (status 127) and the rest of the file still runs; the lab asserts that diagnostic and the same two `PATH` values there (measured in the Alpine shell matrix image).
+
 Outside the table: yash's `<(cmd)` is process redirection, an extension not defined in POSIX, which has the same syntax as Bash and zsh process substitution but behaves differently (yash manual, Redirection page), so the Bash-only `< <(cmd)` form does not port there.
 
 Utilities that the activation script and CLI call:

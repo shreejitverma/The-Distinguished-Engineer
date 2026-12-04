@@ -240,6 +240,8 @@ The consequences, each tested:
 4. After cleanup the program re-raises: `trap - EXIT SIG; kill -s SIG $$`, so the caller's `wait` sees a death by signal (143, 130, 129) instead of an ordinary exit.
    If the signal was ignored on entry, the kill does nothing and the fallback `exit 128+N` keeps the conventional status.
 5. `exec cat` inside `ingest` makes the background process cat itself; without `exec` the background process would be a subshell that dies on `TERM` and leaves `cat` reading the pipe.
+6. `run` hands `exec -- CMD` to `run_child` for the same reason: the background process becomes the command, so the forwarded signal reaches it.
+   The earlier `command -- CMD` worked on bash 5.1 and later, but bash 3.2.57 and 4.4.23 fork once more for `command` in the background, so the `TERM` killed that intermediate shell and orphaned the command; the Alpine matrix caught it (2026-12-03).
 
 ```bash
 # on_signal and run_child (verbatim from stash-core.bash)
@@ -437,6 +439,7 @@ ok 45 a trap waits for a foreground command, but a background child plus wait re
 ```
 
 All 45 passed in 10.9 s.
+After the `exec --` change in `run` (2026-12-03) the same command again passed all 45 (about 11 s wall time), and the shell matrix passed all 45 under every shell of both images, bash 3.2.57 through 5.3.20 included.
 bats 1.14.0 also printed warning BW01 for the tests that expect status 127 (`run -- nosuchcommand-xyz`, and `mapfile` under bash 3.2): it suggests `run -127`, and the warnings do not affect the result.
 
 ## Pitfalls
@@ -505,7 +508,7 @@ Threat model: every input is untrusted data, namely arguments, standard input, t
 - Secrets: `set KEY VALUE` puts the value in `argv`, which other users can read in the process table on many systems; use `set KEY -` and stdin for secrets (see [[Secrets-in-argv-env-and-History]]).
   The store is created 0700 under `umask 077`, and each value is created 0600 by `mktemp`, so the files are private even when the caller's umask is `000` (tested).
 - Temporary files: names come from `mktemp` in a private directory, not from `$$`, which GNU's manual calls predictable and "suffers from a race condition" (see [[Temporary-File-Attacks]]).
-- Command resolution: `run` uses `command --` so a user command that happens to share a name with an internal function runs the external program, but `PATH` is the caller's; do not run `stash` with an untrusted `PATH` or `BASH_ENV`.
+- Command resolution: `run` uses `exec --`, which runs only external programs, so a user command that happens to share a name with an internal function (or a shell builtin) runs the external program, but `PATH` is the caller's; do not run `stash` with an untrusted `PATH` or `BASH_ENV`.
 - Failure containment: no `errexit`; every failure has an explicit status, and the strict-mode alternatives and their holes are in [[Unofficial-Strict-Mode-Critique]] and [[errexit-Semantics-and-Exceptions]].
 - Crash safety: readers never see a torn value, and a killed writer leaves invisible staging files; there is no durability claim (no `fsync` from the shell), and a killed lock holder is recoverable by the stale-lock path.
 - Output errors: a write to a closed standard output makes `get` fail with status 1, not 0 (tested with `>&-`).

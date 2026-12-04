@@ -171,7 +171,7 @@ Where it exists it yields 15 bits, 0 to 32767.
 bash 5.3 implements it in `lib/sh/random.c`: `brand()` steps the Park-Miller "minimal standard" generator `x(n+1) = 16807 * x(n) mod (2^31 - 1)` and, at compatibility levels above 5.0, returns `(rseed >> 16) ^ (rseed & 65535)` masked to 15 bits; `genseed()` seeds from `tv_sec ^ tv_usec ^ getpid() ^ getppid() ^ uid` and an address.
 `get_random_number()` in `variables.c` reseeds when it runs in a subshell whose PID differs from the one that last seeded, and loops `while (rv == last_random_value)`, so bash's `RANDOM` never returns the same value twice in a row, a small but real deviation from uniform.
 zsh documents the opposite design in `Doc/Zsh/params.yo`: `RANDOM` forms "an intentionally-repeatable pseudo-random sequence; subshells that reference RANDOM will result in identical pseudo-random values unless the value of RANDOM is referenced or seeded in the parent shell in between subshell invocations".
-Most other shells reseed after `fork`: BusyBox ash calls `CLEAR_RANDOM_T(&random_gen)` in the child in `forkshell()` with the comment "or else `$RANDOM` repeats in child", and the next draw reseeds from `getpid()` and the clock; mksh calls `rndset((unsigned long)cldpid)` after every fork ("ensure `$RANDOM` changes between parent and child"), mixing in the time, the PID, and `getrandom()` bytes; ksh93u+m 1.0.10 saves and reseeds per subshell in `sh_save_rand_seed()` in `sh/subshell.c`.
+Most other shells reseed after `fork`: BusyBox ash calls `CLEAR_RANDOM_T(&random_gen)` in the child in `forkshell()` with the comment "or else `$RANDOM` repeats in child", and the next draw reseeds from `getpid()` and the clock; mksh calls `rndset((unsigned long)cldpid)` after every fork ("ensure `$RANDOM` changes between parent and child"), mixing in the time, the PID, and `getrandom()` bytes; ksh93u+m 1.0.10 saves and reseeds per subshell in `sh_save_rand_seed()` in `sh/subshell.c`, but `sh_reseed_rand()` in `sh/init.c` seeds with `sh.current_pid ^ time ^ ++seq`, where `time` counts 100-microsecond ticks and the children inherit the same `seq`, so in a fast fork loop the PID and the clock rise together, their XOR repeats, and workers share seeds: herds of 20 drew 11 to 16 distinct values in 15 runs in the Debian arm64 image (2026-12-03), while macOS ksh93u+ 2012 drew 20 of 20.
 yash is the late exception: its trunk `variable.c` has `request_reseed()` so that "the subshell yields different random numbers than the parent", but yash's `NEWS` lists that change under 2.62 (unreleased as of 2026-11), and yash 2.58.1 gave all 20 forked workers the same `RANDOM` in the shell matrix's Alpine image.
 bash 5.1 added `SRANDOM`, a 32-bit value from `getrandom()`, `getentropy()`, `arc4random()`, or `/dev/urandom` that "cannot be seeded" (bash 5.3 `NEWS` and `doc/bash.1`); it is the best in-shell source but exists only in bash 5.1 and later, not in the bash 3.2 that macOS ships as `/bin/bash`.
 
@@ -185,10 +185,11 @@ The amd64 Debian image does not collapse (mawk 1.3.4 20250131, measured): `srand
 A second, subtler collision comes from seeding with `$$`: POSIX says that in a subshell `$$` "shall expand to the same value as that of the current shell" `(POSIX.1-2024 XCU 2.5.2)`, so every `( ... ) &` worker that seeds awk from `$$` gets the parent's PID and the same seed.
 
 `/dev/urandom` read through `od -An -N4 -tu4` gives 32 independent bits per call in every process and every shell.
+The lab keeps 31 of them (`$1 % 2147483648` in awk), because mksh arithmetic is 32-bit signed: with all 32 bits, a draw of 2^31 or more wrapped negative in mksh R59 and the jitter tests saw delays outside `[0, ceiling]` (shell matrix, Alpine image, 2026-12-03).
 `od` with `-A`, `-N`, and `-t` is POSIX `(POSIX.1-2024 XCU od)`, but `/dev/urandom` is not: XBD 10.1 requires only `/dev/null`, `/dev/tty`, and `/dev/console`, so a script needs a fallback, and the lab's falls back to awk seeded with the epoch second plus the PID of a freshly forked `sh`, which is distinct per draw.
 Jitter needs decorrelation, not secrecy, so `/dev/urandom` versus a CSPRNG API does not matter here; what matters is that two processes never share a seed.
 
-Reducing 32 random bits to a delay with `rnd % (ceil + 1)` has modulo bias of at most `(ceil + 1) / 2^32`, under 0.02 percent for a 600000 ms ceiling, which is irrelevant for jitter; reducing 15-bit `RANDOM` the same way is not, because any ceiling above 32767 ms is simply never reached.
+Reducing 31 random bits to a delay with `rnd % (ceil + 1)` has modulo bias of at most `(ceil + 1) / 2^31`, under 0.03 percent for a 600000 ms ceiling, which is irrelevant for jitter; reducing 15-bit `RANDOM` the same way is not, because any ceiling above 32767 ms is simply never reached.
 
 ### Sleeping for the computed delay
 
@@ -274,7 +275,7 @@ Utility behavior, which depends on the implementation and not on the shell:
 
 The [lab](../labs/13-retries-backoff-and-jitter/) has three scripts: `retry.sh` (the wrapper), `flaky.sh` (a test double that fails its first `FAILS` calls with a chosen status or by killing itself with `SIGINT`), and `herd.sh` (forks `N` workers from one shell and counts distinct jitter draws), plus `retry.bats` with 21 tests.
 
-The core of `retry.sh`, as a simplified excerpt (option parsing, validation, and the awk fallback in `rand32` omitted):
+The core of `retry.sh`, as a simplified excerpt (option parsing, validation, and the awk fallback in `rand31` omitted):
 
 ```sh
 # ceiling K: set ceil to min(cap, base * 2^(K-1)), doubling stepwise so it never overflows.
@@ -294,17 +295,17 @@ next_delay() {
   case $jitter in
     none) delay=$ceil ;;
     full)
-      rand32
+      rand31
       delay=$((rnd % (ceil + 1)))
       ;;
     equal)
-      rand32
+      rand31
       half=$((ceil / 2))
       delay=$((half + rnd % (ceil - half + 1)))
       ;;
     decorr)
       # Brooker's decorrelated jitter: min(cap, uniform(base, 3 * previous sleep)).
-      rand32
+      rand31
       delay=$((base + rnd % (prev * 3 - base + 1)))
       if [ "$delay" -gt "$cap" ]; then delay=$cap; fi
       prev=$delay
@@ -350,7 +351,7 @@ while :; do
 done
 ```
 
-`rand32` reads `od -An -N4 -tu4 /dev/urandom`, and `retryable` matches the status against `-r` with `case " $codes " in *" $1 "*)`, which avoids field splitting and so behaves the same in native zsh.
+`rand31` reads `od -An -N4 -tu4 /dev/urandom` and keeps the low 31 bits with awk, and `retryable` matches the status against `-r` with `case " $codes " in *" $1 "*)`, which avoids field splitting and so behaves the same in native zsh.
 
 The deterministic plan, which the lab asserts byte for byte:
 
@@ -405,7 +406,7 @@ $ bash herd.sh urandom 20
 distinct=20 of 20
 ```
 
-The lab's tests assert these per family and per awk flavor: zsh, `zsh --emulate sh`, and yash before 2.62 give exactly one distinct value, bash, ksh93, mksh, yash 2.62 and later, and BusyBox at least 18 of 20, dash and posh "RANDOM is unset"; gawk, the one true awk, BusyBox awk, and mawk at most 2 on aarch64 and at least 18 on x86-64 (a second boundary can split the herd; mawk's nanosecond seed collapses on aarch64, where a herd of 20 drew 1 value in the Debian image, while the amd64 Debian image drew 20 of 20).
+The lab's tests assert these per family and per awk flavor: zsh, `zsh --emulate sh`, and yash before 2.62 give exactly one distinct value, bash, ksh93u+ 2012, mksh, yash 2.62 and later, and BusyBox at least 18 of 20, ksh93u+m at least 2 (reseeded, but with colliding seeds), dash and posh "RANDOM is unset"; gawk, the one true awk, BusyBox awk, and mawk at most 2 on aarch64 and at least 18 on x86-64 (a second boundary can split the herd; mawk's nanosecond seed collapses on aarch64, where a herd of 20 drew 1 value in the Debian image, while the amd64 Debian image drew 20 of 20).
 
 ## Pitfalls
 

@@ -68,11 +68,13 @@ python3 tools/check_shell_labs.py                         # the gate: structure,
 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers common    # one lab only
 ```
 
-Toolchain on macOS: `brew install shellcheck shfmt bats-core`, plus Docker or OrbStack for `--containers` (`orb start`).
+Toolchain on macOS: `brew install shellcheck shfmt bats-core oils-for-unix socat xmlstarlet wireshark` (labs that study a tool fail without it, on purpose; CI builds Oils 0.38.0 from source and installs the rest with apt), plus Docker or OrbStack for `--containers` (`orb start`).
 The gate and CI pin ShellCheck 0.11.0, shfmt 3.14.1, and bats-core 1.14.0; use the same versions locally so warnings match.
 The gate reads files through `git ls-files`, so stage a new lab (`git add`) before running it.
 The gate and the matrix bound every test with `BATS_TEST_TIMEOUT` (default 60 seconds), so a lab that blocks fails instead of hanging; set the variable to override it, and `--containers` forwards it into the images.
-Both also kill each shell's whole suite after `LAB_SUITE_TIMEOUT` (default 600 seconds; the matrix accepts only whole seconds), because a stray child that keeps bats's output open, such as a stopped process, outlives the per-test timeout; the suite then fails with `suite killed`, and `--containers` forwards this variable too.
+Both also kill a suite after `LAB_SUITE_TIMEOUT` (default 600 seconds; the matrix accepts only whole seconds), because a stray child that keeps bats's output open, such as a stopped process, outlives the per-test timeout; the suite then fails with `suite killed`, and `--containers` forwards this variable too.
+In the matrix a suite is one shell's run of the selected labs; in the gate it is one lab, and the gate runs `LAB_JOBS` labs at a time (default half the CPUs), so its wall time grows with the slowest labs rather than with the number of labs, and a failing lab is reported under its own `--- LAB` heading.
+Set `LAB_JOBS=1` to run the labs one after another when a timing-sensitive lab needs a quiet machine.
 Every suite runs as the leader of a new session, with no controlling terminal and stdin from `/dev/null`, in the gate, the matrix, the images, and CI alike.
 It also starts from a clean signal state: `SIGINT` and `SIGQUIT` (in the matrix, every catchable signal) at their default dispositions and nothing blocked, whatever the caller ignored.
 The matrix compiles `lib/detach.c` for this at the start of each run, on the host and inside each image, because a shell cannot do it: a non-interactive shell may not reset a signal ignored on entry, and it ignores `SIGINT` and `SIGQUIT` in its own background jobs.
@@ -91,6 +93,9 @@ The script prints the live versions on every run; this table records one run so 
 | `matrix/alpine.Dockerfile` (Alpine 3.22) | gcc for C probes, BusyBox ash 1.37.0 as `/bin/sh` and BusyBox awk as `awk`, bash 3.2.57, 4.4.23, 5.1.16, 5.2.37, and 5.3.20, dash 0.5.12, mksh R59, yash 2.58.1, zsh 5.9 |
 | `matrix/debian.Dockerfile` (Debian 13 trixie) | gcc for C probes, dash 0.5.12 as `/bin/sh`, bash 5.2.37, posh 0.14.1, ksh93u+m 1.0.10, mksh R59, BusyBox ash 1.37.0, zsh 5.9, GNU coreutils 9.7, and three awks: mawk 1.3.4 (the default `awk`), gawk 5.2.1, and original-awk 2025-01-16 |
 
+Both images also carry the tools the labs study: curl, direnv, iproute2, make, Miller, OpenSSH, ripgrep, sqlite, xz, zstd, ShellCheck (the distro's 0.10.0, not the pinned linter), and shfmt 3.14.1 (the gate's pin), plus perl on Alpine and GNU parallel on Debian.
+Debian's direnv is the pinned upstream 2.38.2 binary (trixie packages 2.32.1) and Alpine's is 2.36.0, so with the host's release the matrix covers three direnv versions.
+Alpine keeps a BusyBox userland, so a lab that studies a GNU-only tool (join, stdbuf) asserts its absence there instead of skipping.
 Container runs use an unprivileged `lab` user, so permission behavior matches a normal account.
 A skipped test is counted and printed separately in every matrix row, never as a pass; with gcc in both images, a lab should not need to skip.
 On a host where `sh` on PATH is not `/bin/sh` (a Nix or Homebrew setup), the matrix runs both, because they are different shells.

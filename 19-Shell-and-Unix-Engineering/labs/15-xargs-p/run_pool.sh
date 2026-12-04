@@ -9,14 +9,17 @@ secs=$3
 dir=$4
 here=$(cd "$(dirname "$0")" && pwd)
 x=${XARGS:-xargs}
-rm -f "$dir/peak.log" "$dir"/run.*
+# The script also runs under native zsh, so it avoids the names zsh reserves (status) and globs
+# that may match nothing (zsh stops such a command with "no matches found").
+rm -f "$dir/peak.log"
+find "$dir" -name 'run.*' -exec rm -f {} +
 if [ "$jobs" = default ]; then
   set -- -n 1
 else
   set -- -P "$jobs" -n 1
 fi
 seq 1 "$n" | "$x" "$@" "$here/peak_worker.sh" "$dir" "$secs"
-status=$?
+rc=$?
 peak=$(sort -n "$dir/peak.log" | tail -n 1)
 count=$(wc -l <"$dir/peak.log")
-printf 'peak=%s invocations=%s status=%s\n' "$peak" "$((count))" "$status"
+printf 'peak=%s invocations=%s status=%s\n' "$peak" "$((count))" "$rc"

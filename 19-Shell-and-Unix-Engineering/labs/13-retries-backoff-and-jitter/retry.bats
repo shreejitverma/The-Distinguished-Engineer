@@ -240,7 +240,24 @@ retry: attempt 2 failed with status 1; retrying in 0 ms" ]
       *) ;;
     esac
   fi
+  # ksh93u+m reseeds each subshell with pid ^ (clock in 100 us units) ^ a counter the children
+  # inherit (sh_reseed_rand in 1.0.10 sh/init.c); in a fast fork loop pid and clock rise together,
+  # so their XOR repeats and workers share seeds (11 to 16 of 20 in 15 runs on Debian arm64).
+  # ksh93u+ 2012 drew 20 of 20 on the macOS host.
+  if [ "$family" = ksh93 ]; then
+    case $(lab_shell_version) in
+      *93u+m*) family=ksh93u+m ;;
+      *) ;;
+    esac
+  fi
   case $family in
+    ksh93u+m)
+      # Reseeded, so not one shared value as in zsh, but no guarantee of a spread either.
+      [ "$status" -eq 0 ]
+      k=${output#distinct=}
+      k=${k%% *}
+      [ "$k" -ge 2 ] && [ "$k" -le 20 ]
+      ;;
     zsh | zsh-sh | yash-old)
       [ "$status" -eq 0 ]
       [ "$output" = "distinct=1 of 20" ]

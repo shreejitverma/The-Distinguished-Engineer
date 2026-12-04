@@ -461,7 +461,7 @@ BOOK: dict[str, Any] = {"name": "books/1", "title": "Old", "pages": 300, "tags":
 
 @pytest.mark.unit
 def test_aip_update_mask_semantics() -> None:
-    body = {"title": "New", "pages": 0, "tags": []}
+    body: dict[str, object] = {"title": "New", "pages": 0, "tags": []}
     implied = apply_aip_update(BOOK, body, None)
     assert implied == {"name": "books/1", "title": "New", "pages": 300, "tags": ["a"]}
     assert apply_aip_update(BOOK, body, []) == BOOK

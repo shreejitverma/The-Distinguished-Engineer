@@ -14,6 +14,7 @@
  *
  * LOCALE is passed to setlocale(LC_ALL, ...); the probe fails with status 2
  * when the locale does not exist, so a missing locale can never pass a test.
+ * musl is the exception: its setlocale accepts any name and gives it UTF-8 ctype.
  */
 /* glibc declares wcwidth(3) only under _XOPEN_SOURCE (it is an XSI function). */
 #define _XOPEN_SOURCE 700

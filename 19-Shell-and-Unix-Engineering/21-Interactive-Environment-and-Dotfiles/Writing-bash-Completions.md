@@ -108,7 +108,8 @@ So typing the first characters of a command name never runs your function; the c
 4. when `progcomp_alias` is on and the command is an alias, the first word of the alias value, with the line rewritten.
 
 An empty line uses `-E` (`_EmptycmD_`) and the initial word uses `-I` (`_InitialWorD_`), both defined in `pcomplete.h`; in those cases `$1` is that internal name, as the lab shows.
-The lookup is wrapped in a `do ... while (retry)` loop that stops after `count > 32` and warns `programmable_completion: CMD: possible retry loop`, which the lab reproduces as exactly 33 calls of a loader that never settles.
+The lookup is wrapped in a `do ... while (retry)` loop that stops after `count > 32` and warns `programmable_completion: CMD: possible retry loop`, which the lab reproduces on bash 5.3 as exactly 33 calls of a loader that never settles.
+Before 5.3 the loop reset `retry` but not `found` at the top of each pass (bash-5.2 `pcomplete.c`; 5.3 has `retry = found = 0;`), so when the command itself has no compspec the second pass skips the `-D` lookup and ends: the same loader runs once and no warning appears on bash 4.4, 5.1 and 5.2 (lab).
 
 ### 4. Generating candidates
 
@@ -230,7 +231,7 @@ A reliable way to observe a completion function is to make it append its `$1`, `
 
 | Quantity | Value | Source |
 |:--|:--|:--|
-| Retry loop bound in `programmable_completions` | stops when `count > 32`, so 33 function calls then a warning | `pcomplete.c`; the lab counts 33 calls on bash 5.3.20 (measured 2026-11-29) |
+| Retry loop bound in `programmable_completions` | stops when `count > 32`, so 33 function calls then a warning (bash 5.3; a `-D` loader that re-registers itself runs once on 4.4 to 5.2) | `pcomplete.c`; the lab counts 33 calls on bash 5.3.20 (measured 2026-11-29) and 1 call on bash 4.4.23, 5.1.16 and 5.2.37 (measured 2026-12-02) |
 | Status that requests a retry | 124 (`EX_RETRYFAIL`) | bash-5.3 `shell.h`, `doc/bash.1` |
 | Default `COMP_WORDBREAKS` | 14 characters | `bashline.c`; lab asserts `same 14` on bash 5.3.20 |
 | Default filename quote characters | 25 characters | `bashline.c`, `default_filename_quote_characters` (counted from the source) |
@@ -418,7 +419,7 @@ The suite result on the macOS host with `LAB_SHELL` set to Homebrew bash 5.3.20 
 
 > [!warning] A loader that keeps replacing the compspec it was found through
 > Trigger: `complete -D -F loader` where `loader` returns 124 and re-registers the default spec (or any spec) on every call.
-> Symptom: every pass finds a new compspec object, so the lookup repeats until the retry bound, calls the function 33 times and prints `warning: programmable_completion: CMD: possible retry loop` (the lab reproduces exactly this with a loader that runs `complete -D -F` again each time).
+> Symptom: every pass finds a new compspec object, so the lookup repeats until the retry bound, calls the function 33 times and prints `warning: programmable_completion: CMD: possible retry loop` (the lab reproduces exactly this on bash 5.3 with a loader that runs `complete -D -F` again each time; on bash 4.4 to 5.2 the same loader runs once and completes nothing, because those releases skip the `-D` lookup on the retry pass).
 > Fix: return 124 only after installing a spec for `$1` itself, never re-register the default spec from inside the loader, and make the loader idempotent.
 
 > [!warning] Registering a function that does not exist yet
@@ -430,6 +431,11 @@ The suite result on the macOS host with `LAB_SHELL` set to Homebrew bash 5.3.20 
 > Trigger: sourcing bash-completion 2.x, or `complete -D`, from `.bash_profile` on a Mac that still runs `/bin/bash`.
 > Symptom: the project's own script refuses to load on bash older than 4.2, and a directly written `complete -D` fails with `invalid option`.
 > Fix: install a current bash and put it in `/etc/shells`, or guard every newer feature as the lab's `demo-completion.bash` does; see [[Bash-3-2-on-macOS]].
+
+> [!warning] Loading completions into a bash started as `sh`
+> Trigger: an interactive bash started under the name `sh` (macOS `/bin/sh`, or a Nix `sh` that is bash) given `--rcfile FILE`.
+> Symptom: the shell runs in POSIX mode, ignores `--rcfile` and reads only the file named by `ENV`, so no compspec and no prompt from the rcfile appear; the lab's probe saw the default `sh-5.3$` prompt until it also set `ENV`.
+> Fix: start bash as `bash` for interactive work, or set `ENV` to the same file; `comp_probe.sh` passes both so the lab runs under either name.
 
 ## Security and robustness
 
@@ -520,6 +526,7 @@ When the dynamic part needs authentication or network access, return no candidat
 > > `complete -D -F loader` makes the loader the default completion for commands without a compspec.
 > > The loader sources a file that defines a compspec for `$1` and returns 124, which makes bash discard that call's candidates and repeat the lookup, now finding the new compspec.
 > > bash refuses to reuse the same compspec object twice in a row, and the retry loop stops after 33 passes (the check is `count > 32` after each pass) with a "possible retry loop" warning.
+> > Before bash 5.3 a retry pass never consults the `-D` spec again, so a loader that only re-registers the default spec runs once.
 > >
 > > Follow-up: what happens if the loader returns 0 instead of 124?
 

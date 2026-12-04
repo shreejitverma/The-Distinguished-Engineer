@@ -212,9 +212,9 @@ Test: [test](../labs/tests/f27_reference/test_pydantic_v2_configdict_validators_
 Simplified excerpt of the validator pipeline probe: every validator kind appends its label to `context['log']`, so order is observed, not assumed.
 
 ```python
-def _step(label: str) -> Callable[[Any, ValidationInfo], Any]:
+def _step(label: str) -> typing.Callable[[Any, ValidationInfo], Any]:
     def run(value: Any, info: ValidationInfo) -> Any:
-        context: dict[str, list[str]] = info.context
+        context = cast("dict[str, list[str]]", info.context)
         context["log"].append(label)
         return value
     return run

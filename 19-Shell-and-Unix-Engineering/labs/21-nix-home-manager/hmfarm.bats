@@ -227,10 +227,20 @@ find | read: 3 lines" ]
 @test "prepending with the colon-plus form adds no empty PATH entry, the naive form does" {
   run_lab "$SESSVARS" "$BATS_TEST_TMPDIR/vars.sh" /hm/bin:/hm/sbin
   [ "$status" -eq 0 ]
+  # PATH is restored before printf, which is not a builtin in posh 0.14.1.
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
-  run_lab_c 'unset __HM_SESS_VARS_SOURCED; PATH=; . "$1"; a=$PATH; PATH=; PATH="/hm/bin:/hm/sbin:$PATH"; printf "%s|%s\n" "$a" "$PATH"' sh "$BATS_TEST_TMPDIR/vars.sh"
+  run_lab_c 'unset __HM_SESS_VARS_SOURCED; old=$PATH; PATH=; . "$1"; a=$PATH; PATH=; PATH="/hm/bin:/hm/sbin:$PATH"; b=$PATH; PATH=$old; printf "%s|%s\n" "$a" "$b"' sh "$BATS_TEST_TMPDIR/vars.sh"
   [ "$status" -eq 0 ]
-  [ "$output" = "/hm/bin:/hm/sbin|/hm/bin:/hm/sbin:" ]
+  case $(lab_shell_family) in
+    yash)
+      # yash finds its [ builtin only while PATH holds a [ file, so with PATH empty the file's
+      # include guard fails with a diagnostic (status 127) and the rest of the file still runs.
+      [ "${#lines[@]}" -eq 2 ]
+      [[ ${lines[0]} == *"no such command \`['" ]]
+      [ "${lines[1]}" = "/hm/bin:/hm/sbin|/hm/bin:/hm/sbin:" ]
+      ;;
+    *) [ "$output" = "/hm/bin:/hm/sbin|/hm/bin:/hm/sbin:" ] ;;
+  esac
 }
 
 @test "a session variable value is shell code: command substitution runs and a stray quote breaks the file" {

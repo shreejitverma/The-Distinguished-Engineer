@@ -38,7 +38,9 @@ Part of [Observability and Incident Response](README.md) in [Shell and Unix Engi
 - Mechanism: `ss` sends a `SOCK_DIAG_BY_FAMILY` dump request on a `NETLINK_SOCK_DIAG` socket and prints the `inet_diag_msg` replies, one per socket, with the kernel's `sk_state` mapped to a name (`sock_diag(7)`, `misc/ss.c` `tcp_show`).
 - Rule: always spell the state set out (`ss -tan`, `ss -tln`, `ss -tan state close-wait`), because the default state set is "connected, minus TIME-WAIT and SYN-RECV".
 - Trap: for a LISTEN socket `Recv-Q` is the current accept-queue length and `Send-Q` is the backlog limit; for every other TCP socket `Recv-Q` is unread bytes and `Send-Q` is unacknowledged plus unsent bytes (`net/ipv4/tcp_diag.c`, `tcp_diag_get_info`).
-- Portability: `ss` exists only on Linux; macOS and the BSDs use `netstat -an -p tcp` with underscore-spelled states (`TIME_WAIT`, `FIN_WAIT_2`), and `lsof -iTCP` sees only sockets that a process still owns.
+- Portability: `ss` is a Linux tool.
+  The BSD `netstat -an -p tcp` uses underscore-spelled states such as `TIME_WAIT` and `FIN_WAIT_2`.
+  The lab uses `lsof -iTCP` for live macOS observations of sockets that a process still owns.
 - When not to use it: for per-packet questions (retransmit cause, reordering) use a capture or `bpftrace`; `ss` is a snapshot of counters and state, not a trace.
 
 ## Mental model
@@ -190,11 +192,13 @@ A back-of-envelope bound that follows from two rows: a client that opens short c
 | Linux `ss` (iproute2) | netlink `sock_diag` dump | `ESTAB`, `TIME-WAIT`, `UNCONN` | LISTEN: accept queue / backlog; others: unread / unacked | `misc/ss.c`, `tcp_diag.c`; the lab asserts it on Linux; measured with iproute2 6.15.0 on Linux 7.2, 2026-11-28 |
 | Linux `/proc/net/tcp` | `seq_file` text, IPv4 only, hex fields | hex `st` (01 ESTABLISHED, 0A LISTEN, 06 TIME_WAIT) | `tx_queue:rx_queue`; LISTEN `tx_queue` is not the backlog | `tcp_ipv4.c`; decoded by the lab's `tcpstates.sh rows proc`; LISTEN `00000000:00000002` for backlog 1 measured on Linux 7.2, 2026-11-28 |
 | Linux net-tools `netstat` | `/proc/net/tcp` | `FIN_WAIT1`, `TIME_WAIT`, `CLOSE` | not exercised by the lab | `netstat.c` `tcp_state[]` table, read 2026-11-28 |
-| macOS and BSD `netstat -an -p tcp` | kernel PCB list | `FIN_WAIT_2`, `TIME_WAIT`, `SYN_RCVD`, `CLOSED` | socket-buffer byte counts | macOS SDK `tcp_fsm.h`; row parser in the lab; no live read: `netstat -an -p tcp` and `netstat -an -f inet` returned no TCP rows in this sandbox (macOS 27.3, 2026-11-28), so the parser is proven on a fixture only |
-| macOS `lsof -iTCP -T qs` | per-process descriptors | `(ESTABLISHED QR=0 QS=0)` style | `QR`, `QS` | measured here; cannot see TIME_WAIT or orphaned sockets |
+| macOS and BSD `netstat -an -p tcp` | kernel PCB list | `FIN_WAIT_2`, `TIME_WAIT`, `SYN_RCVD`, `CLOSED` | socket-buffer byte counts | the row parser is tested with a fixture because live `netstat` returned no rows for the helper's known loopback sockets on this host (macOS 27.3, 2026-12-04) |
+| macOS `lsof -iTCP -T qs` | per-process descriptors | `(ESTABLISHED QR=0 QS=0)` style | `QR`, `QS` | `TIME_WAIT` was visible while the helper retained the descriptor (macOS 27.3, 2026-12-04) |
 | BusyBox `netstat -tan` | `/proc/net/tcp` | `TIME_WAIT`, `SYN_SENT`, `ESTABLISHED` | `/proc` values: LISTEN Send-Q is 0, not the backlog | measured with BusyBox 1.37.0 on Alpine, Linux 7.2, 2026-11-28 (listener for backlog 1 showed `2 0`) |
-| `ss` on macOS or BSD | does not exist in the base system | none | none | the lab's macOS arm uses `netstat`; the third-party Homebrew formula `iproute2mac` installs an `ss` wrapper script (`src/ss.py`) that parses `netstat` output and is documented as not fully compatible with iproute2 (iproute2mac README, read 2026-11-28) |
-| Shells running the lab scripts | `tcpstates.sh` is a POSIX `sh` script using `case`, functions, and an unquoted `$AWK` | not applicable | not applicable | bats text tests passed under bash 5.3 (nix `sh`) with the one true awk and gawk on macOS 27.3; the Debian and Alpine shell matrix was not run for this lab (as of 2026-11) |
+| `ss` on macOS or BSD | absent from the base system | none | none | the lab's macOS arm uses `lsof` |
+| Shells running the lab scripts | `tcpstates.sh` uses POSIX `sh` syntax | none | none | the lab checks normalization with each installed awk and splits two-word overrides such as `busybox awk` explicitly |
+
+The Homebrew formula `iproute2mac` installs an `ss` wrapper (`src/ss.py`) that parses `netstat` output (iproute2mac README, read 2026-11-28).
 
 The state-name column is the real portability hazard for scripts: a pipeline that greps `TIME_WAIT` finds nothing on Linux `ss` (which prints `TIME-WAIT`), and one that greps `ESTAB` matches nothing in BSD `netstat` (which prints `ESTABLISHED`).
 The lab's `canon` subcommand folds twenty-two spellings onto one set and a test pins the table.
@@ -202,7 +206,9 @@ The lab's `canon` subcommand folds twenty-two spellings onto one set and a test 
 ## Worked example
 
 The lab is [lab](../labs/20-ss-and-socket-states/).
-`sockstate.c` creates loopback sockets in a chosen state and holds them; `tcpstates.sh` turns `/proc/net/tcp`, `ss -H -tan`, or `netstat -an -p tcp` into one row format, `STATE LPORT RPORT RECVQ SENDQ`; `socket_states.bats` asserts the states, the queue meanings, and the accept-queue rule.
+`sockstate.c` creates loopback sockets in a chosen state and holds them.
+`tcpstates.sh` turns `/proc/net/tcp`, `ss -H -tan`, BSD `netstat`, or `lsof` descriptor fields into rows with the format `STATE LPORT RPORT RECVQ SENDQ`.
+`socket_states.bats` asserts the states, the queue meanings, and the accept-queue rule.
 
 Simplified excerpt of the helper, the `backlog` mode that the accept-queue assertions use:
 
@@ -250,6 +256,20 @@ sockstate 22841 ... TCP 127.0.0.1:63800->127.0.0.1:63799 (ESTABLISHED QR=0 QS=0)
 sockstate 22841 ... TCP 127.0.0.1:63799->127.0.0.1:63800 (ESTABLISHED QR=1000 QS=0)
 ```
 
+On this macOS host, `closewait keep-fds` sends the first FIN with `shutdown(SHUT_WR)` so `lsof` can observe `FIN_WAIT2` and `CLOSE_WAIT` on the open descriptors.
+`timewait keep-fds` sends both FINs and preserves the descriptors for the same observation.
+The lab checks the resulting rows with `tcpstates.sh snapshot lsof PID`, which reads the field output of `lsof -nP -a -p PID -iTCP -Tqs -FfnT`.
+The following rows were captured in the Bats test on this macOS host on 2026-12-04.
+
+```text
+LISTEN 52156 0 0 0
+TIME_WAIT 52157 52156 0 0
+CLOSE 52156 52157 0 0
+```
+
+After the test stops the helper, a new bind without `SO_REUSEADDR` reports `in-use` for port 52157 and `available` for port 52156.
+The active closer's port remains reserved after the descriptors disappear.
+
 The row normalizer's output on the fixtures the lab asserts (captured by running the lab here; `count` of the same rows gives `3 ESTABLISHED`, `1 LISTEN`, `1 TIME_WAIT` for its own fixture):
 
 ```text
@@ -279,7 +299,9 @@ The `2 1` on the LISTEN row is the whole lesson: two connections are queued and 
 The lab asserts the LISTEN row's `2 1` and the third client's `SYN-SENT` state; the queue columns of the other rows are real but not asserted.
 The `SYN-SENT` row's Send-Q of 1 is the SYN's own sequence number, `write_seq - snd_una`, and its `timer:(on,...,2)` is the retransmit timer after two retransmits.)
 
-On macOS the same question is asked with `netstat -an -p tcp | awk '$NF == "LISTEN"'`; the tool gives no accept-queue length, which is one reason the queue assertions are Linux-only.
+On macOS, `netstat -an -p tcp | awk '$NF == "LISTEN"'` lists visible listeners.
+When `netstat` returns no rows for a known socket, use `lsof -nP -a -p PID -iTCP -sTCP:LISTEN` to check the listener owned by that process.
+The lab asserts accept-queue depth on Linux.
 
 ## Pitfalls
 

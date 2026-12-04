@@ -3,7 +3,7 @@
 # Usage: quote.sh ARG...                 print the ARGs as one line a shell reads back as the same ARGs
 #        quote.sh --lengths N STRING     quote STRING N times; print "LEVEL LENGTH" for each level
 # Example: quote.sh "it's" 'a b'  ->  'it'\''s' 'a b'
-# shellcheck source=quote_lib.sh
+# shellcheck source=SCRIPTDIR/quote_lib.sh
 . "${0%/*}/quote_lib.sh"
 if [ "${1-}" = --lengths ]; then
   levels=$2

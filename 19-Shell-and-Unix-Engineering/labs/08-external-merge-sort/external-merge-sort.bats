@@ -146,9 +146,10 @@ scrambled() {
         *) true ;;
       esac
       ;;
+    # BusyBox sort has no long options; it reports a usage error with xfunc_error_retval 2 (measured, 1.37.0).
     busybox)
-      [ "$wide" = "status=1 written=0 read=0 sorted=yes" ]
-      [ "$narrow" = "status=1 written=0 read=0 sorted=yes" ]
+      [ "$wide" = "status=2 written=0 read=0 sorted=yes" ]
+      [ "$narrow" = "status=2 written=0 read=0 sorted=yes" ]
       ;;
     *) false ;;
   esac
@@ -160,7 +161,7 @@ scrambled() {
   case $(sort_flavor) in
     apple) [ "$output" = "status=0 lines=0" ] ;;
     gnu) [ "$output" = "status=0 lines=200" ] ;;
-    busybox) [ "$output" = "status=1 lines=0" ] ;;
+    busybox) [ "$output" = "status=2 lines=0" ] ;;
     *) false ;;
   esac
 }
@@ -221,7 +222,7 @@ scrambled() {
   case $(sort_flavor) in
     gnu) [ "$output" = "$(printf 'status=2\nwith current rlimit is 17')" ] ;;
     apple) [ "$output" = "status=0" ] ;;
-    busybox) [ "$output" = "status=1" ] ;;
+    busybox) [ "$output" = "status=2" ] ;;
     *) false ;;
   esac
 }

@@ -12,13 +12,16 @@ setup() {
 
 teardown() {
   # Kill any sleep a test left running, found through the PIDs worker.sh recorded.
-  local pid
-  for pid in $(awk '$1 == "+" { print $3 }' "${EV}" 2>/dev/null); do
+  local pid pids
+  [ -f "$EV" ] || return 0
+  pids=$(awk '$1 == "+" { print $3 }' "$EV")
+  while IFS= read -r pid; do
+    [ -n "$pid" ] || continue
     case $(ps -o command= -p "${pid}" 2>/dev/null) in
       *sleep*) kill "${pid}" 2>/dev/null || true ;;
       *) ;;
     esac
-  done
+  done <<<"$pids"
 }
 
 # peak: the most workers running at once, from the events file.
@@ -39,7 +42,9 @@ waitn_supported() {
 
 # started N: true once N workers have recorded a start (poll it with lab_poll).
 started() {
-  [ "$(grep -c '^+ ' "${EV}")" -ge "$1" ]
+  local count
+  count=$(awk '$1 == "+" { count++ } END { print count + 0 }' "$EV") || return
+  [ "$count" -ge "$1" ]
 }
 
 # gone PID: true once PID no longer runs (a zombie counts as gone).
@@ -55,24 +60,30 @@ gone() {
   run_lab "${POOL}" batch 3 "${EV}" 1 1 1 1 1 1 1
   [ "${status}" -eq 0 ]
   [ "${output}" = "jobs=7 ok=7 failed=0 codes=" ]
-  [ "$(peak)" -eq 3 ]
-  [ "$(grep -c '^- ' "${EV}")" -eq 7 ]
+  max_workers=$(peak)
+  [ "$max_workers" -eq 3 ]
+  line_count=$(grep -c '^- ' "${EV}")
+  [ "$line_count" -eq 7 ]
 }
 
 @test "oldest: 7 one-second workers under N=3 peak at exactly 3 and all run" {
   run_lab "${POOL}" oldest 3 "${EV}" 1 1 1 1 1 1 1
   [ "${status}" -eq 0 ]
   [ "${output}" = "jobs=7 ok=7 failed=0 codes=" ]
-  [ "$(peak)" -eq 3 ]
-  [ "$(grep -c '^- ' "${EV}")" -eq 7 ]
+  max_workers=$(peak)
+  [ "$max_workers" -eq 3 ]
+  line_count=$(grep -c '^- ' "${EV}")
+  [ "$line_count" -eq 7 ]
 }
 
 @test "poll: 7 one-second workers under N=3 peak at exactly 3 and all run" {
   run_lab "${POOL}" poll 3 "${EV}" 1 1 1 1 1 1 1
   [ "${status}" -eq 0 ]
   [ "${output}" = "jobs=7 ok=7 failed=0 codes=" ]
-  [ "$(peak)" -eq 3 ]
-  [ "$(grep -c '^- ' "${EV}")" -eq 7 ]
+  max_workers=$(peak)
+  [ "$max_workers" -eq 3 ]
+  line_count=$(grep -c '^- ' "${EV}")
+  [ "$line_count" -eq 7 ]
 }
 
 @test "N=1 serializes: no two workers ever overlap, in every portable strategy" {
@@ -81,8 +92,10 @@ gone() {
     : >"${EV}"
     run_lab "${POOL}" "${strategy}" 1 "${EV}" 0 0 0
     [ "${status}" -eq 0 ]
-    [ "$(peak)" -eq 1 ]
-    [ "$(grep -c '^- ' "${EV}")" -eq 3 ]
+    max_workers=$(peak)
+    [ "$max_workers" -eq 1 ]
+    line_count=$(grep -c '^- ' "${EV}")
+    [ "$line_count" -eq 3 ]
   done
 }
 
@@ -91,8 +104,10 @@ gone() {
     run_lab "${POOL}" waitn 3 "${EV}" 1 1 1 1 1 1 1
     [ "${status}" -eq 0 ]
     [ "${output}" = "jobs=7 ok=7 failed=0 codes=" ]
-    [ "$(peak)" -eq 3 ]
-    [ "$(grep -c '^- ' "${EV}")" -eq 7 ]
+    max_workers=$(peak)
+    [ "$max_workers" -eq 3 ]
+    line_count=$(grep -c '^- ' "${EV}")
+    [ "$line_count" -eq 7 ]
   else
     run_lab "${POOL}" waitn 3 "${EV}" 1 1 1
     [ "${status}" -eq 2 ]
@@ -125,31 +140,43 @@ gone() {
   # Worker 1 runs 2 s; workers 2, 3, 4 end at once. Is worker 3 started before worker 1 ends?
   run_lab "${POOL}" oldest 2 "${EV}" 2 0 0 0
   [ "${status}" -eq 0 ]
-  [ "$(line_of + 3)" -gt "$(line_of - 1)" ]
+  worker_started=$(line_of + 3)
+  worker_finished=$(line_of - 1)
+  [ "$worker_started" -gt "$worker_finished" ]
   : >"${EV}"
   run_lab "${POOL}" batch 2 "${EV}" 2 0 0 0
   [ "${status}" -eq 0 ]
-  [ "$(line_of + 3)" -gt "$(line_of - 1)" ]
+  worker_started=$(line_of + 3)
+  worker_finished=$(line_of - 1)
+  [ "$worker_started" -gt "$worker_finished" ]
   : >"${EV}"
   run_lab "${POOL}" poll 2 "${EV}" 2 0 0 0
   [ "${status}" -eq 0 ]
-  [ "$(line_of + 3)" -lt "$(line_of - 1)" ]
+  worker_started=$(line_of + 3)
+  worker_finished=$(line_of - 1)
+  [ "$worker_started" -lt "$worker_finished" ]
   if waitn_supported; then
     : >"${EV}"
     run_lab "${POOL}" waitn 2 "${EV}" 2 0 0 0
     [ "${status}" -eq 0 ]
-    [ "$(line_of + 3)" -lt "$(line_of - 1)" ]
+    worker_started=$(line_of + 3)
+    worker_finished=$(line_of - 1)
+    [ "$worker_started" -lt "$worker_finished" ]
   fi
 }
 
 @test "batch barrier: worker 1 ends at once, worker 2 runs 2 s; oldest starts worker 3 before worker 2 ends, batch after" {
   run_lab "${POOL}" oldest 2 "${EV}" 0 2 0 0
   [ "${status}" -eq 0 ]
-  [ "$(line_of + 3)" -lt "$(line_of - 2)" ]
+  worker_started=$(line_of + 3)
+  worker_finished=$(line_of - 2)
+  [ "$worker_started" -lt "$worker_finished" ]
   : >"${EV}"
   run_lab "${POOL}" batch 2 "${EV}" 0 2 0 0
   [ "${status}" -eq 0 ]
-  [ "$(line_of + 3)" -gt "$(line_of - 2)" ]
+  worker_started=$(line_of + 3)
+  worker_finished=$(line_of - 2)
+  [ "$worker_started" -gt "$worker_finished" ]
 }
 
 @test "every strategy reports a failed worker's exit status through wait" {
@@ -167,9 +194,20 @@ gone() {
     : >"${EV}"
     run_lab "${POOL}" waitn 2 "${EV}" 0:3 0 0:7 0
     [ "${status}" -eq 1 ]
-    case ${output} in
-      "jobs=4 ok=2 failed=2 codes=3 7" | "jobs=4 ok=2 failed=2 codes=7 3") ;;
-      *) false ;;
+    case $(lab_shell_family) in
+      busybox)
+        # BusyBox 1.37.0 ash loses the statuses: waitcmd takes the job status from dowait(), which
+        # returns its 0-or-1 "reaped something" flag, not a status. It keeps reaping while each
+        # reaped job failed, so the call that reaps workers 1 and 3 sees flag 1, and
+        # WIFSIGNALED(1) makes that 128 | WTERMSIG(1) = 129; a call that reaps an exit 0 sees 0.
+        [ "${output}" = "jobs=4 ok=3 failed=1 codes=129" ]
+        ;;
+      *)
+        case ${output} in
+          "jobs=4 ok=2 failed=2 codes=3 7" | "jobs=4 ok=2 failed=2 codes=7 3") ;;
+          *) false ;;
+        esac
+        ;;
     esac
   fi
 }
@@ -195,7 +233,8 @@ gone() {
   pid=$(awk '$1 == "+" { print $3; exit }' "${EV}")
   kill -TERM "${pid}"
   wait "${pool_pid}" || true
-  [ "$(cat "${BATS_TEST_TMPDIR}/out")" = "jobs=1 ok=0 failed=1 codes=${expect}" ]
+  actual=$(cat "${BATS_TEST_TMPDIR}/out")
+  [ "$actual" = "jobs=1 ok=0 failed=1 codes=${expect}" ]
 }
 
 @test "SIGTERM to the pool: the trap kills every running worker and the pool exits 143" {
@@ -209,11 +248,13 @@ gone() {
     kill -TERM "${pool_pid}"
     code=0
     wait "${pool_pid}" || code=$?
-    [ "${code}" -eq 143 ]                # the pool's own exit status from its trap, not a death by signal
-    [ "$(grep -c '^+ ' "${EV}")" -eq 2 ] # the third worker was never started
-    for pid in $(awk '$1 == "+" { print $3 }' "${EV}"); do
+    [ "${code}" -eq 143 ] # the pool's own exit status from its trap, not a death by signal
+    line_count=$(grep -c '^+ ' "${EV}")
+    [ "$line_count" -eq 2 ] # the third worker was never started
+    pids=$(awk '$1 == "+" { print $3 }' "${EV}")
+    while IFS= read -r pid; do
       lab_poll 10 gone "${pid}"
-    done
+    done <<<"$pids"
   done
 }
 
@@ -233,10 +274,12 @@ gone() {
   code=0
   wait "${pool_pid}" || code=$?
   [ "${code}" -eq 143 ]
-  [ "$(grep -c "^+ " "${EV}")" -eq 2 ]
-  for pid in $(awk '$1 == "+" { print $3 }' "${EV}"); do
+  line_count=$(grep -c "^+ " "${EV}")
+  [ "$line_count" -eq 2 ]
+  pids=$(awk '$1 == "+" { print $3 }' "${EV}")
+  while IFS= read -r pid; do
     lab_poll 10 gone "${pid}"
-  done
+  done <<<"$pids"
 }
 
 @test "pool.sh rejects a bad limit and an unknown strategy with status 2" {

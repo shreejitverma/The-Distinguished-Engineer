@@ -5,7 +5,7 @@
 #        hop.sh quoted ARG...        single-quote every ARG first, then join and run with -c
 #        hop.sh script SCRIPT ARG... send SCRIPT on stdin to "sh -s -- ARG..."; ARG... cross as argv, unquoted
 # Example: hop.sh joined showargs.sh 'a b'  ->  2 args: <a> <b>
-# shellcheck source=quote_lib.sh
+# shellcheck source=SCRIPTDIR/quote_lib.sh
 . "${0%/*}/quote_lib.sh"
 mode=${1?mode}
 shift

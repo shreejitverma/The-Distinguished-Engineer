@@ -371,7 +371,9 @@ def test_format_sse_rejects_values_that_would_corrupt_the_stream(bad: dict[str, 
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("data", ["", "a", "a\nb", "a\n", "\n", " lead", "trail ", "\u65e5\u672c\u8a9e \xe9"])
+@pytest.mark.parametrize(
+    "data", ["", "a", "a\nb", "a\n", "\n", " lead", "trail ", "\u65e5\u672c\u8a9e \xe9"]
+)
 def test_data_round_trips_including_empty_and_trailing_newline(data: str) -> None:
     assert parse_all(format_sse(data)) == [data]
 
@@ -409,7 +411,9 @@ def test_an_event_is_not_dispatched_until_its_blank_line_arrives() -> None:
 @pytest.mark.unit
 @pytest.mark.parametrize("eol", [b"\n", b"\r\n", b"\r"], ids=["lf", "crlf", "cr"])
 def test_every_chunking_of_the_stream_parses_the_same(eol: bytes) -> None:
-    stream = eol.join([b"id: 1", "data: caf\xe9 \u65e5\u672c".encode(), b"", b"data: two", b"", b""])
+    stream = eol.join(
+        [b"id: 1", "data: caf\xe9 \u65e5\u672c".encode(), b"", b"data: two", b"", b""]
+    )
     whole = SseParser().feed(stream)
     assert [e.data for e in whole] == ["caf\xe9 \u65e5\u672c", "two"]
     for step in (1, 2, 3, 5):

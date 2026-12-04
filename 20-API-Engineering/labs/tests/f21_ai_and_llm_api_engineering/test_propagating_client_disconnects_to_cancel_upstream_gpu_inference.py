@@ -311,12 +311,20 @@ class H2Peer(httpcore.AsyncNetworkStream):
         self.reset_ids: list[int] = []
         self.closed = False
 
-    async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+    async def read(
+        self,
+        max_bytes: int,
+        timeout: float | None = None,  # noqa: ASYNC109 - httpcore requires this keyword.
+    ) -> bytes:
         outgoing = self.protocol.data_to_send(max_bytes)
         assert outgoing, "httpcore read when the peer had no pending frames"
         return outgoing
 
-    async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+    async def write(
+        self,
+        buffer: bytes,
+        timeout: float | None = None,  # noqa: ASYNC109 - httpcore requires this keyword.
+    ) -> None:
         for event in self.protocol.receive_data(buffer):
             if isinstance(event, h2.events.RequestReceived):
                 stream_id = event.stream_id

@@ -9,7 +9,7 @@ The apps are deterministic and open no sockets.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, MutableMapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
@@ -275,7 +275,7 @@ def build_starlette_app(
     """A Starlette app whose lifespan yields a typed ``AppState`` for ``Request[AppState]``."""
 
     @asynccontextmanager
-    async def lifespan(app: Starlette) -> AsyncIterator[AppState]:
+    async def lifespan(app: Starlette) -> AsyncGenerator[AppState]:
         pool = FakePool(events)
         events.append("startup")
         try:

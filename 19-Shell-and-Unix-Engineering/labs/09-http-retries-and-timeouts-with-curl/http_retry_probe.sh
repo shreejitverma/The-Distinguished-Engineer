@@ -8,22 +8,23 @@ set -eu
 # %{num_retries} (curl 8.9.0+) reports how many retries curl actually made,
 # so the connection refused and HTTP 500 probes prove retry behavior, not just
 # the final exit status.
+# The exit status goes in rc, never status: status is a read-only special parameter in native zsh.
 probe_connrefused_default() {
   port=$1
   set +e
   retries=$(curl -s -S --retry 2 -o /dev/null -w '%{num_retries}' "http://127.0.0.1:$port" 2>/dev/null)
-  status=$?
+  rc=$?
   set -e
-  printf 'status:%d retries:%s\n' "$status" "$retries"
+  printf 'status:%d retries:%s\n' "$rc" "$retries"
 }
 
 probe_connrefused_retry() {
   port=$1
   set +e
   retries=$(curl -s -S --retry 2 --retry-connrefused --retry-delay 0 -o /dev/null -w '%{num_retries}' "http://127.0.0.1:$port" 2>/dev/null)
-  status=$?
+  rc=$?
   set -e
-  printf 'status:%d retries:%s\n' "$status" "$retries"
+  printf 'status:%d retries:%s\n' "$rc" "$retries"
 }
 
 probe_transient_503() {
@@ -31,38 +32,38 @@ probe_transient_503() {
   tmp=$(mktemp)
   set +e
   curl -s -S --retry 3 --retry-delay 0 "http://127.0.0.1:$port" -o "$tmp"
-  status=$?
+  rc=$?
   set -e
   out=$(cat "$tmp")
   rm -f "$tmp"
-  printf 'status:%d body:%s\n' "$status" "$out"
+  printf 'status:%d body:%s\n' "$rc" "$out"
 }
 
 probe_fail_silent() {
   port=$1
   set +e
   retries=$(curl -s --retry 1 --retry-delay 0 -o /dev/null -w '%{num_retries}' "http://127.0.0.1:$port" 2>/dev/null)
-  status=$?
+  rc=$?
   set -e
-  printf 'status:%d retries:%s\n' "$status" "$retries"
+  printf 'status:%d retries:%s\n' "$rc" "$retries"
 }
 
 probe_fail_explicit() {
   port=$1
   set +e
   curl -s -f --retry 1 --retry-delay 0 "http://127.0.0.1:$port" >/dev/null 2>&1
-  status=$?
+  rc=$?
   set -e
-  printf 'status:%d\n' "$status"
+  printf 'status:%d\n' "$rc"
 }
 
 probe_timeout_max() {
   port=$1
   set +e
   curl -s -S -m 1 "http://127.0.0.1:$port" >/dev/null 2>&1
-  status=$?
+  rc=$?
   set -e
-  printf 'status:%d\n' "$status"
+  printf 'status:%d\n' "$rc"
 }
 
 probe_pipe_corruption() {
@@ -89,9 +90,8 @@ probe_safe_download() {
   fi
 
   set +e
-  # shellcheck disable=SC2086 # fail_flag intentionally unquoted for option expansion
   curl -s -S \
-    $fail_flag \
+    "$fail_flag" \
     --connect-timeout 2 \
     --max-time 10 \
     --retry 3 \

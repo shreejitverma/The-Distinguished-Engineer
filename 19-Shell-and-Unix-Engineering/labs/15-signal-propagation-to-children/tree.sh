@@ -8,6 +8,7 @@
 #   exec      replace the shell with hold: one process, no wrapper to leave a child behind
 #   fgtrap    trap TERM, run hold in the foreground: when does the trap run?
 #   waittrap  trap TERM, run hold in the background and wait: when does the trap run?
+#   forktrap  as waittrap, but the trap runs an external command and hold lasts 3 seconds
 #   pipeline  an asynchronous two-stage pipeline: which process does $! name?
 #   group     three background holds, one of them under a subshell
 #   async     background hold: which dispositions does it inherit?
@@ -24,8 +25,10 @@ hold=$3
 printf '%s\n' "$$" >"$dir/shell.pid"
 
 # report NAME: write "alive" or "dead" to DIR/trap.state, by whether hold NAME is still running.
+# Built-ins only: a trap that forks changes how zsh's wait ends (see forktrap).
 report() {
-  first=$(cut -d ' ' -f 1 "$dir/$1.info")
+  read -r first <"$dir/$1.info"
+  first=${first%% *}
   pid=${first#pid=}
   if kill -0 "$pid" 2>/dev/null; then
     state=alive
@@ -66,6 +69,15 @@ case $mode in
     printf '%s\n' "$?" >"$dir/wait.status"
     kill -KILL "$child"
     wait "$child"
+    ;;
+  forktrap)
+    trap 'report c; cat "$dir/c.info" >/dev/null' TERM
+    "$hold" "$dir/c" 3 &
+    child=$!
+    wait "$child"
+    printf '%s\n' "$?" >"$dir/wait.status"
+    kill -KILL "$child" 2>/dev/null
+    wait "$child" 2>/dev/null
     ;;
   pipeline)
     # shellcheck disable=SC2312 # the pipeline is the probe; its status is never used
@@ -118,9 +130,10 @@ case $mode in
     {
       kill -TERM "$child"
       wait "$child"
-      status=$?
+      rc=$?
     } 2>/dev/null
-    printf 'status=%s\n' "$status"
+    # Not "status": zsh has a read-only special parameter of that name, and assigning it is fatal.
+    printf 'status=%s\n' "$rc"
     ;;
   *)
     printf 'tree.sh: unknown mode %s\n' "$mode" >&2

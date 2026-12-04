@@ -365,7 +365,8 @@ The operational boundaries, timing defaults, and implementation limits of `curl`
 
 The table below contrasts how shells, platforms, and utility versions handle process status capture, floating-point math for backoff jitter, pipeline error containment, and network utility flags.
 The `pipefail` and floating-point cells were measured in the shell matrix (macOS host, Debian 13, Alpine 3.22) with `set -o pipefail; false | true` and `$((3/2.0))`; the signal exit offsets are matrix-confirmed too.
-The worked example's lab ran under macOS `/bin/sh` (bash 3.2.57) with curl 8.22.0; the matrix images do not ship `curl`.
+The worked example's lab ran under macOS `/bin/sh` (bash 3.2.57) with curl 8.22.0.
+The matrix images do not ship `curl`, so there tests 1 to 8 skip with `curl is not installed here` and only test 9 runs; with curl 8.14.1 added to both images, all nine pass under every shell (2026-12-03).
 
 | Shell / Environment | Exit Code Capture (`$?`) | Pipeline Status (`pipefail`) | Floating-Point Math for Jitter | curl CLI Availability |
 |---|---|---|---|---|
@@ -406,9 +407,8 @@ probe_safe_download() {
   fi
 
   set +e
-  # shellcheck disable=SC2086 # fail_flag intentionally unquoted for option expansion
   curl -s -S \
-    $fail_flag \
+    "$fail_flag" \
     --connect-timeout 2 \
     --max-time 10 \
     --retry 3 \
@@ -492,6 +492,11 @@ ok 9 shell matrix: exit status capture across shell families
 > Symptom: The initial connection attempt fails immediately with `ECONNREFUSED` (exit code 7), and `curl` aborts without retrying (lab test 1).
 > Fix: Pass `--retry-connrefused` alongside `--retry`.
 > By default, `curl` treats connection refusal as an immutable fatal error rather than a transient state.
+
+> [!warning] Capturing curl's Exit Code in a Variable Named status
+> Trigger: A wrapper written for `sh` stores the result as `status=$?` and is later run by native zsh.
+> Symptom: zsh makes `status` a read-only special parameter (an alias of `$?`), so the assignment aborts the function with `read-only variable: status` and the wrapper never reports curl's code; the lab's probe failed six of nine tests this way under zsh 5.9 in the Debian image (measured 2026-12-03).
+> Fix: Use another name, as `http_retry_probe.sh` does with `rc=$?`.
 
 ## Security and robustness
 

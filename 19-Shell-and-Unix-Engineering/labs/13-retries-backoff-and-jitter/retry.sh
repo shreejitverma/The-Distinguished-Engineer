@@ -11,8 +11,9 @@
 #   -p  plan: print the delay before each retry and run nothing
 # Exit status: 0 on success; the command's last status when attempts run out or the status is not
 # retryable; 128+N when the command was killed by signal N; 2 for a usage error.
-# Randomness: 32 bits read from /dev/urandom by od (RETRY_URANDOM names another file); if that
-# fails, awk seeded with the epoch second plus the PID of a fresh process.
+# Randomness: 31 bits from 4 bytes of /dev/urandom read by od (RETRY_URANDOM names another file); if
+# that fails, awk seeded with the epoch second plus the PID of a fresh process. 31, not 32, because
+# mksh arithmetic is 32-bit signed, so a value of 2^31 or more would wrap negative there.
 
 usage() {
   printf '%s\n' "usage: retry.sh [-n attempts] [-b base_ms] [-c cap_ms] [-j none|full|equal|decorr] [-d deadline_s] [-r codes] [-p] -- command [arg...]" >&2
@@ -30,9 +31,9 @@ is_uint() {
   esac
 }
 
-# rand32: set rnd to a random integer in [0, 2^32).
-rand32() {
-  rnd=$(od -An -N4 -tu4 "${RETRY_URANDOM:-/dev/urandom}" 2>/dev/null | tr -d ' \n')
+# rand31: set rnd to a random integer in [0, 2^31); awk drops the top bit and the blanks od prints.
+rand31() {
+  rnd=$(od -An -N4 -tu4 "${RETRY_URANDOM:-/dev/urandom}" 2>/dev/null | awk 'NF { printf "%d\n", $1 % 2147483648 }')
   is_uint "$rnd" && return 0
   # Fallback: awk's srand() with no argument seeds from the epoch second (POSIX), so two
   # processes started in the same second would draw the same value; mix in a fresh PID.
@@ -41,7 +42,7 @@ rand32() {
   rnd=$(awk -v pid="$pid" 'BEGIN {
     srand(); now = srand()          # the second call returns the seed the first one set
     srand((now + pid) % 2147483647)
-    printf "%d\n", rand() * 4294967296
+    printf "%d\n", rand() * 2147483648
   }')
 }
 
@@ -62,17 +63,17 @@ next_delay() {
   case $jitter in
     none) delay=$ceil ;;
     full)
-      rand32
+      rand31
       delay=$((rnd % (ceil + 1)))
       ;;
     equal)
-      rand32
+      rand31
       half=$((ceil / 2))
       delay=$((half + rnd % (ceil - half + 1)))
       ;;
     decorr)
       # Brooker's decorrelated jitter: min(cap, uniform(base, 3 * previous sleep)).
-      rand32
+      rand31
       delay=$((base + rnd % (prev * 3 - base + 1)))
       if [ "$delay" -gt "$cap" ]; then delay=$cap; fi
       prev=$delay

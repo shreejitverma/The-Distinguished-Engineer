@@ -5,6 +5,8 @@
 # The shell under test only ever builds argv and stdin for sqlite3; every behavior asserted here
 # belongs to the sqlite3 binary found on PATH (or named by $SQLITE3), so no test branches on the
 # shell family.
+# The CLI was reworked in 3.53.0, so a few assertions depend on the sqlite3 version, read from
+# `sqlite3 --version` (the matrix images ship 3.46 and 3.49, macOS 27 ships 3.54).
 # shellcheck disable=SC2016 # every run_lab_c string is expanded by the shell under test
 
 setup() {
@@ -17,6 +19,23 @@ setup() {
     return 1
   }
   W=$BATS_TEST_TMPDIR
+  local v major minor patch
+  v=$("$SQLITE3" --version)
+  v=${v%% *}
+  IFS=. read -r major minor patch <<<"$v"
+  SQLITE_VNUM=$((major * 1000000 + minor * 1000 + ${patch:-0}))
+}
+
+# sqlite_ge MAJOR MINOR PATCH: true when the sqlite3 under test is that release or newer.
+sqlite_ge() {
+  [ "$SQLITE_VNUM" -ge $(($1 * 1000000 + $2 * 1000 + $3)) ]
+}
+
+# arg_rc CODE: set ARG_RC to the exit status of sqlite3 when a statement given as an argument fails with the
+# primary result code CODE. Before 3.53.0 the CLI exits with the result code itself (19 for a
+# constraint, 5 for a busy database); from 3.53.0 it exits 1 for every error.
+arg_rc() {
+  if sqlite_ge 3 53 0; then ARG_RC=1; else ARG_RC=$1; fi
 }
 
 # --- exit status and statement handling --------------------------------------------------
@@ -36,7 +55,12 @@ setup() {
 @test "statements given as arguments stop at the first failing argument" {
   run_lab_c '"$1" :memory: "select 1;" "selec 2;" "select 3;" 2>/dev/null; echo "rc=$?"' inline "$SQLITE3"
   [ "$status" -eq 0 ]
-  [ "$output" = $'1\nrc=1' ]
+  if [ "$SQLITE_VNUM" -eq 3053000 ]; then
+    # 3.53.0 alone reported the parse error, ran the next argument anyway and exited 0 (fixed in 3.53.1)
+    [ "$output" = $'1\n3\nrc=0' ]
+  else
+    [ "$output" = $'1\nrc=1' ]
+  fi
 }
 
 @test "a mistyped database name creates an empty file, and -readonly refuses to" {
@@ -55,7 +79,12 @@ setup() {
     "$1" :memory: ".once o.txt" "select 1;" "select 2;"
     cat o.txt' inline "$SQLITE3" "$W"
   [ "$status" -eq 0 ]
-  [ "$output" = $'2\n1' ]
+  if sqlite_ge 3 53 0; then
+    [ "$output" = $'2\n1' ]
+  else
+    # before 3.53.0, .once given as an argument redirected every later argument, not just the next
+    [ "$output" = $'1\n2' ]
+  fi
 }
 
 @test "-init FILE runs before the arguments and decides the output mode" {
@@ -90,7 +119,12 @@ setup() {
 @test "csv mode: RFC 4180 quoting and a CRLF row terminator keep the row recoverable" {
   run_lab "$LAB_DIR/formats.sh" "$W/f.db" csv
   [ "$status" -eq 0 ]
-  [ "$output" = $'a|b,"x\ny","say ""hi"", ok"\r' ]
+  if sqlite_ge 3 53 0; then
+    [ "$output" = $'a|b,"x\ny","say ""hi"", ok"\r' ]
+  else
+    # before 3.53.0 the -csv option set the quoting but not the CRLF row separator that .mode csv sets
+    [ "$output" = $'a|b,"x\ny","say ""hi"", ok"' ]
+  fi
 }
 
 @test "json mode: one object per row with escapes" {
@@ -149,7 +183,8 @@ setup() {
     "create table t(a integer) strict; insert into t values('abc');"
   [ "$status" -eq 0 ]
   [[ $output == *'cannot store TEXT value in INTEGER column'* ]]
-  [[ $output == *'rc=1' ]]
+  arg_rc 19
+  [[ $output == *"rc=$ARG_RC" ]]
 }
 
 @test "NUL in a string: length() stops at it, hex() sees all of it" {
@@ -180,7 +215,8 @@ setup() {
   run_lab_c '"$1" :memory: "$2" 2>&1; echo "rc=$?"' inline "$SQLITE3" \
     "pragma foreign_keys=on; $schema insert into c values(99);"
   [[ $output == *'FOREIGN KEY constraint failed'* ]]
-  [[ $output == *'rc=1' ]]
+  arg_rc 19
+  [[ $output == *"rc=$ARG_RC" ]]
 }
 
 @test "double-quoted strings: a missing column becomes a string exactly when dqs_dml reads on" {
@@ -267,21 +303,24 @@ SCRIPT
   mkdir "$W/wal-immediate"
   run_lab "$LAB_DIR/locks.sh" upgrade "$W/wal-immediate" wal 'begin immediate'
   [ "$status" -eq 0 ]
-  [ "$output" = 'A_rc=0 A_locked=no B_rc=1 B_locked=yes rows=1,100' ]
+  arg_rc 5
+  [ "$output" = "A_rc=0 A_locked=no B_rc=$ARG_RC B_locked=yes rows=1,100" ]
 }
 
 @test "rollback journal, deferred BEGIN: an open reader blocks the writer's commit" {
   mkdir "$W/delete-deferred"
   run_lab "$LAB_DIR/locks.sh" upgrade "$W/delete-deferred" delete begin
   [ "$status" -eq 0 ]
-  [ "$output" = 'A_rc=0 A_locked=no B_rc=1 B_locked=yes rows=1,100' ]
+  arg_rc 5
+  [ "$output" = "A_rc=0 A_locked=no B_rc=$ARG_RC B_locked=yes rows=1,100" ]
 }
 
 @test "busy: a bare writer fails at once, one with .timeout waits for the lock and then succeeds" {
   mkdir "$W/busy"
   run_lab "$LAB_DIR/locks.sh" busy "$W/busy"
   [ "$status" -eq 0 ]
-  [ "$output" = 'bare_writer_rc=1 timeout_writer_blocked_while_A_held=yes A_rc=0 timeout_writer_rc=0 rows=1,3' ]
+  arg_rc 5
+  [ "$output" = "bare_writer_rc=$ARG_RC timeout_writer_blocked_while_A_held=yes A_rc=0 timeout_writer_rc=0 rows=1,3" ]
 }
 
 # --- WAL files and copies ----------------------------------------------------------------

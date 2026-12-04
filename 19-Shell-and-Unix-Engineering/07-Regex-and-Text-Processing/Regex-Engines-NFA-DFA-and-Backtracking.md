@@ -258,8 +258,8 @@ done
 
 limit=1000000
 out=$(a_line 30 | "$engines" backtrack '(a+)+b' "$limit")
-status=$?
-printf 'n=30 limit=%s: status %s, %s\n' "$limit" "$status" "${out#*match=}"
+rc=$?
+printf 'n=30 limit=%s: status %s, %s\n' "$limit" "$rc" "${out#*match=}"
 ```
 
 Output, captured on the host and asserted by the lab:

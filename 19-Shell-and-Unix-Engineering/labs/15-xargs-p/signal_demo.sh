@@ -17,9 +17,11 @@ x=${XARGS:-xargs}
 # its result on stdout, so drop stderr to keep the output exact.
 exec 2>/dev/null
 
+# The script also runs under native zsh, so it avoids the names zsh reserves (status) and globs
+# that may match nothing (zsh stops such a command with "no matches found").
 count_runs() {
-  set -- "$dir"/run.*
-  if [ -e "$1" ]; then echo "$#"; else echo 0; fi
+  n=$(find "$dir" -name 'run.*' | wc -l)
+  echo "$((n))"
 }
 
 wait_runs() {
@@ -33,7 +35,8 @@ wait_runs() {
   done
 }
 
-rm -f "$dir"/run.* "$dir/peak.log"
+rm -f "$dir/peak.log"
+find "$dir" -name 'run.*' -exec rm -f {} +
 case $mode in
   grow) n=4 ;;
   shrink) n=12 ;;
@@ -43,11 +46,14 @@ case $mode in
 esac
 seq 1 "$n" >"$dir/in"
 
+# (exec ...) & makes $! the xargs process itself in every shell: yash 2.58 runs an asynchronous
+# command that has a redirection in a subshell that forks it, so $! would be that subshell and
+# the signal would miss xargs.
 case $mode in
-  grow) "$x" -P 1 -n 1 "$here/peak_worker.sh" "$dir" 1 <"$dir/in" & ;;
-  shrink) "$x" -P 3 -n 1 "$here/peak_worker.sh" "$dir" 1 <"$dir/in" & ;;
-  plain) "$x" -n 1 "$here/peak_worker.sh" "$dir" 1 <"$dir/in" & ;;
-  lazy) "$x" -P 1 -n 1 "$here/peak_worker.sh" "$dir" 3 <"$dir/in" & ;;
+  grow) (exec "$x" -P 1 -n 1 "$here/peak_worker.sh" "$dir" 1 <"$dir/in") & ;;
+  shrink) (exec "$x" -P 3 -n 1 "$here/peak_worker.sh" "$dir" 1 <"$dir/in") & ;;
+  plain) (exec "$x" -n 1 "$here/peak_worker.sh" "$dir" 1 <"$dir/in") & ;;
+  lazy) (exec "$x" -P 1 -n 1 "$here/peak_worker.sh" "$dir" 3 <"$dir/in") & ;;
   *) exit 2 ;;
 esac
 pid=$!
@@ -72,8 +78,8 @@ case $mode in
   *) exit 2 ;;
 esac
 wait "$pid"
-status=$?
-if [ "$status" -gt 128 ]; then killed=yes; else killed=no; fi
+rc=$?
+if [ "$rc" -gt 128 ]; then killed=yes; else killed=no; fi
 
 # A killed xargs leaves its running jobs behind; let them finish so nothing outlives the demo.
 tries=100

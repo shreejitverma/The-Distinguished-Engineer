@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2016 # shell examples are literal text given to shfmt
 # shfmt_probe.sh: drives shfmt through its parser, printer, simplifier, dialects, EditorConfig, and write mode.
 # Every mode prints shfmt's own output (stdout and stderr) and exits with shfmt's status.
 # Run it under any POSIX shell: ./shfmt_probe.sh MODE [ARGS...]
@@ -50,7 +51,7 @@ probe_posix_validate() {
       src='for ((i=0; i<3; i++)); do :; done'
       ;;
     dbracket)
-      # Not rejected: under -p, [[ is an ordinary command word, so this parses and is printed back unchanged.
+      # shfmt 3.14 parses [[ as an ordinary command word under -p and prints this back unchanged; 3.15.0 rejects it (#1092).
       src='[[ $a == b && -n $c ]]'
       ;;
     dollar_squote_plain)

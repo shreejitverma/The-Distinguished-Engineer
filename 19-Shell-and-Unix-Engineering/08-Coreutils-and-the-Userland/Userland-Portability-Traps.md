@@ -120,6 +120,8 @@ Although the warning was later reverted (the Technical Committee ruling was impl
 POSIX specifies `command -v` as the universal, portable mechanism for command resolution (POSIX.1-2024 XCU `command`).
 Because `command` is a built-in shell utility, `command -v name` checks alias definitions, functions, builtins, and `PATH` in the exact precedence order used during shell execution.
 If `name` is found, `command -v` writes its invocation pathname or shell name to standard output and exits with status 0; if `name` is not found, it exits with status > 0 without emitting spurious diagnostics (POSIX.1-2024 XCU `command`: "no output shall be written and the exit status shall reflect that the name was not found").
+Two shells blur the line in the lab: zsh has its own `which` builtin, and `command which` reaches the external program only in native zsh, because `zsh --emulate sh` turns on `POSIX_BUILTINS`, under which `command` runs builtins too, so the probe calls `env which`.
+yash 2.58.1 treats `echo` as a substitutive built-in that runs only when `/bin/echo` exists, so its `command -v echo` prints `/bin/echo` rather than `echo` (lab asserts).
 
 ### Path Canonicalization: realpath versus readlink -f
 
@@ -371,8 +373,10 @@ case $mode in
   which_builtin)
     # Tests resolution of a shell builtin (echo) with which vs command -v.
     # which inspects PATH on disk; command -v recognizes shell builtins.
-    # "command which" skips a shell's own "which" builtin (zsh has one) and runs the external program.
-    which_out=$(command which echo 2>/dev/null || echo "<none>")
+    # "env which" always runs the external program. "command which" is not enough: native zsh
+    # skips its own "which" builtin there, but zsh --emulate sh (POSIX_BUILTINS) runs the builtin,
+    # which answers "echo: shell built-in command".
+    which_out=$(env which echo 2>/dev/null || echo "<none>")
     command_out=$(command -v echo 2>/dev/null || echo "<none>")
     case $which_out in
       /*) echo "which_finds_disk_binary=yes" ;;

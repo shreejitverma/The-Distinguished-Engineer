@@ -266,7 +266,9 @@ while read -r r; do correct "$r" "$overhead"; done        # max(0, raw - overhea
 aux "$cleanup" ''
 ```
 
-What the lab asserts, with the outputs that are asserted exactly:
+The statistics mode requires awk's `sqrt()` to compute the sample standard deviation.
+The Debian image's BusyBox awk reports that math support is missing.
+The lab asserts that diagnostic and compares the full statistics output below on the other awk builds.
 
 ```text
 $ printf '%s\n' 1 2 3 4 5 | bench.sh stats
@@ -280,7 +282,11 @@ $ bench.sh correct 0.002 0.005
 ```
 
 The lifecycle test logs one letter per step and asserts the string `S P C K P C K P C K P C K P C K Z` for `--warmup 2 --runs 3`; hyperfine 2.0.0 gave the same string on the same arguments.
-The first-run test uses a marker file so that only the first execution sleeps for one second: with no warmup the model reports `first_outlier=yes`, with `--warmup 1` it reports `no` and a maximum under 0.5 s, and with `--prepare 'rm -f MARKER'` every run is cold and the minimum stays above 0.9 s.
+The first-run test uses a marker file so a cold execution sleeps for one second.
+Subsequent hot runs after iteration zero sleep for 0.1 s to give the first-outlier check a margin against millisecond-scale startup jitter.
+With no warmup the model reports `first_outlier=yes`.
+With `--warmup 1` it reports `no` and a maximum under 0.5 s.
+With `--prepare 'rm -f MARKER'` every run is cold and the minimum stays above 0.9 s.
 
 Timing lines are not asserted exactly because they depend on the host.
 One captured run of the model (bash 5.3.15 as the shell, five runs of `/bin/sleep 0.2`), to show the shape:

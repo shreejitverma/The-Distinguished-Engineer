@@ -52,22 +52,6 @@ cleanup() {
   fi
 }
 
-# parse_opts ARG...: set DRY, YES, ROOT from leading options; OPT_SHIFT = arguments consumed.
-parse_opts() {
-  OPTIND=1
-  while getopts ':nyr:' opt; do
-    case $opt in
-      n) DRY=1 ;;
-      y) YES=1 ;;
-      r) ROOT=$OPTARG ;;
-      :) die_usage "option -$OPTARG needs a value" ;;
-      '?') die_usage "unknown option -$OPTARG" ;;
-      *) die_usage "internal error on option $opt" ;;
-    esac
-  done
-  OPT_SHIFT=$((OPTIND - 1))
-}
-
 # valid_name NAME: one path component of [A-Za-z0-9._-], not empty, not starting with a dot.
 valid_name() {
   case $1 in
@@ -187,21 +171,36 @@ for arg in "$@"; do
   esac
 done
 
-parse_opts "$@"
-shift "$OPT_SHIFT"
-[ "$#" -ge 1 ] || die_usage "missing COMMAND"
-cmd=$1
-shift
-case $cmd in
-  help)
-    usage
-    exit 0
-    ;;
-  put | rm | await) ;;
-  *) die_usage "unknown command $cmd" ;;
-esac
-parse_opts "$@"
-shift "$OPT_SHIFT"
+# Two getopts passes over the same list: options before COMMAND, then OPTIND=1 and options after it.
+# The loop runs where it shifts, never in a helper function: posh's getopts is libc getopt(3), which
+# glibc lets permute the list it scans, so a helper would scan a reordered copy and shift the original.
+cmd=
+while :; do
+  OPTIND=1
+  while getopts ':nyr:' opt; do
+    case $opt in
+      n) DRY=1 ;;
+      y) YES=1 ;;
+      r) ROOT=$OPTARG ;;
+      :) die_usage "option -$OPTARG needs a value" ;;
+      '?') die_usage "unknown option -$OPTARG" ;;
+      *) die_usage "internal error on option $opt" ;;
+    esac
+  done
+  shift "$((OPTIND - 1))"
+  [ -z "$cmd" ] || break
+  [ "$#" -ge 1 ] || die_usage "missing COMMAND"
+  cmd=$1
+  shift
+  case $cmd in
+    help)
+      usage
+      exit 0
+      ;;
+    put | rm | await) ;;
+    *) die_usage "unknown command $cmd" ;;
+  esac
+done
 [ -n "$ROOT" ] || die_usage "no root, pass -r ROOT or set AGENTCTL_ROOT"
 [ "$ROOT" != / ] || refuse "root / is not allowed"
 [ -d "$ROOT" ] || refuse "root $ROOT is not a directory"

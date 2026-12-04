@@ -22,6 +22,21 @@ bash_at_least() {
   [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
 }
 
+# shell_links_musl: succeed if the binary of the shell under test names the musl dynamic loader
+# (its PT_INTERP string is /lib/ld-musl-ARCH.so.1), as every shell in the Alpine image does.
+shell_links_musl() {
+  local bin text
+  lab_shell_words
+  bin=$(command -v "${LAB_SHELL_WORDS[0]}") || return 1
+  # Binary bytes defeat BusyBox grep (it matches nothing in a line that holds NULs or invalid
+  # UTF-8), so keep only path characters and split the file on everything else.
+  text=$(LC_ALL=C tr -c 'a-z0-9/._-' '\n' <"$bin") || return 1
+  case $text in
+    */lib/ld-musl-*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # build_writes: compile writes.c into the test's scratch directory and set WRITES.
 build_writes() {
   WRITES="$BATS_TEST_TMPDIR/writes"
@@ -137,7 +152,7 @@ build_writes() {
   esac
 }
 
-@test "one short trace line is one write(2) in buffered shells and one write per word in dash, BusyBox, and yash on musl" {
+@test "one short trace line is one write(2) in buffered shells and one write per word in dash, BusyBox, and bash and yash on musl" {
   build_writes
   lab_shell_words
   # shellcheck disable=SC2016 # "$@" belongs to the shell under test
@@ -158,7 +173,25 @@ build_writes() {
 [three]
 [\\n]" ]
       ;;
-    bash | zsh | zsh-sh | ksh93 | mksh | posh)
+    bash)
+      if shell_links_musl; then
+        # sh_setlinebuf (lib/sh/setlinebuf.c) calls setvbuf(stderr, NULL, _IOLBF, ...) when bash is
+        # built without its own malloc; musl allocates no buffer for a NULL argument, so stderr stays
+        # unbuffered and each fprintf in xtrace_print_word_list is its own write. glibc and macOS
+        # libc allocate one, so the line goes out in one write.
+        [ "$output" = "writes=6 bytes=18
+[+ ]
+[: ]
+[one ]
+[two ]
+[three]
+[\\n]" ]
+      else
+        [ "$output" = "writes=1 bytes=18
+[+ : one two three\\n]" ]
+      fi
+      ;;
+    zsh | zsh-sh | ksh93 | mksh | posh)
       [ "$output" = "writes=1 bytes=18
 [+ : one two three\\n]" ]
       ;;
