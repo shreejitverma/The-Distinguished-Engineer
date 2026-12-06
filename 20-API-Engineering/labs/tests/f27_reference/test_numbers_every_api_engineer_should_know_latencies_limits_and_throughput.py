@@ -190,6 +190,7 @@ def test_documented_limits_equal_installed_library_defaults() -> None:
 async def test_default_thread_limiter_is_forty_and_caps_sync_concurrency() -> None:
     assert await n.default_thread_limiter_tokens() == 40
     lock = threading.Lock()
+    release, forty = threading.Event(), threading.Event()
     running = peak = 0
 
     def blocking() -> None:
@@ -197,13 +198,20 @@ async def test_default_thread_limiter_is_forty_and_caps_sync_concurrency() -> No
         with lock:
             running += 1
             peak = max(peak, running)
-        time.sleep(0.15)
+            if running == 40:
+                forty.set()
+        release.wait(timeout=30)
         with lock:
             running -= 1
 
     async with anyio.create_task_group() as tg:
         for _ in range(50):
             tg.start_soon(anyio.to_thread.run_sync, blocking)
+        # Every call blocks until released, so the limiter, not timing, decides how many overlap.
+        own = anyio.CapacityLimiter(1)  # waiting must not take one of the default limiter's tokens
+        assert await anyio.to_thread.run_sync(forty.wait, 30, limiter=own)
+        await anyio.sleep(0.2)  # room for a 41st thread to start if the limiter allowed one
+        release.set()
     assert peak == 40
 
 
@@ -374,7 +382,7 @@ def test_measure_ns_tracks_real_duration() -> None:
 
 @pytest.fixture(scope="module")
 def suite() -> dict[str, float]:
-    return n.run_suite(min_seconds=0.03, include_loopback=False)
+    return n.run_suite(include_loopback=False)
 
 
 @pytest.mark.unit

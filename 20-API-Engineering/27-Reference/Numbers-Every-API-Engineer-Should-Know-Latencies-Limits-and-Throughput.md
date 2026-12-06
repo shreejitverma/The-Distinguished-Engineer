@@ -258,8 +258,9 @@ Gunicorn's own guidance for `workers` is "generally in the `2-4 x $(NUM_CORES)` 
 
 ## Numbers and limits
 
-All measured rows come from one run of `.venv/bin/python -m api_labs.f27_reference.api_numbers` run from `labs/` on 2026-11-29 during the independent verification, on an Apple M3 Pro (arm64), macOS 27.3 (Darwin 27.3.0), CPython 3.14.6 (uv-managed), `ssl` on OpenSSL 3.5.7 and `cryptography` 50.0.2 on its bundled OpenSSL 4.0.3, with `min_seconds=0.02` per batch and best-of-5 (best-of-3 for the slowest cases), following the `timeit` guidance that "the min() of the result is probably the only number you should be interested in" (Python docs, `timeit`).
-A second run will differ: the drafting run on the same machine measured several rows 1.5 to 2.8 times higher (for example RSA-2048 signing at 1.29 ms against 0.46 ms here) and a few rows lower (Pydantic 67,689 ns, SHA-256 686 ns), so treat the ratios as more stable than the absolutes and neither as a constant.
+All measured rows come from one run of `.venv/bin/python -m api_labs.f27_reference.api_numbers` run from `labs/` on 2026-12-06, on an Apple M3 Pro (arm64, 6 performance and 6 efficiency cores), macOS 27.3 (Darwin 27.3.0), CPython 3.14.6 (uv-managed), `ssl` on OpenSSL 3.5.7 and `cryptography` 50.0.2 on its bundled OpenSSL 4.0.3, while other jobs held the host at a load average of about 24.
+`run_suite` sizes each operation's batch until the fastest of three timings lasts 5 ms (`min_seconds=0.005`), then times one batch of every operation in turn for 40 rounds and keeps each operation's fastest batch, following the `timeit` guidance that "the min() of the result is probably the only number you should be interested in" (Python docs, `timeit`); interleaving the rounds spreads host load over every operation instead of letting it land on whichever one is being timed.
+A second run will differ: the drafting run on the same machine measured some rows far higher (for example RSA-2048 signing at 1.29 ms against 0.44 ms here), and the 2026-11-29 run of the earlier harness, which timed each operation's five batches back to back, measured Argon2id at 49.1 ms and Pydantic validation at 98,653 ns against 35.1 ms and 62,302 ns here, so treat the ratios as more stable than the absolutes and neither as a constant.
 Nothing was measured over a real network, so no row below is a network latency measured here.
 
 ### Network and hardware reference points
@@ -274,12 +275,12 @@ Nothing was measured over a real network, so no row below is a network latency m
 | Disk seek | 10 ms | specified, Dean gist (c. 2012) |
 | Packet CA to Netherlands to CA | 150 ms | specified, Dean gist (c. 2012) |
 | Frontier LLM time to first token | 1,000 ms | specified, Dean gist 2026 additions ("Short prompt, no cache (2026)", fetched 2026-11-29) |
-| Loopback TCP ping-pong, 1 byte, median of 2000 | 39.38 us | measured, 2026-11-29, M3 Pro, macOS 27.3, CPython 3.14.6 |
-| In-memory SQLite `SELECT` by primary key | 667 ns | measured, same run |
+| Loopback TCP ping-pong, 1 byte, median of 2000 | 21.79 us | measured, 2026-12-06, M3 Pro, macOS 27.3, CPython 3.14.6 |
+| In-memory SQLite `SELECT` by primary key | 630 ns | measured, same run |
 | Fiber RTT floor per 1000 km | 10.0 ms (n=1.5) | computed, lab assumption |
 
 The hardware rows are folklore-grade: the gist's header says "~2012 except when noted" and its 2026 rows are the maintainers' estimates, so use them for orders of magnitude only.
-Compare the in-memory SQLite lookup (667 ns) with the datacenter round trip (500 us): a database over a network pays roughly 750 times the engine's own lookup cost just in the round trip, which is why N+1 query patterns dominate; see [[Eliminating-N-Plus-1-Queries-Selectinload-Joinedload-Subqueryload-and-Raiseload]].
+Compare the in-memory SQLite lookup (630 ns) with the datacenter round trip (500 us): a database over a network pays roughly 790 times the engine's own lookup cost just in the round trip, which is why N+1 query patterns dominate; see [[Eliminating-N-Plus-1-Queries-Selectinload-Joinedload-Subqueryload-and-Raiseload]].
 
 ### Protocol and header limits
 
@@ -326,39 +327,39 @@ Compare the in-memory SQLite lookup (667 ns) with the datacenter round trip (500
 
 | Operation | Time per call | Derived |
 |---|---:|---|
-| `json.dumps`, 100 records (default separators, 13,002 bytes out) | 60,616 ns | 215 MB/s |
-| `orjson.dumps`, same records (11,703 bytes out) | 9,786 ns | 1.20 GB/s, 6.2x faster than `json.dumps` |
-| `msgspec.json.encode`, same records (11,703 bytes out) | 15,613 ns | 750 MB/s |
-| `msgspec.msgpack.encode`, same records (9,203 bytes out) | 10,433 ns | |
-| `json.loads` of the 13,002-byte `json.dumps` text | 52,728 ns | 247 MB/s |
-| `orjson.loads`, same 13,002-byte input | 25,554 ns | 509 MB/s |
-| `msgspec` typed decode (`list[Item]`), same input | 24,526 ns | 530 MB/s |
-| Pydantic `TypeAdapter(list[Model]).validate_json`, same input | 98,653 ns | 132 MB/s |
-| SHA-256, 1 KiB | 950 ns | 1.08 GB/s |
-| HMAC-SHA256, 1 KiB (`hmac.digest`) | 1,475 ns | |
-| Argon2id, `PasswordHasher()` defaults | 49,111,250 ns (49.1 ms) | about 51,700x SHA-256; about 20 sequential hashes per second on this machine |
-| ECDSA P-256 sign | 16,234 ns | |
-| Ed25519 sign | 24,717 ns | |
-| RSA-2048 PKCS#1 v1.5 sign | 458,414 ns (0.46 ms) | 28x ECDSA P-256 |
-| X25519 exchange | 24,331 ns | |
-| TLS 1.2 full handshake, both peers, in memory | 262,202 ns | 3,814 per second |
-| TLS 1.3 full handshake, both peers, in memory | 403,738 ns | 2,477 per second |
-| TLS 1.3 resumed handshake, both peers, in memory | 326,814 ns | not reliably cheaper than full across runs |
-| Raw ASGI app (one start, one body) | 434 ns | upper bound 2.3 M/s |
-| Starlette route, prebuilt `Response` | 4,947 ns | upper bound 202 k/s |
-| FastAPI route returning a `dict` | 21,459 ns | upper bound 47 k/s |
-| FastAPI route with `response_model` | 21,513 ns | upper bound 46 k/s |
-| `httpx.AsyncClient` + `ASGITransport` GET to Starlette | 72,598 ns | 15x the Starlette dispatch alone |
-| `await asyncio.sleep(0)` | 25,970 ns | |
-| `await create_task(sleep(0))` | 62,307 ns | |
+| `json.dumps`, 100 records (default separators, 13,002 bytes out) | 59,166 ns | 220 MB/s |
+| `orjson.dumps`, same records (11,703 bytes out) | 9,277 ns | 1.26 GB/s, 6.4x faster than `json.dumps` |
+| `msgspec.json.encode`, same records (11,703 bytes out) | 12,837 ns | 912 MB/s |
+| `msgspec.msgpack.encode`, same records (9,203 bytes out) | 9,064 ns | |
+| `json.loads` of the 13,002-byte `json.dumps` text | 47,537 ns | 274 MB/s |
+| `orjson.loads`, same 13,002-byte input | 24,309 ns | 535 MB/s |
+| `msgspec` typed decode (`list[Item]`), same input | 21,379 ns | 608 MB/s |
+| Pydantic `TypeAdapter(list[Model]).validate_json`, same input | 62,302 ns | 209 MB/s |
+| SHA-256, 1 KiB | 585 ns | 1.75 GB/s |
+| HMAC-SHA256, 1 KiB (`hmac.digest`) | 1,154 ns | |
+| Argon2id, `PasswordHasher()` defaults | 35,112,875 ns (35.1 ms) | about 60,000x SHA-256; about 28 sequential hashes per second on this machine |
+| ECDSA P-256 sign | 15,635 ns | |
+| Ed25519 sign | 24,000 ns | |
+| RSA-2048 PKCS#1 v1.5 sign | 435,427 ns (0.44 ms) | 28x ECDSA P-256 |
+| X25519 exchange | 24,162 ns | |
+| TLS 1.2 full handshake, both peers, in memory | 253,255 ns | 3,949 per second |
+| TLS 1.3 full handshake, both peers, in memory | 412,750 ns | 2,423 per second |
+| TLS 1.3 resumed handshake, both peers, in memory | 313,122 ns | not reliably cheaper than full across runs |
+| Raw ASGI app (one start, one body) | 379 ns | upper bound 2.6 M/s |
+| Starlette route, prebuilt `Response` | 4,254 ns | upper bound 235 k/s |
+| FastAPI route returning a `dict` | 19,069 ns | upper bound 52 k/s |
+| FastAPI route with `response_model` | 19,789 ns | upper bound 51 k/s |
+| `httpx.AsyncClient` + `ASGITransport` GET to Starlette | 70,976 ns | 17x the Starlette dispatch alone |
+| `await asyncio.sleep(0)` | 13,419 ns | |
+| `await create_task(sleep(0))` | 40,994 ns | |
 
 Read the table with these cautions.
 The "upper bound" figures are `1e9 / ns`, the dispatch cost alone: they exclude the HTTP parser, the socket, the handler, serialization, and the kernel, so a real server delivers a fraction of them.
-The `httpx` row shows why in-process test clients are not capacity tools: the client's own work is about fifteen times the server dispatch it measures.
+The `httpx` row shows why in-process test clients are not capacity tools: the client's own work is about seventeen times the server dispatch it measures.
 The TLS handshake rows time both peers on one core, so they are not a server-only figure, and the in-memory handshake has a single self-signed certificate, no chain, no OCSP, and no network.
-The resumed TLS 1.3 handshake measured 326,814 ns against 403,738 ns for a full one in this run, but the drafter reported runs of the same suite with the resumed handshake slower (one at 851,992 ns against 538,894 ns, and the ordering failing in 4 of 7 runs), so the lab does not assert that ordering; what resumption reliably saves is round trips and bytes (the byte table above), not CPU.
-In this run the Ed25519 sign (24,717 ns) and X25519 exchange (24,331 ns) cost more than ECDSA P-256 signing (16,234 ns) with `cryptography` 50.0.2 on OpenSSL 4.0.3, the opposite of common folklore; this is an observation of one build, and the cause was not investigated, so do not generalize it.
-The `asyncio.sleep(0)` cost of 26 us is high for a loop iteration and was not investigated; treat the two asyncio rows as an observation of this run only.
+The resumed TLS 1.3 handshake measured 313,122 ns against 412,750 ns for a full one in this run, but the drafter reported runs of the same suite with the resumed handshake slower (one at 851,992 ns against 538,894 ns, and the ordering failing in 4 of 7 runs), so the lab does not assert that ordering; what resumption reliably saves is round trips and bytes (the byte table above), not CPU.
+In this run the Ed25519 sign (24,000 ns) and X25519 exchange (24,162 ns) cost more than ECDSA P-256 signing (15,635 ns) with `cryptography` 50.0.2 on OpenSSL 4.0.3, the opposite of common folklore; this is an observation of one build, and the cause was not investigated, so do not generalize it.
+The `asyncio.sleep(0)` cost of 13 us is high for a loop iteration and was not investigated; treat the two asyncio rows as an observation of this run only.
 
 ## Portability
 
@@ -398,7 +399,7 @@ The matrix versions in `STYLE.md` are 3.12.16, 3.13.18, 3.14.10, 3.15.2, and 3.1
 ## Worked example
 
 The implementation is [implementation](../labs/src/api_labs/f27_reference/api_numbers.py) and the test is [test](../labs/tests/f27_reference/test_numbers_every_api_engineer_should_know_latencies_limits_and_throughput.py).
-The module has four parts: pure functions for the arithmetic (`great_circle_km`, `round_trips_to_first_byte`, `initial_window_tcp`, `slow_start_rounds`, `field_section_size`, `mm1_response_time`, `erlang_c`, `workers_for`), a registry (`DOCUMENTED_LIMITS` and `observed_limits`) that reads the pinned libraries, a measurement harness (`measure_ns`, `measure_async_ns`, `run_suite`), and an in-memory TLS harness (`TlsHarness`).
+The module has four parts: pure functions for the arithmetic (`great_circle_km`, `round_trips_to_first_byte`, `initial_window_tcp`, `slow_start_rounds`, `field_section_size`, `mm1_response_time`, `erlang_c`, `workers_for`), a registry (`DOCUMENTED_LIMITS` and `observed_limits`) that reads the pinned libraries, a measurement harness (`measure_interleaved_ns`, `measure_interleaved_async_ns`, `measure_ns`, `run_suite`), and an in-memory TLS harness (`TlsHarness`).
 
 The limits registry is the part that keeps this note honest.
 This is a simplified excerpt:
@@ -451,52 +452,54 @@ def test_h11_caps_only_incomplete_events_at_16_kib() -> None:
     assert isinstance(whole.next_event(), h11.Request)
 ```
 
-Captured on 2026-11-29 in the independent verification, macOS 27.3 arm64 (Apple M3 Pro), CPython 3.14.6, from `labs/`:
+Captured on 2026-12-06, after the harness change, macOS 27.3 arm64 (Apple M3 Pro), CPython 3.14.6, from `labs/`:
 
 ```text
 $ uv run --frozen pytest tests/f27_reference/test_numbers_every_api_engineer_should_know_latencies_limits_and_throughput.py -q
 ..........................................                               [100%]
-42 passed in 9.96s
+42 passed in 15.10s
 ```
 
 The drafting run reported the same file on the other interpreters (each `uv run --frozen --python <interpreter> pytest <file> -q`): 3.12.13 `42 passed in 7.93s`, 3.13.18 `42 passed in 7.13s`, 3.14.10 `42 passed in 7.60s`, 3.15.2 `42 passed in 11.52s`; the verification did not repeat those runs (lab matrix paused).
 
-The measured table came from the module's `main`, run once in the verification:
+The measured table came from the module's `main`, run once on 2026-12-06:
 
 ```text
 $ .venv/bin/python -m api_labs.f27_reference.api_numbers
 python 3.14.6 on darwin
-asgi.fastapi_dict_route                    21,459 ns
-asgi.fastapi_response_model                21,513 ns
-asgi.httpx_client_starlette                72,598 ns
-asgi.raw                                      434 ns
-asgi.starlette_route                        4,947 ns
-asyncio.create_task_await                  62,307 ns
-asyncio.sleep0                             25,970 ns
-db.sqlite_memory_select_pk                    667 ns
-decode.json_loads_100                      52,728 ns
-decode.msgspec_typed_100                   24,526 ns
-decode.orjson_loads_100                    25,554 ns
-decode.pydantic_validate_json_100          98,653 ns
-encode.json_dumps_100                      60,616 ns
-encode.msgspec_json_100                    15,613 ns
-encode.msgspec_msgpack_100                 10,433 ns
-encode.orjson_dumps_100                     9,786 ns
-hash.argon2id_default                  49,111,250 ns
-hash.hmac_sha256_1KiB                       1,475 ns
-hash.sha256_1KiB                              950 ns
-kex.x25519_exchange                        24,331 ns
-net.loopback_tcp_rtt_median                39,375 ns
-sign.ecdsa_p256                            16,234 ns
-sign.ed25519                               24,717 ns
-sign.rsa2048_pkcs1v15                     458,414 ns
-tls.handshake_tls12_full                  262,202 ns
-tls.handshake_tls13_full                  403,738 ns
-tls.handshake_tls13_resumed               326,814 ns
+asgi.fastapi_dict_route                    19,069 ns
+asgi.fastapi_response_model                19,789 ns
+asgi.httpx_client_starlette                70,976 ns
+asgi.raw                                      379 ns
+asgi.starlette_route                        4,254 ns
+asyncio.create_task_await                  40,994 ns
+asyncio.sleep0                             13,419 ns
+db.sqlite_memory_select_pk                    630 ns
+decode.json_loads_100                      47,537 ns
+decode.msgspec_typed_100                   21,379 ns
+decode.orjson_loads_100                    24,309 ns
+decode.pydantic_validate_json_100          62,302 ns
+encode.json_dumps_100                      59,166 ns
+encode.msgspec_json_100                    12,837 ns
+encode.msgspec_msgpack_100                  9,064 ns
+encode.orjson_dumps_100                     9,277 ns
+hash.argon2id_default                  35,112,875 ns
+hash.hmac_sha256_1KiB                       1,154 ns
+hash.sha256_1KiB                              585 ns
+kex.x25519_exchange                        24,162 ns
+net.loopback_tcp_rtt_median                21,791 ns
+sign.ecdsa_p256                            15,635 ns
+sign.ed25519                               24,000 ns
+sign.rsa2048_pkcs1v15                     435,427 ns
+tls.handshake_tls12_full                  253,255 ns
+tls.handshake_tls13_full                  412,750 ns
+tls.handshake_tls13_resumed               313,122 ns
 ```
 
 The ordering tests (`test_suite_orders_serialization_and_validation_costs`, `..._hashing_and_signing_costs`, `..._tls_handshake_costs`, `..._dispatch_costs`) assert only ratios with wide margins, so they survive noise; the drafter reports that the first version of the suite asserted that a resumed TLS 1.3 handshake costs less CPU than a full one and failed on 4 of 7 runs, and that its dispatch-ordering test failed once for an unidentified reason, so the drafter removed the resumed-versus-full assertion and the `asyncio.sleep(0)` ordering, lengthened each timing batch from 0.01 s to 0.03 s, and did not loosen any threshold.
 The drafter reports ten consecutive passing runs on 3.14.6 after the timing assertions were revised (about 7 to 9 seconds each); the nested-JSON test was rewritten after those runs.
+That harness still timed each operation's batches back to back, so a burst of host load could land on one side of a comparison: on this host at a load average of 100 to 300 the serialization test failed in 10 of 30 runs (`orjson.loads` read up to 2.4 times `json.loads`, against about 0.5 when idle) and the TLS test failed when ECDSA signing was the operation hit.
+Interleaving five rounds of 30 ms batches cut that to 5 failures in 54 runs, because an operation could still stay slowed for longer than a round; 40 rounds of 5 ms batches, with each batch sized from the fastest of three timings so that a preempted timing cannot leave a batch of a few cold calls, passed 100 of 100 runs at a load average of 33 to 320 and 100 of 100 in an Ubuntu 24.04 container capped at 4 CPUs.
 The tests that need a socket carry `@pytest.mark.socket` (only the loopback round-trip test); everything else is `unit`.
 
 ## Pitfalls
@@ -545,7 +548,7 @@ The tests that need a socket carry `@pytest.mark.socket` (only the loopback roun
   OWASP API4:2023 Unrestricted Resource Consumption lists the limits whose absence makes an API vulnerable: execution timeouts, maximum allocable memory, maximum file descriptors, maximum processes, maximum upload file size, operations per request, records per page, and third-party spending limits.
   Map each of your caps to one of these and verify the one that fails first under attack; see [[API-Security-and-OWASP-Top-10-2023-Verification-Checklist]].
 - Password hashing is a bounded-resource attack surface.
-  At 49.1 ms (this run) and 64 MiB per Argon2id hash, an unauthenticated login endpoint is a memory and CPU amplifier; rate-limit per account and per source, cap concurrent hashes with a semaphore, and run hashing off the event loop (`argon2-cffi` calls are blocking).
+  At 35.1 ms (this run) and 64 MiB per Argon2id hash, an unauthenticated login endpoint is a memory and CPU amplifier; rate-limit per account and per source, cap concurrent hashes with a semaphore, and run hashing off the event loop (`argon2-cffi` calls are blocking).
 - Compressed size is not decoded size.
   The HPACK experiment expands 3,522 wire bytes to a 68,561-byte header list (about 19x), and gzip bombs expand more; enforce limits on the decoded stream (`SETTINGS_MAX_HEADER_LIST_SIZE`, `Content-Length` and decompressed-byte caps), and keep `431` for header fields (RFC 6585 Section 5, RFC 9113 Section 10.5.1).
 - Inconsistent limits between a proxy and an origin are a desync enabler, not just an annoyance, because two parsers that disagree on where a head ends can disagree on where a request ends; the mechanism is in [[HTTP-Request-Smuggling-CL-TE-and-Desync-Mechanics]].
@@ -639,7 +642,7 @@ Never size from a single microbenchmark; use these numbers to predict, then conf
 >
 > > [!success]- Answer
 > > RFC 9106 prefers more memory when the budget allows (the first recommended option is 2 GiB at `t=1`), and higher memory raises attacker cost on GPUs and ASICs.
-> > The cost is on you: at 64 MiB and about 49 ms per hash in this note's run, 100 concurrent logins reserve 6.4 GiB and one caller completes only about 20 hashes per second, so 256 MiB quadruples the reservation and hurts availability under credential stuffing.
+> > The cost is on you: at 64 MiB and about 35 ms per hash in this note's run, 100 concurrent logins reserve 6.4 GiB and one caller completes only about 28 hashes per second, so 256 MiB quadruples the reservation and hurts availability under credential stuffing.
 > > Decide from the threat (offline cracking after a breach versus online flooding), cap concurrent hashes with a semaphore, rate-limit, and measure on production hardware.
 > >
 > > Follow-up: How would you migrate existing hashes to the new parameters without a flag day?
