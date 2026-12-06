@@ -72,7 +72,7 @@ python3 tools/check_shell_labs.py                         # the gate: structure,
 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers --image debian --shell posh   # one image, one shell (a CI shard)
 ```
 
-Toolchain on macOS: `brew install shellcheck shfmt bats-core oils-for-unix socat xmlstarlet wireshark duckdb yq fish jq` (labs that study a tool fail without it, on purpose; CI builds Oils 0.38.0 from source, installs the pinned DuckDB 2.0.1, yq 4.54.3, and fish 4.0.2 releases, and the rest with apt), plus Docker or OrbStack for `--containers` (`orb start`).
+Toolchain on macOS: `brew install shellcheck shfmt bats-core oils-for-unix socat xmlstarlet wireshark duckdb yq fish jq` (labs that study a tool fail without it, on purpose; CI builds Oils 0.38.0 from source, installs the pinned DuckDB 2.0.1 and yq 4.54.3 releases, builds fish 4.0.2 from its source tarball (the static binary has no data files), and installs the rest with apt), plus Docker or OrbStack for `--containers` (`orb start`).
 The gate and CI pin ShellCheck 0.11.0, shfmt 3.14.1, and bats-core 1.14.0; use the same versions locally so warnings match.
 The gate reads files through `git ls-files`, so stage a new lab (`git add`) before running it.
 The gate and the matrix bound every test with `BATS_TEST_TIMEOUT` (default 60 seconds), so a lab that blocks fails instead of hanging; set the variable to override it, and `--containers` forwards it into the images.

@@ -44,8 +44,9 @@ jobs:
           DUCKDB_SHA256: 'b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca'
           YQ_VERSION: '4.54.3'
           YQ_SHA256: '129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973'
+          # Built from the source tarball: the static fish binary ships no data files, so it refuses to read config.
           FISH_VERSION: '4.0.2'
-          FISH_SHA256: 'ec6d4e8c93baab0904393fe376698554d4ef9b5e5aa2c63538e1185165863813'
+          FISH_SRC_SHA256: '6e1ecdb164285fc057b2f35acbdc20815c1623099e7bb47bbfc011120adf7e83'
         run: |
           set -euo pipefail
           prefix="$HOME/.local"
@@ -64,7 +65,7 @@ jobs:
           tar -xzf bats.tar.gz
           "bats-core-${BATS_VERSION}/install.sh" "$prefix"
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh libreadline-dev socat xmlstarlet tshark jq bind9-dnsutils openssh-server strace fzf zoxide lsof
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh libreadline-dev socat xmlstarlet tshark jq bind9-dnsutils openssh-server strace fzf zoxide lsof ripgrep tzdata-legacy
           curl -fsSL -o oils.tar.gz "https://oils.pub/download/oils-for-unix-${OILS_VERSION}.tar.gz"
           echo "${OILS_SHA256}  oils.tar.gz" | sha256sum -c -
           tar -xzf oils.tar.gz
@@ -75,9 +76,12 @@ jobs:
           curl -fsSL -o yq "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
           echo "${YQ_SHA256}  yq" | sha256sum -c -
           install -m 755 yq "$prefix/bin/yq"
-          curl -fsSL -o fish.tar.xz "https://github.com/fish-shell/fish-shell/releases/download/${FISH_VERSION}/fish-static-amd64-${FISH_VERSION}.tar.xz"
-          echo "${FISH_SHA256}  fish.tar.xz" | sha256sum -c -
-          tar -xJf fish.tar.xz -C "$prefix/bin" fish
+          curl -fsSL -o fish-src.tar.xz "https://github.com/fish-shell/fish-shell/releases/download/${FISH_VERSION}/fish-${FISH_VERSION}.tar.xz"
+          echo "${FISH_SRC_SHA256}  fish-src.tar.xz" | sha256sum -c -
+          tar -xJf fish-src.tar.xz
+          cmake -S "fish-${FISH_VERSION}" -B fish-build -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_BUILD_TYPE=Release
+          cmake --build fish-build -j"$(nproc)"
+          cmake --install fish-build
           echo "$prefix/bin" >> "$GITHUB_PATH"
 
       - uses: astral-sh/setup-uv@v10.3.3
