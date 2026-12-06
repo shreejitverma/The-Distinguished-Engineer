@@ -145,6 +145,7 @@ The mechanics worth knowing, all from `src/*.bash`:
 - `assert_line` and `refute_line` use the `lines` array, so they never see blank lines unless `run --keep-empty-lines` was used; `-n INDEX` checks one element (an index past the end compares against an empty string); a negative index is accepted by the validator `^-?([0-9]|[1-9][0-9]+)$`.
 - A regexp is validated first by `__check_is_valid_regex` (defined in `src/refute_line.bash`), which runs `[[ '' =~ $regex ]]` and treats status 2 (not 1) as "invalid regular expression", so a malformed pattern produces an `ERROR:` block instead of a false mismatch; on bash 5.3 and later it also captures the detailed message.
 - `assert` and `refute` run `"$@"` as a simple command, which is why a compound command such as `[[` cannot be passed and needs `bash -c` (README note under `assert`).
+  Where a `[[` program exists on `PATH`, as BusyBox's `/usr/bin/[[` on Alpine, `assert [[ a == a ]]` passes by running that program instead, and it glob-matches `"a*"` that bash's keyword would compare literally; the lab asserts both branches (measured in the Alpine 3.22 matrix image, 2026-12).
 - `assert_regex VALUE PATTERN` is independent of `run` and reports the `nocasematch` state as `case : sensitive` or `insensitive`.
 
 ### bats-file: filesystem assertions and its portability branches

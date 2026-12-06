@@ -24,6 +24,8 @@ build() {
 # Identify the measured read-ahead variants independently of their test output.
 reads_ahead() {
   local family version path
+  # lab_shell_family runs in a command substitution, so set LAB_SHELL_WORDS here for the lookup below
+  lab_shell_words
   family=$(lab_shell_family)
   case ${family} in
     busybox) return 0 ;;
@@ -224,7 +226,14 @@ make_files() {
   [ "${status}" -eq 1 ]
   [ "${output}" = "No match" ]
   shell_args "${BATS_TEST_TMPDIR}/d" '[x'
-  [ "${output}" = "1 args: <[x>" ]
+  case $(lab_shell_family) in
+    zsh)
+      # native zsh rejects the pattern instead of matching it literally, and the error ends the shell
+      [ "${status}" -eq 1 ]
+      [[ ${output} == *": bad pattern: [x" ]]
+      ;;
+    *) [ "${output}" = "1 args: <[x>" ] ;;
+  esac
 }
 
 @test "V6 glob expands only the last directory level: d*/f matches nothing, POSIX expands it" {
@@ -338,7 +347,7 @@ make_files() {
   [ "${lines[2]}" = "a; echo injected" ]
 }
 
-@test "an executable text file uses ENOEXEC fallback; ksh93u+m 1.0.10 aborts" {
+@test "an executable text file uses ENOEXEC fallback; ksh93u+m 1.0.10 may crash on it" {
   local version
   ulimit -c 0
   mkdir -p "${BATS_TEST_TMPDIR}/d"
@@ -350,9 +359,22 @@ make_files() {
   version=$(lab_shell_version)
   case ${version} in
     *93u+m/1.0.10 | *93u+m/1.0.10\ *)
-      [[ ${output} == *'realloc(): invalid pointer'* ]]
-      [ "${lines[${#lines[@]} - 1]}" = 'status 262' ]
-      [[ ${output} != $'ran\n'* && ${output} != *$'\nran\n'* ]]
+      # 1.0.10 corrupts its heap on this path, and the symptom depends on how many variables the shell
+      # holds (measured in the Debian 13 image, 2026-12): an abort in realloc before the script runs
+      # (status 262), a memory fault after it ran (status 267), or, with a large environment such as
+      # the one bats passes, a clean run. Each outcome is matched exactly.
+      if [[ ${output} == *'realloc(): invalid pointer'* ]]; then
+        [ "${lines[${#lines[@]} - 1]}" = 'status 262' ]
+        [[ ${output} != $'ran\n'* && ${output} != *$'\nran\n'* ]]
+        echo "ksh93u+m 1.0.10: aborted in realloc" >&3
+      elif [[ ${output} == *'Memory fault'* ]]; then
+        [ "${lines[0]}" = ran ]
+        [ "${lines[${#lines[@]} - 1]}" = 'status 267' ]
+        echo "ksh93u+m 1.0.10: memory fault after running the script" >&3
+      else
+        [ "${output}" = $'ran\nstatus 0' ]
+        echo "ksh93u+m 1.0.10: ran cleanly in this environment" >&3
+      fi
       ;;
     *) [ "${output}" = $'ran\nstatus 0' ] ;;
   esac

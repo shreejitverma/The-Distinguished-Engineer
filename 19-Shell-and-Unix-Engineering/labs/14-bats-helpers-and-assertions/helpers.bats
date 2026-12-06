@@ -305,8 +305,19 @@ set_flag() {
 @test "assert takes a simple command, so a compound [[ needs bash -c" {
   assert [ -d "$BATS_TEST_TMPDIR" ]
   run assert [[ a == a ]]
-  [ "$status" -eq 1 ]
-  assert_line "-- assertion failed --"
+  if program=$(type -P '[['); then
+    # Alpine's BusyBox installs a [[ applet on PATH, so assert runs that program, not bash's keyword:
+    # it passes here, and it glob-matches a pattern the keyword would compare literally because it is quoted
+    [ "$status" -eq 0 ]
+    [ "${program:0:1}" = / ]
+    run assert [[ abc == "a*" ]]
+    [ "$status" -eq 0 ]
+    run assert bash -c '[[ abc == "a*" ]]'
+    [ "$status" -eq 1 ]
+  else
+    [ "$status" -eq 1 ]
+    assert_line "-- assertion failed --"
+  fi
   assert bash -c '[[ a == a ]]'
 }
 

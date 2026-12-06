@@ -31,6 +31,15 @@ expect_log() {
   [ "$got" = "$want" ]
 }
 
+# cd_fail_status: the status a failed cd returns in the shell under test.
+# POSIX only requires a non-zero status; dash, BusyBox ash, mksh and yash return 2, the others 1.
+cd_fail_status() {
+  case $(lab_shell_family) in
+    dash | busybox | mksh | yash) echo 2 ;;
+    *) echo 1 ;;
+  esac
+}
+
 # has_line FILE TEXT: succeed when FILE holds a line exactly equal to TEXT.
 has_line() {
   grep -Fx -e "$2" "$1" >/dev/null
@@ -67,7 +76,8 @@ has_line() {
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'r=$(cd "${0%/*}" 2>/dev/null && echo "$PWD"); s=$?; echo "[$r] status=$s"' purge.sh
   [ "$status" -eq 0 ]
-  [ "$output" = "[] status=1" ]
+  want=$(cd_fail_status)
+  [ "$output" = "[] status=$want" ]
   # with a slash in $0 the same code finds the directory
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'r=$(cd "${0%/*}" 2>/dev/null && echo "$PWD"); s=$?; echo "[$r] status=$s"' "$T/app/purge.sh"
@@ -393,8 +403,17 @@ make_safe_root() {
   [ "$status" -eq 0 ]
   [ "$output" = b ]
   run_lab_c 'set -e; true && false; echo c'
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
+  case $(lab_shell_family) in
+    posh)
+      # posh 0.14.1 ignores errexit for every command of an AND-OR list, the last one included
+      [ "$status" -eq 0 ]
+      [ "$output" = c ]
+      ;;
+    *)
+      [ "$status" -eq 1 ]
+      [ -z "$output" ]
+      ;;
+  esac
 }
 
 @test "set -e is ignored for a command negated with !" {
@@ -558,7 +577,8 @@ make_safe_root() {
 @test "a failed cd does not stop a script that is not running under set -e" {
   run_lab_c 'cd /no/such/directory 2>/dev/null; echo "continued status=$?"'
   [ "$status" -eq 0 ]
-  [ "$output" = "continued status=1" ]
+  want=$(cd_fail_status)
+  [ "$output" = "continued status=$want" ]
   run_lab_c 'set -e; cd /no/such/directory 2>/dev/null; echo continued'
   [ "$status" -ne 0 ]
   [ -z "$output" ]

@@ -13,6 +13,32 @@ build() {
   "${CC:-cc}" -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -O1 -o "$BATS_TEST_TMPDIR/$1" "$LAB/$1.c"
 }
 
+# reads_ahead: succeed for the shells measured to read a seekable stdin script ahead in blocks without
+# seeking back after each command: BusyBox ash and packaged dash 0.5.12 (Debian 13, Alpine 3.22).
+# The variant is identified independently of the test output; dash has no version variable, so the
+# package that owns the binary names it.
+reads_ahead() {
+  local family version path
+  # lab_shell_family runs in a command substitution, so set LAB_SHELL_WORDS here for the lookup below
+  lab_shell_words
+  family=$(lab_shell_family)
+  case ${family} in
+    busybox) return 0 ;;
+    dash)
+      path=$(command -v "${LAB_SHELL_WORDS[0]}") || return 1
+      if [ -x /sbin/apk ]; then
+        version=$(/sbin/apk info --who-owns "${path}" 2>/dev/null) || return 1
+        [[ ${version} == *' is owned by dash-0.5.12-r'* ]]
+        return
+      fi
+      [ "${path}" -ef /usr/bin/dash ] || return 1
+      version=$(dpkg-query -W -f='${Version}' dash 2>/dev/null) || return 1
+      [[ ${version} == 0.5.12 || ${version} == 0.5.12-* ]]
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 # probe MODE [ARG]: run probe.c in MODE through the shell under test.
 probe() {
   build probe
@@ -224,16 +250,24 @@ wait' sh "$BATS_TEST_TMPDIR/probe"
   printf '#!/bin/sh\necho ran testprog\n' >a.out
   chmod +x a.out
   printf 'echo assembled\nmv a.out testprog\n./testprog\n' >tryout
-  run_lab -s <tryout
+  run_lab <tryout
   [ "$status" -eq 0 ]
   [ "$output" = $'assembled\nran testprog' ]
 }
 
 @test "a command that reads standard input eats the rest of a script fed on standard input" {
   printf '/bin/cat\nhello\necho after\n' >eat
-  run_lab -s <eat
+  run_lab <eat
   [ "$status" -eq 0 ]
-  [ "$output" = $'hello\necho after' ]
+  if reads_ahead; then
+    # the shell already holds the whole file in its buffer, so cat reads end of file and the shell
+    # runs the remaining lines itself: hello is not a command, echo after is
+    [ "${#lines[@]}" -eq 2 ]
+    [[ ${lines[0]} == *"hello: not found" ]]
+    [ "${lines[1]}" = after ]
+  else
+    [ "$output" = $'hello\necho after' ]
+  fi
 }
 
 @test "a child's chdir does not reach the shell, but a child starts in the shell's directory" {

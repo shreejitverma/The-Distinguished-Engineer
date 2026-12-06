@@ -46,6 +46,15 @@ line_matching() {
   return 1
 }
 
+# not_found_status: the status `command -v` returns for a missing name in the shell under test.
+# POSIX only requires a non-zero status; dash and BusyBox ash return 127, the others 1.
+not_found_status() {
+  case $(lab_shell_family) in
+    dash | busybox) echo 127 ;;
+    *) echo 1 ;;
+  esac
+}
+
 # whole_part LINE: the digits before the decimal point of the number after the last '=' in LINE.
 whole_part() {
   local number=${1##*=}
@@ -78,8 +87,9 @@ whole_part() {
       [ "${output}" = "defined" ]
       ;;
     bash | dash | busybox | posh | mksh | ksh93 | yash)
+      want=$(not_found_status)
       run_lab_c 'command -v zle >/dev/null 2>&1; echo "found=$?"'
-      [ "${output}" = "found=1" ]
+      [ "${output}" = "found=${want}" ]
       ;;
     *) false ;;
   esac
@@ -130,8 +140,9 @@ whole_part() {
       [ "${output}" = "bindkey -A viins main" ]
       ;;
     zsh-sh | bash | dash | busybox | posh | mksh | ksh93 | yash)
+      want=$(not_found_status)
       run_lab_c 'command -v zle >/dev/null 2>&1; echo "found=$?"'
-      [ "${output}" = "found=1" ]
+      [ "${output}" = "found=${want}" ]
       ;;
     *) false ;;
   esac

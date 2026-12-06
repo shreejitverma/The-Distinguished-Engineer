@@ -78,7 +78,12 @@ pty_script() {
   # shellcheck disable=SC2016 # these expansions belong to the shell under test
   run_lab_c '"$1" order default 2>&1' sh "$BUFPROBE"
   [ "$status" -eq 0 ]
-  expected=$(printf 'ERR 1\nERR 2\nERR 3\nOUT 1\nOUT 2\nOUT 3')
+  case $("$BUFPROBE" libc) in
+    glibc | apple) expected=$(printf 'ERR 1\nERR 2\nERR 3\nOUT 1\nOUT 2\nOUT 3') ;;
+    # musl starts stdout line buffered and switches to full buffering in the first write, which carries OUT 1
+    musl) expected=$(printf 'OUT 1\nERR 1\nERR 2\nERR 3\nOUT 2\nOUT 3') ;;
+    *) false ;;
+  esac
   [ "$output" = "$expected" ]
 }
 
@@ -109,8 +114,15 @@ pty_script() {
   # shellcheck disable=SC2016 # these expansions belong to the shell under test
   run_lab_c '"$1" crash default 2>&1' sh "$BUFPROBE"
   refute_contains "$output" "before crash"
+  case $("$BUFPROBE" libc) in
+    glibc | apple) refute_contains "$output" "started" ;;
+    # musl's first write, before it switches to full buffering, carries the first line
+    musl) contains "$output" "started" ;;
+    *) false ;;
+  esac
   # shellcheck disable=SC2016 # these expansions belong to the shell under test
   run_lab_c '"$1" crash line 2>&1' sh "$BUFPROBE"
+  contains "$output" "started"
   contains "$output" "before crash"
 }
 

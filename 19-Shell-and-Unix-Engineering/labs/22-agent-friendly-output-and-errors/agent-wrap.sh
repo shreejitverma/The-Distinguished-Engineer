@@ -45,12 +45,12 @@ fi
 out=$dir/output.txt
 
 "$@" >"$out" 2>&1 </dev/null
-status=$?
+rc=$? # not "status": zsh makes status a read-only alias of ?
 
 total=$(awk 'END { print NR }' "$out")
 bytes=$(wc -c <"$out")
 bytes=$((bytes + 0))
-printf 'exit: %d\n' "$status"
+printf 'exit: %d\n' "$rc"
 if [ "$total" -le $((begin + end)) ]; then
   cat "$out"
 else
@@ -58,4 +58,4 @@ else
   printf '... %d lines omitted (%d bytes total); full output: %s\n' "$((total - begin - end))" "$bytes" "$out"
   tail -n "$end" "$out"
 fi
-exit "$status"
+exit "$rc"

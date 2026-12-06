@@ -53,10 +53,12 @@ setup() {
       ;;
     zsh | zsh-sh) want='yes yes yes yes yes yes yes yes yes' ;;
     dash)
-      # dash 0.5.13 added both pipefail and $'...'; 0.5.12 has neither
+      # upstream dash 0.5.13 added both pipefail and $'...' and 0.5.12 has neither (Alpine 3.22),
+      # but Debian 13's dash 0.5.12-12 backports pipefail alone, so $'...' implies pipefail, not the reverse
       pf=$(sed -n 's/^pipefail=//p' <<<"$output")
-      case $pf in yes | no) ;; *) false ;; esac
-      want="yes yes $pf no no no no $pf no"
+      dsq=$(sed -n 's/^dollar_squote=//p' <<<"$output")
+      case $pf/$dsq in yes/yes | yes/no | no/no) ;; *) false ;; esac
+      want="yes yes $pf no no no no $dsq no"
       ;;
     ksh93) want='yes no yes yes yes yes yes yes yes' ;;
     mksh) want='yes yes yes yes yes no yes yes no' ;;
@@ -81,6 +83,17 @@ setup() {
   case $pf in
     yes) [ "$output" = "pf=1" ] ;;
     no) [ -z "$output" ] ;;
+    *) false ;;
+  esac
+}
+
+@test "the dollar_squote capability agrees with what a dollar-single-quoted word expands to" {
+  run_lab "$LAB/capabilities.sh"
+  dsq=$(sed -n 's/^dollar_squote=//p' <<<"$output")
+  run_lab_c "printf '<%s>' \$'a\\tb'"
+  case $dsq in
+    yes) [ "$output" = $'<a\tb>' ] ;;
+    no) [ "$output" = '<$a\tb>' ] ;;
     *) false ;;
   esac
 }
@@ -198,7 +211,7 @@ argv[4]=<b c>"
   [ "$output" = two ]
 }
 
-@test "execve rejects a file without #! with ENOEXEC but execvp falls back to sh" {
+@test "execve rejects a file without #! with ENOEXEC; execvp falls back to sh in glibc and Apple libc, not musl" {
   script=$BATS_TEST_TMPDIR/no-shebang
   printf 'echo noshebang "$0"\n' >"$script"
   chmod +x "$script"
@@ -206,8 +219,18 @@ argv[4]=<b c>"
   [ "$status" -eq 1 ]
   [ "$output" = "errno=ENOEXEC" ]
   run_lab_c '"$1" execvp "$2"' sh "$PROBE" "$script"
-  [ "$status" -eq 0 ]
-  [ "$output" = "noshebang $script" ]
+  case $("$PROBE" libc) in
+    glibc | apple)
+      [ "$status" -eq 0 ]
+      [ "$output" = "noshebang $script" ]
+      ;;
+    musl)
+      # musl's __execvpe returns execve's ENOEXEC unchanged: no sh fallback, unlike POSIX.1-2024
+      [ "$status" -eq 1 ]
+      [ "$output" = "errno=ENOEXEC" ]
+      ;;
+    *) false ;;
+  esac
 }
 
 # --- libc: system() and popen() ---

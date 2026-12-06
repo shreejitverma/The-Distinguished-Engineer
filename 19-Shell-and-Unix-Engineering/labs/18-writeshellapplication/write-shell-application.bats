@@ -126,9 +126,20 @@ make_path_fixture() {
   make_path_fixture
   generate 'wsa-tool; command -v wsa-fallback || echo missing' "${portable[@]}" -n -p "$declared"
   run_lab_c 'PATH=$1; export PATH; . "$2"' sh "$ambient" "$out"
-  [ "$status" -eq 0 ]
   [ "${lines[0]}" = declared ]
-  [ "${lines[1]}" = missing ]
+  case $(lab_shell_family) in
+    yash)
+      # yash runs its substitutive built-ins (echo, printf, test, [) only when PATH also has the external
+      # command, so the declared directory alone hides echo too, and errexit ends the script
+      [ "$status" -eq 127 ]
+      # yash names the running dot command in the message: ".: no such command `echo'"
+      [[ ${lines[1]} == *": no such command \`echo'" ]]
+      ;;
+    *)
+      [ "$status" -eq 0 ]
+      [ "${lines[1]}" = missing ]
+      ;;
+  esac
 }
 
 @test "an empty inherited PATH leaves a trailing colon that searches the current directory" {
@@ -139,15 +150,35 @@ make_path_fixture() {
   [ "$output" = cwd ]
   generate 'command -v wsa-cwd || echo missing' "${portable[@]}" -n -p "$declared"
   run_lab_c 'PATH=; export PATH; . "$1"' sh "$out"
-  [ "$output" = missing ]
+  case $(lab_shell_family) in
+    yash)
+      # wsa-cwd is not found, as elsewhere, but yash's substitutive echo needs an external echo on PATH
+      [ "$status" -eq 127 ]
+      [[ $output == *": no such command \`echo'" ]]
+      [ "${#lines[@]}" -eq 1 ]
+      ;;
+    *) [ "$output" = missing ] ;;
+  esac
 }
 
 @test "inheritPath = false without runtimeInputs sets PATH to the empty string" {
   make_path_fixture
   generate 'printf "%s\n" "${#PATH}"; wsa-cwd' "${portable[@]}" -n
   run_lab_c '. "$1"' sh "$out"
-  [ "${lines[0]}" = 0 ]
   # POSIX.1-2024 XBD 8.3 leaves the search for an unset or null PATH implementation-defined.
+  case $(lab_shell_family) in
+    mksh | yash | posh)
+      # with PATH empty there is no printf at all: mksh R59 and posh 0.14.1 have no printf built-in,
+      # and yash's substitutive printf needs an external printf on PATH; errexit ends the script there
+      [ "$status" -eq 127 ]
+      [ "${#lines[@]}" -eq 1 ]
+      case ${lines[0]} in
+        *"printf: inaccessible or not found" | *"no such command \`printf'" | *": printf: not found") ;;
+        *) false ;;
+      esac
+      ;;
+    *) [ "${lines[0]}" = 0 ] ;;
+  esac
   case $(lab_shell_family) in
     bash | zsh | zsh-sh | dash)
       [ "$status" -eq 0 ]
@@ -159,9 +190,10 @@ make_path_fixture() {
         *) [ "$status" -eq 127 ] ;;
       esac
       ;;
-    yash | busybox | posh | mksh)
+    busybox)
       [ "$status" -eq 0 ] || [ "$status" -eq 127 ]
       ;;
+    mksh | yash | posh) ;; # the script ended at printf, above
     *) false ;;
   esac
 }
@@ -243,12 +275,22 @@ echo "negated: reached"
 true && false
 echo "NOT-REACHED"' "${portable[@]}"
   run_lab "$out"
-  [ "$status" -eq 1 ]
-  [ "${#lines[@]}" -eq 4 ]
   [ "${lines[0]}" = "and-list: reached" ]
   [ "${lines[1]}" = "function-in-||: reached" ]
   [ "${lines[2]}" = "if-condition: reached" ]
   [ "${lines[3]}" = "negated: reached" ]
+  case $(lab_shell_family) in
+    posh)
+      # posh 0.14.1 ignores errexit for every command of an AND-OR list, the last one included
+      [ "$status" -eq 0 ]
+      [ "${#lines[@]}" -eq 5 ]
+      [ "${lines[4]}" = NOT-REACHED ]
+      ;;
+    *)
+      [ "$status" -eq 1 ]
+      [ "${#lines[@]}" -eq 4 ]
+      ;;
+  esac
 }
 
 @test "export NAME=\$(cmd) masks the failure that a bare assignment does not" {
@@ -286,9 +328,14 @@ x=$(false; echo still); echo "x=$x"' "${portable[@]}"
         [ -z "$output" ]
       fi
       ;;
-    zsh | zsh-sh | yash | busybox | posh | mksh | ksh93 | dash)
+    zsh | zsh-sh | yash | posh | mksh | ksh93 | dash)
       [ "$status_plain" -eq 1 ]
       [ -z "$output_plain" ]
+      ;;
+    busybox)
+      # BusyBox ash 1.37.0 does not apply -e inside the command substitution (measured), like bash outside POSIX mode
+      [ "$status_plain" -eq 0 ]
+      [ "$output_plain" = x=still ]
       ;;
     *) false ;;
   esac

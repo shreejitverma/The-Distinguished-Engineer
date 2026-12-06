@@ -189,7 +189,7 @@ You give up a status check per cell and the scheduler's parallelism, and you gai
 The shell axis and the utility axis are close to independent, so a full product wastes jobs.
 With S shells and U userlands, testing every shell on the userland of one image plus one reference shell on each additional userland costs S + (U - 1) cells, against S x U for the product; eleven shells and four userlands are 14 cells against 44, and the GitHub cap is 256.
 The coupled cases are the exception and should be single named cells: BusyBox ash with BusyBox utilities (Alpine) is one cell because the pair is what a user has.
-The utility axis is real and shell-independent: the lab shows `awk` in paragraph mode with `FS = ":"` giving 3 fields under mawk and 4 under gawk, the one true awk 20200816, and BusyBox awk, on the same shell (the divergence confirmed in the shell matrix, and measured on this host for gawk and the one true awk).
+The utility axis is real and shell-independent: the lab shows `awk` in paragraph mode with `FS = ":"` giving 3 fields under mawk, 4 under gawk and the one true awk 20200816, and 5 under BusyBox awk 1.37.0, on the same shell (the divergence confirmed in the shell matrix, and measured on this host for gawk and the one true awk).
 See [[Four-Userlands-GNU-BSD-BusyBox-uutils]] and [[Userland-Portability-Traps]].
 
 Tier the cells by what they cost and what they tell you.
@@ -253,10 +253,10 @@ Which other quirks a driver must tolerate, from the shell matrix (M):
 | --- | --- | --- |
 | gawk | not the default anywhere here; installed beside the default on Debian (M) and on this host (m) | 4 fields (lab arm; m for gawk) |
 | one true awk 20200816 | macOS `awk` (m) | 4 fields (lab arm; m) |
-| BusyBox awk | Alpine `awk` | 4 fields (lab arm; L, M) |
+| BusyBox awk 1.37.0 | Alpine `awk`; `busybox awk` on Debian | 5 fields: the last record keeps the newline that ends the input, so an empty fifth field follows `d` (lab arm; M, 2026-12) |
 | mawk 1.3.4 | Debian `awk` | 3 fields (lab arm; M) |
 
-POSIX paragraph mode makes newline a field separator in addition to `FS`, which gives 4 fields; mawk does not do that when `FS` is not a single space, which is the divergence the matrix confirmed.
+POSIX paragraph mode makes newline a field separator in addition to `FS`, which gives 4 fields; mawk does not do that when `FS` is not a single space, and BusyBox awk keeps the input's final newline in the last record (without it, `a:b` newline `c:d` gives 4 fields there too), which are the divergences the matrix confirmed.
 GNU, BSD, BusyBox, and uutils differences for `sed`, `date`, `stat`, and the coreutils are not re-derived here: see [[Four-Userlands-GNU-BSD-BusyBox-uutils]] and [[sed-In-Place-Editing-Portability]].
 
 ## Worked example

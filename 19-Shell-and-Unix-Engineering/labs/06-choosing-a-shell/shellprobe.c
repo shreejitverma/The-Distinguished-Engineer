@@ -12,6 +12,8 @@
  *   execve PATH ARG.. execve(2) PATH; if it returns, print the errno name
  *   execvp PATH ARG.. execvp(3) PATH; if it returns, print the errno name
  *   spawn N PROG ARG..  posix_spawnp PROG N times, waiting for each; print the mean wall time
+ *   libc              print the C library this probe was built against: glibc, apple, musl, or unknown
+ *                     (musl defines no identifying macro, so musl is "Linux without __GLIBC__")
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -48,7 +50,7 @@ static const char *errno_name(int e)
 
 static int usage(void)
 {
-  fprintf(stderr, "usage: shellprobe system CMD | popen CMD | execve PATH [ARG..] | execvp PATH [ARG..] | spawn N PROG [ARG..]\n");
+  fprintf(stderr, "usage: shellprobe system CMD | popen CMD | execve PATH [ARG..] | execvp PATH [ARG..] | spawn N PROG [ARG..] | libc\n");
   return 2;
 }
 
@@ -60,8 +62,25 @@ static double now_us(void)
   return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec / 1e3;
 }
 
+static const char *libc_name(void)
+{
+#if defined(__GLIBC__)
+  return "glibc";
+#elif defined(__APPLE__)
+  return "apple";
+#elif defined(__linux__)
+  return "musl";
+#else
+  return "unknown";
+#endif
+}
+
 int main(int argc, char **argv)
 {
+  if (argc == 2 && strcmp(argv[1], "libc") == 0) {
+    printf("%s\n", libc_name());
+    return 0;
+  }
   if (argc < 3)
     return usage();
   const char *mode = argv[1];

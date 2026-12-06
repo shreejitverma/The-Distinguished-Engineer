@@ -30,9 +30,10 @@ for cand in "$@"; do
     need:*) continue ;;
     *) ;;
   esac
-  path=$(command -v "$cand") || continue
-  case $path in /*) ;; *) continue ;; esac
-  out=$("$path" "$here/capabilities.sh" 2>/dev/null) || continue
+  # not "path": zsh ties path to PATH, so assigning it would replace the search path
+  found=$(command -v "$cand") || continue
+  case $found in /*) ;; *) continue ;; esac
+  out=$("$found" "$here/capabilities.sh" 2>/dev/null) || continue
   ok=yes
   for arg in "$@"; do
     case $arg in
@@ -51,7 +52,7 @@ for cand in "$@"; do
     esac
   done
   if [ "$ok" = yes ]; then
-    printf '%s\n' "$path"
+    printf '%s\n' "$found"
     exit 0
   fi
 done
