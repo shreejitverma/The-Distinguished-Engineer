@@ -508,7 +508,7 @@ When writing a shell or a portable launcher, the sibling [[How-to-Write-a-Shell]
 > What happens in bash, `bash --posix`, and dash?
 > > [!success]- Answer
 > > Default bash accepts it and later `eval x` calls the function, because `execute_simple_command` only looks for special builtins first when `posixly_correct` is set.
-> > `bash --posix` rejects the definition with "`eval': is a special builtin", dash reports `Bad function name`, and ksh93u+ reports `invalid function name`.
+> > `bash --posix` rejects the definition with `` `eval': is a special builtin ``, dash reports `Bad function name`, and ksh93u+ reports `invalid function name`.
 > > POSIX says the function name shall not be a special built-in `(POSIX.1-2024 XCU 2.9.5)`.
 > > Follow-up: How do you wrap `cd` portably so that your own function can call the original?
 

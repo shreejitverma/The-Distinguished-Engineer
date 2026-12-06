@@ -1109,7 +1109,7 @@ Decision rules:
 > [!question] L6: Debug this: a teammate's printers work on their laptop, but in CI `gdb -batch` prints raw structs for the same binary; what do you check, in order?
 >
 > > [!success]- Answer
-> > First, run `info auto-load python-scripts`; a script listed as not loaded, or the "auto-loading has been declined by your `auto-load safe-path'" warning, means the laptop's `~/.gdbinit` adds a safe path that CI lacks, so add the build directory with `-iex 'add-auto-load-safe-path DIR'`.
+> > First, run `info auto-load python-scripts`; a script listed as not loaded, or the ``auto-loading has been declined by your `auto-load safe-path'`` warning, means the laptop's `~/.gdbinit` adds a safe path that CI lacks, so add the build directory with `-iex 'add-auto-load-safe-path DIR'`.
 > > Second, check that the script exists where GDB looks: `objfile-gdb.py` must match the realpath of the objfile, or the `.debug_gdb_scripts` file entry must be found in the current directory or the source path, so a CI build in another directory needs `-iex 'directory SRC'`.
 > > Third, check `info pretty-printer` with the full objfile path, because the object regexp is matched from the start of the path, and check whether the printer is disabled.
 > > Fourth, check that GDB was built with Python and that the script imports under CI's embedded Python version, using `set python print-stack full` to see the import error.

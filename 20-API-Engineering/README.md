@@ -91,6 +91,12 @@ One concept per note, hyphenated file names, unique across the vault, so a bare 
 Every note ends with Related links (`Prerequisites:`, `Next:`, and `See also:`) and primary-source further reading.
 Code, headers, and HTTP syntax in prose are always in backticks, and wikilink aliases inside tables are written as `[[Note\|Alias]]`.
 
+## Flashcards
+
+The interview questions in this book export as Anki decks: `python3 tools/export_flashcards.py 20-API-Engineering` writes one tab-separated deck per folder, such as `04-REST-and-Resource-Modeling.tsv`, to `build/flashcards/20-API-Engineering/`, which is gitignored.
+Import each file with Anki's File > Import; its header lines set the tab separator, HTML fields, and the tags column, and the tags (book, folder, note, and level such as `L6`) let you filter a study session.
+`python3 tools/export_flashcards.py --check` fails when a question has no answer.
+
 ## Related in this vault
 
 - [Operating Systems](../01-CS-Foundations/Operating-Systems/README.md) for socket buffers, file descriptors, and kernel I/O under folders 01, 02, and 12.

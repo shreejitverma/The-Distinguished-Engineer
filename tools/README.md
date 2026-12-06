@@ -12,6 +12,7 @@ Every script that edits notes is a dry run unless you pass `--apply`.
 | `check_shell_labs.py` | stdout | Shell lab gate: every tracked shell file under `19-Shell-and-Unix-Engineering/labs/` declares its dialect, is executable when it has a shebang, and passes ShellCheck (non-zsh files), `shfmt -d`, and `zsh -n` (zsh files); every lab has a bats test, and the tests pass. A missing linter is an error, never a skip. |
 | `check_api_labs.py` | stdout | API engineering lab gate: every `- Lab:` declaration under `20-API-Engineering/` resolves to a tracked test module matching its folder and note stem, every tracked `labs/tests/**/test_*.py` has a single owner, drafted notes drop their `Lab plan:` placeholder, and `20-API-Engineering/labs/` passes 7-bit ASCII checks, `uv lock --check`, Ruff format and lint, strict Mypy and Pyright, OpenAPI and Protobuf contract validation, and pytest with >=95% branch coverage. A missing tool is an error, never a skip. |
 | `check_manifest.py` | stdout | Book manifest gate: `18-Developer-Toolchain/manifest.tsv` lists every tracked note in the folder (outside `_archive/` and outside any lab under `code/`) exactly once, in order 1..N, with `note_id` equal to the path without `.md` and `kind` equal to the note's frontmatter `type`. It is the reading order a later book build consumes. |
+| `export_flashcards.py` | `build/flashcards/<book>/<chapter>.tsv` | Anki decks from the notes books' interview Q&A: each `[!question]` callout with its `[!success]` answer (nested, inline, or sibling), and each `[!success]- Answer` under a plain-text question, one deck per chapter folder, fields as simple HTML, tagged book, chapter, note stem, and level. Drill `Solution` callouts, `_archive/`, `_Templates/`, `labs/`, `code/`, and private paths are skipped. `--check` exits 1 on a question without an answer and writes nothing; `--stats` prints counts per book; a folder argument outside the repo, private, or missing exits 2. |
 | `audit_pii.py` | a path you pass with `--out` | Inventory of private job-search data and PII; refuses to write inside this repo. `--check` is the CI and pre-commit guard. |
 | `private_paths.py` | - | Private locations: gitignored here, symlinked in from the private `career-ops` repo. |
 
@@ -53,6 +54,8 @@ python3 tools/audit_pii.py --check                         # exit 1 on private d
 python3 tools/check_shell_labs.py                          # exit 1 on a shell lab finding, 2 on a missing linter
 python3 tools/check_api_labs.py                            # exit 1 on an API lab finding, 2 on a missing tool
 python3 tools/check_manifest.py                            # exit 1 when 18-Developer-Toolchain/manifest.tsv and its notes disagree
+python3 tools/export_flashcards.py --stats                 # Anki decks for books 18, 19, 20 into build/flashcards/<book>/
+python3 tools/export_flashcards.py --check                 # exit 1 on an interview question without an answer (writes nothing)
 make -C 18-Developer-Toolchain/code verify                 # re-run the toolchain labs and diff their output (local; per-platform expected output)
 python3 tools/audit_pii.py --out ~/github/career-ops/command-center/PII-INVENTORY.md
 python3 -m unittest discover tools/tests                   # tool behavior tests
