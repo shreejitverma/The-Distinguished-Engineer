@@ -283,7 +283,7 @@ Rows marked "lab" were produced by the script in the Worked Example.
 |---|---|---|
 | Lambda scale-up rate per function | 1,000 additional concurrent execution environments every 10 seconds, per function per Region | (AWS Lambda docs, as of 2026-11) |
 | Lambda default account concurrency | 1,000 across a Region, soft limit; new accounts start with reduced quotas that AWS raises with usage | (AWS Lambda docs, as of 2026-11) |
-| S3 request rate per partitioned prefix | At least 3,500 PUT/COPY/POST/DELETE or 5,500 GET/HEAD per second; scaling is gradual and may return 503 Slow Down | (Amazon S3 docs, as of 2026-11) |
+| S3 request rate per partitioned prefix | At least 3,500 PUT/COPY/POST/DELETE or 11,000 GET/HEAD per second; scaling is gradual and may return 503 Slow Down | (Amazon S3 User Guide, as of 2026-12) |
 | DynamoDB per-partition throughput ceiling | 3,000 RCU and 1,000 WCU | (DynamoDB docs, as of 2026-11) |
 | DynamoDB burst capacity | Unused capacity retained up to 300 seconds | (DynamoDB docs, as of 2026-11) |
 | DynamoDB on-demand scaling | Instantly accommodates up to 2x the previous peak, and exceeding 2x within 30 minutes can throttle; new tables sustain up to 4,000 writes/s and 12,000 reads/s | (DynamoDB docs, as of 2026-11) |
@@ -749,7 +749,7 @@ The AWS and GCP labs have a publisher and a few readers.
 Production is different: size it with the following arithmetic.
 
 1. Fleet: 100,000 consumers, each polling every 10 s gives 10,000 GET/s at the origin.
-2. Prefix limit: 10,000 exceeds 5,500 GET/s per prefix (Amazon S3 docs, as of 2026-11), so a single key throttles with 503 Slow Down, which triggers retries, which is the loop we are trying to avoid.
+2. Prefix limit: 10,000 is about 91% of the 11,000 GET/s documented per prefix (Amazon S3 User Guide, as of 2026-12), and a single key lives in one partition, so any burst or fleet growth past 10% throttles with 503 Slow Down, which triggers retries, which is the loop we are trying to avoid.
 3. Direct S3 request cost: 10,000/s x 2,592,000 s/month = 25.9 billion GETs x $0.0004 / 1,000 = about $10,368 per month, for a 12.5 KB object.
    Conditional GETs (`If-None-Match`) reduce bytes but are still billed and still count against the request rate, and they make the work depend on the change rate, which defeats the point unless the 304 path is as cheap as the 200 path.
 4. Relay tier: 100 relays each poll S3 every 10 s, so the origin sees 10 GET/s and about 25.9 million GETs per month, or about $10.37.
@@ -920,7 +920,7 @@ It is also load-proportional in exactly the wrong way, since a config change tou
 
 Sizing.
 Let the consumer period be 10 s with uniform random phase, relay period 10 s, so worst-case staleness is about 20 s plus apply time, inside the 30 s target.
-Direct polling is 20,000 GET/s at the origin, which is more than a single S3 prefix is documented to support (5,500 GET/s, Amazon S3 docs, as of 2026-11), and at $0.0004 per 1,000 GETs costs about $20,700 per month.
+Direct polling is 20,000 GET/s at the origin, which is more than a single S3 prefix is documented to support (11,000 GET/s, Amazon S3 User Guide, as of 2026-12), and at $0.0004 per 1,000 GETs costs about $20,700 per month.
 With a relay tier of 60 relays (20 per AZ), the origin sees 6 GET/s and each relay serves 3,333 hosts every 10 s, which is about 333 rps with a Poisson 4-sigma peak of about 1.2x.
 Relays are stateless and hold the last good snapshot in memory, so a relay restart repopulates in one poll.
 Static stability: each AZ's relays serve only that AZ's hosts and continue serving the last good snapshot if the origin is unreachable.

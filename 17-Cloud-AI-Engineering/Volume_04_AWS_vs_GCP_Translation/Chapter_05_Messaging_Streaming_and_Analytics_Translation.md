@@ -168,7 +168,7 @@ For the log semantics and broker internals in depth see [[04-System-Design/06-Me
 
 Athena runs Trino-derived distributed SQL on S3 data, with table metadata in the Glue Data Catalog and a per-TB-scanned or provisioned-DPU meter (Athena docs and pricing, as of 2026-11).
 Query planning enumerates partitions and S3 objects, so a table of millions of tiny files spends its time in listing and split generation instead of scanning.
-S3 serves at least 5,500 GET or HEAD requests per second per partitioned prefix (S3 docs, as of 2026-11), so a many-small-files scan against few prefixes ends in 503 SlowDown responses and retries.
+S3 serves at least 11,000 GET or HEAD requests per second per partitioned prefix (Amazon S3 User Guide, as of 2026-12), so a many-small-files scan against few prefixes ends in 503 SlowDown responses and retries.
 See [[04-System-Design/05-Data-Stores/Amazon-S3-and-Object-Storage|Amazon S3 and Object Storage]] for the storage side.
 
 Spark on EMR or Dataproc has a correctness mechanism that is invisible until it fails: the output commit protocol.

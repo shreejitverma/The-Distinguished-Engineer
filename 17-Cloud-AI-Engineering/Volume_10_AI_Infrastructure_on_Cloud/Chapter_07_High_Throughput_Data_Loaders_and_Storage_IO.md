@@ -52,7 +52,7 @@ sources:
 An input pipeline delivers only as much as its slowest stage, and the stages are storage request rate, bytes in flight, CPU decode and augmentation, host-to-device copy, and the training step that consumes the data.
 To find GPU starvation, measure the wall-clock time the training loop spends blocked in `next(iterator)` and compare it with a synthetic-data upper bound; GPU utilization percentages are not reliable evidence.
 Object stores have high latency and high bandwidth, so by Little's law you only saturate them with many concurrent large ranged GETs over sequential objects; that is why tar shards (WebDataset) cut request counts and request cost by two to three orders of magnitude compared with one object per sample.
-S3 scales request rate per partitioned prefix (at least 3,500 writes and 5,500 reads per second), while GCS scales per bucket from roughly 1,000 writes and 5,000 reads per second; a sudden jump onto a cold keyspace gets throttled unless you ramp up or pre-shard.
+S3 scales request rate per partitioned prefix (at least 3,500 writes and 11,000 reads per second), while GCS scales per bucket from roughly 1,000 writes and 5,000 reads per second; a sudden jump onto a cold keyspace gets throttled unless you ramp up or pre-shard.
 Shuffle quality, deterministic mid-epoch resume, and equal shard counts per rank are correctness properties: uneven shards hang collectives, and batches correlated by shard silently bias gradients.
 
 ## Mental Model
@@ -111,11 +111,11 @@ For Meta that justified moving preprocessing onto a disaggregated service.
 
 ### Stage 1: the object store request path
 
-S3 scales request capacity per partitioned prefix, and your application gets at least 3,500 PUT/COPY/POST/DELETE or 5,500 GET/HEAD requests per second per partitioned prefix (AWS docs, as of 2026-10).
+S3 scales request capacity per partitioned prefix, and your application gets at least 3,500 PUT/COPY/POST/DELETE or 11,000 GET/HEAD requests per second per partitioned prefix (Amazon S3 User Guide, as of 2026-12).
 Partitioning is reactive: S3 watches sustained load and splits key ranges, and AWS documents that scaling happens gradually rather than instantly (AWS docs, as of 2026-10).
 While a split is in progress, clients get HTTP 503 Slow Down and have to back off.
 The design consequence is that the leading characters of object keys determine how your load spreads across partitions.
-Ten prefixes give you 55,000 GET/s of headroom, but only after S3 has actually partitioned them.
+Ten prefixes give you 110,000 GET/s of headroom, but only after S3 has actually partitioned them.
 GCS scales per bucket: a bucket starts at roughly 1,000 object writes and 5,000 object reads per second and auto-scales from there (Google Cloud docs, as of 2026-10).
 Google tells you to ramp gradually on any bucket that has not seen high request rates for several days, or that has a new range of object keys (Google Cloud docs, as of 2026-10).
 Google's ramp rule is to increase the rate no faster than doubling it over a period of 20 minutes (Google Cloud docs, as of 2026-10).
@@ -245,7 +245,7 @@ A local NVMe cache dies with its instance, so after node replacement the new nod
 
 | Quantity | Value | Source |
 |---|---|---|
-| S3 request rate per partitioned prefix | at least 3,500 PUT/COPY/POST/DELETE and 5,500 GET/HEAD per second | (AWS docs, as of 2026-10) |
+| S3 request rate per partitioned prefix | at least 3,500 PUT/COPY/POST/DELETE and 11,000 GET/HEAD per second | (Amazon S3 User Guide, as of 2026-12) |
 | S3 prefix scaling behavior | Gradual, not instantaneous; 503 Slow Down while scaling | (AWS docs, as of 2026-10) |
 | S3 Express One Zone price change | Storage -31%, PUT -55%, GET -85%, per-GB transfer -60% (now on all bytes) | (AWS News Blog, 2025-04-10) |
 | S3 Express One Zone data access latency | consistent single-digit milliseconds | (AWS docs, as of 2026-10) |
@@ -271,7 +271,7 @@ A local NVMe cache dies with its instance, so after node replacement the new nod
 
 | Mechanism | AWS | Google Cloud | Critical difference |
 |---|---|---|---|
-| Request-rate scaling unit | Partitioned prefix; 3,500 W / 5,500 R per second each | Bucket-wide auto-scaling from about 1,000 W / 5,000 R per second | Key prefix design matters on S3; ramp rate matters on GCS |
+| Request-rate scaling unit | Partitioned prefix; 3,500 W / 11,000 R per second each | Bucket-wide auto-scaling from about 1,000 W / 5,000 R per second | Key prefix design matters on S3; ramp rate matters on GCS |
 | Throttle signal | HTTP 503 Slow Down | HTTP 429 or 5xx with exponential backoff | Both require jittered backoff; see [[17-Cloud-AI-Engineering/Volume_07_Reliability_and_SRE/Chapter_03_Resilient_Communication_Retries_Jitter_and_Circuit_Breakers\|Retries and Jitter]] |
 | Low-latency tier | S3 Express One Zone directory buckets, zonal, `CreateSession` auth | Anywhere Cache, renamed Rapid Cache in 2026-03 (zonal SSD cache, GA), and Rapid Bucket zonal storage (GA since 2026-03-10) | Express is a separate bucket you write into; Anywhere Cache is transparent in front of a regional bucket |
 | Native PyTorch connector | `s3torchconnector` on CRT: iterable and map datasets, checkpoint, DCP, Lightning | Cloud Storage Connector for PyTorch (`gcs-torch-dataflux`, Google-supported open source): map and iterable datasets, Lightning and distributed checkpointing | Both are open source with documented APIs; the AWS client shares the CRT transport with Mountpoint |
@@ -292,10 +292,10 @@ Step 1, the global sample rate: 512 x 2,500 = 1.28 million samples per second.
 Step 2, global read bandwidth: 1.28e6 x 110 KB = 140.8 GB/s from the object store.
 Step 3, per-node bandwidth for 8 GPUs: 20,000 x 110 KB = 2.2 GB/s, or 17.6 Gbps, which fits within front-end NIC bandwidth; network is not the binding stage.
 Step 4, layout with one object per sample: 1.28 million GET/s.
-On S3 that needs at least 1.28e6 / 5,500 = 233 already-partitioned prefixes.
+On S3 that needs at least 1.28e6 / 11,000 = 117 already-partitioned prefixes.
 At USD 0.0004 per 1,000 GETs (AWS Price List API, us-east-1, as of 2026-10) it costs 1.28e6 x 3,600 x 0.0004 / 1,000 = USD 1,843 per hour in GET charges alone.
 Step 5, layout with 1 GiB WebDataset shards read as 8 MiB ranged GETs: 140.8e9 / 8,388,608 = 16,785 GET/s globally.
-That costs USD 24 per hour, about 76 times less, and fits within four S3 prefixes or a modestly ramped GCS bucket.
+That costs USD 24 per hour, about 76 times less, and fits within two S3 prefixes or a modestly ramped GCS bucket.
 Step 6, shard count: 1 GiB / 110 KB is about 9,761 samples per shard.
 A 2 billion sample corpus is about 205,000 shards, far more than the 512 ranks x 12 workers = 6,144 readers, so the per-reader assignment can be made exactly even.
 Step 7, concurrency per node: 2.2 GB/s at an assumed 90 MB/s sustained per ranged-GET stream (a sizing assumption, not an AWS figure) is about 25 concurrent ranged GETs, spread across 96 workers, so even one in-flight request per worker covers it.
@@ -745,9 +745,9 @@ Design the data ingestion for a 4,096-GPU multimodal pretraining run reading a 2
 Start with the rate.
 At an assumed 2,500 samples per second per GPU and 110 KB per sample, the job consumes 10.24 million samples per second, or about 1.1 TB/s globally and 2.2 GB/s per 8-GPU node.
 Layout comes first.
-Per-sample objects would need about 10 million GET/s, which means about 1,900 pre-partitioned S3 prefixes, and over USD 14,000 per hour in GETs at USD 0.0004 per 1,000 (AWS Price List API, us-east-1, as of 2026-10).
+Per-sample objects would need about 10 million GET/s, which means about 930 pre-partitioned S3 prefixes, and over USD 14,000 per hour in GETs at USD 0.0004 per 1,000 (AWS Price List API, us-east-1, as of 2026-10).
 So the corpus becomes globally pre-shuffled WebDataset tar shards of about 1 GiB, written under hashed leading key prefixes.
-Read as 8 to 16 MiB ranged GETs, that is roughly 70,000 to 130,000 GET/s globally, across a few dozen prefixes.
+Read as 8 to 16 MiB ranged GETs, that is roughly 70,000 to 130,000 GET/s globally, which needs at least 7 to 12 prefixes at the documented floor (70,000 / 11,000 = 6.4, 130,000 / 11,000 = 11.8), so a dozen or more with headroom.
 Writing the data with global shuffle at shard-creation time is the decisive choice, because it makes the small per-worker shuffle buffer statistically adequate.
 The transport is `s3torchconnector` in each worker, with the client built after fork, giving about 25 to 40 concurrent ranged GETs per node by Little's law.
 I use FUSE only for tools that need POSIX.

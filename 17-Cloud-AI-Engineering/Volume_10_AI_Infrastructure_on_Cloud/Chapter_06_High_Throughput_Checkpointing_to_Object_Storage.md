@@ -121,7 +121,7 @@ On S3 directory buckets, `ListObjectsV2` does not return keys in lexicographic o
 
 ### Write path on S3 general purpose buckets: why periodic bursts are adversarial
 
-S3 supports at least 3,500 PUT/COPY/POST/DELETE or 5,500 GET/HEAD requests per second per partitioned prefix, with no limit on the number of prefixes (AWS docs, as of 2026-10).
+S3 supports at least 3,500 PUT/COPY/POST/DELETE or 11,000 GET/HEAD requests per second per partitioned prefix (Amazon S3 User Guide, as of 2026-12), with no limit on the number of prefixes (AWS docs, as of 2026-10).
 S3 creates partitions automatically at any point in the key string, based on the sustained request rate (AWS re:Post knowledge center, as of 2026-10).
 Here is the subtle part: checkpoint traffic is close to the worst case for this mechanism.
 A save sends hundreds of thousands of multipart part uploads in 10 to 60 seconds, then nothing for 15 minutes.
@@ -233,7 +233,7 @@ For AZ-isolation fundamentals, see [[17-Cloud-AI-Engineering/Volume_00_Foundatio
 |---|---|---|
 | Checkpoint bytes per param, bf16 + fp32 master + AdamW | 14 B | derived |
 | 70B / 405B dense checkpoint | 0.98 TB / 5.67 TB | derived |
-| S3 general purpose request rate per partitioned prefix | at least 3,500 writes/s, 5,500 reads/s | AWS docs, as of 2026-10 |
+| S3 general purpose request rate per partitioned prefix | at least 3,500 writes/s, 11,000 reads/s | Amazon S3 User Guide, as of 2026-12 |
 | S3 Express One Zone default per directory bucket | 200,000 reads/s, 100,000 writes/s | AWS docs, as of 2026-10 |
 | S3 Express One Zone max with Support increase | 2,000,000 reads/s, 200,000 writes/s | AWS docs, as of 2026-10 |
 | S3 Express One Zone latency class | consistent single-digit ms | AWS docs, as of 2026-10 |
@@ -821,7 +821,7 @@ The coordinator reads `.metadata` once and broadcasts it, instead of 16k ranks G
 Surviving nodes restore from their own local NVMe or pinned RAM, and only replaced nodes need remote bytes, served from peer RAM replicas over EFA (Gemini-style placement guarantees a surviving replica for single-node failures).
 For full-cluster restores from object storage, one rank per data-parallel replica group reads each shard and broadcasts over the fabric, as MegaScale does.
 That divides object-store read volume by the DP degree and turns a storage-bandwidth problem into a fabric-bandwidth problem.
-Use large ranged GETs (16 to 64 MiB) with high concurrency per node, and for S3 Standard make sure keys are entropy-prefixed so 5,500 GET/s per partition is not the cap.
+Use large ranged GETs (16 to 64 MiB) with high concurrency per node, and for S3 Standard make sure keys are entropy-prefixed so 11,000 GET/s per partition is not the cap.
 Read-side caches (Anywhere Cache, now named Rapid Cache, FSx or Mountpoint caches) help only if they are warm, so prewarm them with the newest committed checkpoint during training.
 Outside the read path, keep hot-spare nodes with images pre-pulled, and cache NCCL topology where possible, because after reads are fixed, scheduling and initialization usually dominate.
 Each minute of `R` costs `1/M`, about 0.54% goodput at a 186-minute MTBF.

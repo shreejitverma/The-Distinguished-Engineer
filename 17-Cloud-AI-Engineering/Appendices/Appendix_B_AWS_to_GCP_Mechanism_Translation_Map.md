@@ -223,7 +223,7 @@ Use connection pooling and HTTP keep-alive, spread across more destination IPs w
 Both stores scale by splitting a range-partitioned key index, and both punish a sudden step-load.
 
 **S3.**
-Your application can achieve at least 3,500 PUT/COPY/POST/DELETE or 5,500 GET/HEAD requests per second per partitioned prefix, and the number of prefixes is unbounded (AWS docs, as of 2026-10) `[V]`.
+Your application can achieve at least 3,500 PUT/COPY/POST/DELETE or 11,000 GET/HEAD requests per second per partitioned prefix (Amazon S3 User Guide, as of 2026-12) `[V]`, and the number of prefixes is unbounded (AWS docs, as of 2026-10) `[V]`.
 When a spike exceeds what the current partitions serve, you can receive a temporary HTTP 503 until the optimization completes (AWS re:Post knowledge center, as of 2026-10) `[V]`.
 
 **GCS.**
@@ -239,7 +239,7 @@ A new key range has the same issue: writing under a new prefix should also ramp 
 - Mitigation: stagger worker start, shard the key space so no single range carries the load, retry with full jitter on 503 or 429, and for hot checkpoint paths consider the single-zone low-latency tiers `[U]`.
 
 **S3 lower bound.**
-For 100,000 GET/s over evenly spread keys you need at least ceil(100,000 / 5,500) = 19 partitioned prefixes at the documented floor.
+For 100,000 GET/s over evenly spread keys you need at least ceil(100,000 / 11,000) = 10 partitioned prefixes at the documented floor.
 The documented number is a floor, not a ceiling, and the observed ceiling depends on the split history of that index range.
 
 ### 2.3 IAM: a filter lattice versus a union with subtractive deny
@@ -374,7 +374,7 @@ Size pod CIDRs from max-nodes x per-node-allocation, not from current pod counts
 | AWS NAT gateway with 8 assigned IPs | 440,000 to one destination | AWS whitepaper, as of 2026-10 `[V]` |
 | Usable ports per Cloud NAT IP | 64,512 (ports 1024 to 65535) | Arithmetic, confirmed by third-party summary of Google docs, as of 2026-10 `[U]` |
 | Cloud NAT static minimum ports per VM, default | 64 | Google Cloud gcloud reference, as of 2026-10 `[V]` |
-| S3 per-prefix request floor | 3,500 write-class, 5,500 read-class per second | AWS docs, as of 2026-10 `[V]` |
+| S3 per-prefix request floor | 3,500 write-class, 11,000 read-class per second | Amazon S3 User Guide, as of 2026-12 `[V]` |
 | GCS initial bucket I/O | 1,000 writes per second, 5,000 reads per second | Google Cloud docs, as of 2026-10 `[V]` |
 | GCS ramp guidance | Double the request rate every 20 minutes | Google Cloud docs, as of 2026-10 `[V]` |
 | Aurora storage layout | 6 copies, 3 AZs, write quorum 4 of 6, read quorum 3 of 6 | Verbitski et al., SIGMOD 2017 `[P]` |

@@ -86,7 +86,7 @@ graph TD
   - **Fixed Hash Slots**: [[Redis-Architecture]] (16,384 slots via CRC16).
   - **Fixed Virtual Buckets**: [[MongoDB-and-Couchbase]] (Couchbase 1,024 vBuckets via CRC32).
   - **Client-Side Continuum**: [[Memcached-Architecture]] (Ketama consistent hash ring).
-  - **Automated Prefix Partitioning**: [[Amazon-S3-and-Object-Storage]] (3.5k writes / 5.5k reads per prefix).
+  - **Automated Prefix Partitioning**: [[Amazon-S3-and-Object-Storage]] (3.5k writes / 11k reads per prefix).
   - **Partitioned Commit Log**: [[Apache-Kafka]] (Topic partition assignment and hash key routing).
 
 ### 2. Consistency Models and CAP/PACELC Trade-Offs
