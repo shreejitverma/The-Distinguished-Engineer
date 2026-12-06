@@ -7,32 +7,6 @@ setup() {
   FX="$BATS_TEST_DIRNAME/find-exec.sh"
 }
 
-# dash_at_least_0_5_13: succeed if the dash under test is 0.5.13 or later, judged from the package
-# metadata of the host that provides it, not from the behavior under test, so the assertion that
-# uses it cannot agree with itself by construction. dash has no version variable.
-# dash 0.5.13 added $'...' (dash git commit "parser: Add dollar single quote", 2024-06-22).
-dash_at_least_0_5_13() {
-  local version=""
-  if command -v dpkg-query >/dev/null 2>&1; then
-    # shellcheck disable=SC2016 # ${Version} is dpkg-query's format field, not a shell expansion
-    version=$(dpkg-query -W -f='${Version}' dash 2>/dev/null)
-  elif command -v apk >/dev/null 2>&1; then
-    version=$(apk info -v dash 2>/dev/null)
-    version=${version#dash-}
-  elif command -v brew >/dev/null 2>&1; then
-    version=$(brew list --versions dash-shell 2>/dev/null)
-    version=${version#dash-shell }
-  fi
-  case $version in
-    0.5.1[3-9]* | 0.5.[2-9]* | 0.[6-9]* | [1-9]*) return 0 ;;
-    0.5.* | 0.[0-4].*) return 1 ;;
-    *)
-      printf 'cannot determine the dash version (got "%s")\n' "$version" >&2
-      return 2
-      ;;
-  esac
-}
-
 # bash_at_least MAJOR MINOR: succeed if the bash under test is at least MAJOR.MINOR.
 bash_at_least() {
   local version major rest minor
@@ -160,12 +134,9 @@ bash_at_least() {
     posh) [ "$got" = "$literal" ] ;;
     dash)
       # dash 0.5.13 and later parse $'...'; 0.5.12 (Debian, Alpine) reads a literal $.
-      # A status other than 0 or 1 means the version is unknown, which fails the test.
-      dash_new=0
-      dash_at_least_0_5_13 || dash_new=$?
-      case $dash_new in
-        0) [ "$got" = "$parsed" ] ;;
-        1) [ "$got" = "$literal" ] ;;
+      case $(lab_dash_lineage) in
+        upstream-new) [ "$got" = "$parsed" ] ;;
+        upstream-old | debian-patch) [ "$got" = "$literal" ] ;;
         *) false ;;
       esac
       ;;

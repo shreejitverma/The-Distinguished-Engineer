@@ -165,7 +165,8 @@ case $mode in
     if [ "$#" -eq 0 ]; then
       distinct=0
     else
-      distinct=$(printf '%s\n' "$@" | sort -u | wc -l)
+      sorted=$(printf '%s\n' "$@" | sort -u)
+      distinct=$(printf '%s\n' "$sorted" | wc -l)
     fi
     echo "count=$# distinct=$((distinct))"
     ;;
@@ -185,7 +186,36 @@ case $mode in
     ;;
   source)
     # Run commands a producer writes: dot reads the pathname like a script file.
-    eval '. <(echo echo sourced)' || exit
+    case ${BASH_VERSION-} in
+      3.*)
+        # Bash 3.x reads st_size bytes. Wait for the producer to queue its text
+        # before dot opens the pipe, so the result depends only on the kernel.
+        scratch=$(mktemp -d "${1:-${TMPDIR:-/tmp}}/source.XXXXXX") || exit
+        ready=$scratch/ready
+        done=$scratch/done
+        trap 'rm -f "$ready" "$done"; rmdir "$scratch"' EXIT
+        mkfifo "$done" || exit
+        source_ready() {
+          # Bash 3.2 may close its own process substitution fd after the next command.
+          exec 5<"$1" || return
+          remaining=100
+          until [ -f "$ready" ]; do
+            [ "$remaining" -gt 0 ] || return 1
+            remaining=$((remaining - 1))
+            /bin/sleep 0.1
+          done
+          # shellcheck source=/dev/null
+          . /dev/fd/5
+          source_status=$?
+          exec 5<&-
+          : <"$done"
+          return "$source_status"
+        }
+        # Keep bash from reaping the substitution and closing its descriptor before dot opens it.
+        eval 'source_ready <(printf "echo sourced\n"; : >"$ready"; : >"$done")' || exit
+        ;;
+      *) eval '. <(echo echo sourced)' || exit ;;
+    esac
     echo "rc=$?"
     ;;
   errexit)

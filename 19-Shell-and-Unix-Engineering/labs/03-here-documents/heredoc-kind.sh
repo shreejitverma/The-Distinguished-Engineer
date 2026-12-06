@@ -34,5 +34,6 @@ body() {
 
 # shellcheck disable=SC1090,SC1091 # generated at run time
 got=$(. "$dir/gen.sh")
-want=$(body | cksum)
+body >"$dir/body.txt"
+want=$(cksum <"$dir/body.txt")
 printf 'kind=%s delivered=%s expected=%s\n' "${got%% *}" "${got#* }" "$want"

@@ -75,12 +75,17 @@ setup() {
   # shellcheck disable=SC2016 # inline code executed under shell under test
   run_lab_c 'trap "echo usr" USR1; out=$(trap); [ -n "$out" ] && echo preserved || echo reset'
   [ "$status" -eq 0 ]
-  case $(lab_shell_family) in
-    bash | ksh93 | busybox | yash)
+  local family
+  family=$(lab_shell_family)
+  if [ "$family" = dash ]; then
+    family=$(lab_dash_lineage) || return 1
+  fi
+  case $family in
+    bash | ksh93 | busybox | yash | upstream-new)
       [ "$output" = "preserved" ]
       ;;
-    dash | zsh | zsh-sh | posh | mksh)
-      # dash, zsh, posh, and mksh reset traps immediately upon subshell entry
+    upstream-old | debian-patch | zsh | zsh-sh | posh | mksh)
+      # Older dash, zsh, posh, and mksh reset traps immediately upon subshell entry
       [ "$output" = "reset" ]
       ;;
     *)

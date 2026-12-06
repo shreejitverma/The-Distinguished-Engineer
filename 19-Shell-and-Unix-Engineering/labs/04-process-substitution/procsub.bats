@@ -727,8 +727,8 @@ assert_old_ksh_redirect_bug() {
   esac
 }
 
-@test "source: bash 3.2 dots a substitution and runs nothing" {
-  run_lab "$LAB/procsub.sh" source
+@test "source: bash 3.2 reads only the bytes reported by the pipe's st_size" {
+  run_lab "$LAB/procsub.sh" source "$BATS_TEST_TMPDIR"
   case $(lab_shell_family) in
     bash)
       if ! bash_procsub_on; then
@@ -737,9 +737,13 @@ assert_old_ksh_redirect_bug() {
         [ "$status" -eq 0 ]
         [ "$output" = "$(printf 'sourced\nrc=0')" ]
       else
-        # bash 3.2 reads st_size bytes, and a pipe's st_size is 0.
+        # The producer has written. macOS reports the queued bytes, Linux reports zero.
         [ "$status" -eq 0 ]
-        [ "$output" = rc=0 ]
+        case $(uname -s) in
+          Darwin) [ "$output" = "$(printf 'sourced\nrc=0')" ] ;;
+          Linux) [ "$output" = rc=0 ] ;;
+          *) false ;;
+        esac
       fi
       ;;
     zsh | zsh-sh | ksh93 | busybox)

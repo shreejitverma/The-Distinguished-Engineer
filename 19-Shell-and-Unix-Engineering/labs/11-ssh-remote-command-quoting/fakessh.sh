@@ -41,5 +41,12 @@ export LAB_SIDE
 if [ "$nflag" -eq 1 ]; then
   eval "$rsh -c \"\$cmd\"" </dev/null
 else
-  cat | eval "$rsh -c \"\$cmd\""
+  # shellcheck disable=SC2312 # the model returns the remote command's status, not the forwarding cat's
+  cat | (
+    eval "$rsh -c \"\$cmd\""
+    remote_status=$?
+    # Keep the pipe open and drain it even if the remote command exits without reading.
+    cat >/dev/null
+    exit "$remote_status"
+  )
 fi

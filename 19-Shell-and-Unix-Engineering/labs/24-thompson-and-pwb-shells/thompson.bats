@@ -23,23 +23,12 @@ build() {
 
 # Identify the measured read-ahead variants independently of their test output.
 reads_ahead() {
-  local family version path
-  # lab_shell_family runs in a command substitution, so set LAB_SHELL_WORDS here for the lookup below
-  lab_shell_words
-  family=$(lab_shell_family)
-  case ${family} in
+  local version
+  case $(lab_shell_family) in
     busybox) return 0 ;;
     dash)
-      # Dash does not expose its version. Identify the installed package owning the binary.
-      path=$(command -v "${LAB_SHELL_WORDS[0]}") || return 1
-      if [ -x /sbin/apk ]; then
-        version=$(/sbin/apk info --who-owns "${path}" 2>/dev/null) || return 1
-        [[ ${version} == *' is owned by dash-0.5.12-r'* ]]
-        return
-      fi
-      [ "${path}" -ef /usr/bin/dash ] || return 1
-      version=$(dpkg-query -W -f='${Version}' dash 2>/dev/null) || return 1
-      [[ ${version} == 0.5.12 || ${version} == 0.5.12-* ]]
+      version=$(lab_dash_version) || return 2
+      [[ $version == 0.5.12 || $version == 0.5.12-* ]]
       ;;
     *) return 1 ;;
   esac
@@ -77,7 +66,10 @@ make_files() {
   printf 'echo one\n"$SEEKCTL" exit\necho two\n' >"${BATS_TEST_TMPDIR}/exit.in"
   run_lab <"${BATS_TEST_TMPDIR}/exit.in"
   [ "${status}" -eq 0 ]
-  if reads_ahead; then
+  ahead_status=0
+  reads_ahead || ahead_status=$?
+  [ "$ahead_status" -le 1 ]
+  if [ "$ahead_status" -eq 0 ]; then
     [ "${output}" = $'one\ntwo' ]
   else
     [ "${output}" = one ]
@@ -95,7 +87,10 @@ make_files() {
     cat "${LAB}/loopdump.sh"
   } >"${BATS_TEST_TMPDIR}/loopdump.in"
   run_lab <"${BATS_TEST_TMPDIR}/loopdump.in"
-  if reads_ahead; then
+  ahead_status=0
+  reads_ahead || ahead_status=$?
+  [ "$ahead_status" -le 1 ]
+  if [ "$ahead_status" -eq 0 ]; then
     [ "${status}" -eq 3 ]
     [ "${output}" = $'a b c\ngoto did not move the offset' ]
   else
@@ -117,7 +112,10 @@ make_files() {
   # shellcheck disable=SC2016 # the script text is for the shell under test
   printf 'echo a\n"$SEEKCTL" tell\necho b\necho c\n' >"${BATS_TEST_TMPDIR}/tell.in"
   head -n 2 "${BATS_TEST_TMPDIR}/tell.in" >"${BATS_TEST_TMPDIR}/tell.head"
-  if reads_ahead; then
+  ahead_status=0
+  reads_ahead || ahead_status=$?
+  [ "$ahead_status" -le 1 ]
+  if [ "$ahead_status" -eq 0 ]; then
     bytes=$(wc -c <"${BATS_TEST_TMPDIR}/tell.in")
   else
     bytes=$(wc -c <"${BATS_TEST_TMPDIR}/tell.head")
@@ -132,7 +130,10 @@ make_files() {
   printf 'echo one\n/bin/cat\necho two\necho three\n' >"${BATS_TEST_TMPDIR}/cat.in"
   run_lab <"${BATS_TEST_TMPDIR}/cat.in"
   [ "${status}" -eq 0 ]
-  if reads_ahead; then
+  ahead_status=0
+  reads_ahead || ahead_status=$?
+  [ "$ahead_status" -le 1 ]
+  if [ "$ahead_status" -eq 0 ]; then
     [ "${output}" = $'one\ntwo\nthree' ]
   else
     [ "${output}" = $'one\necho two\necho three' ]
@@ -399,7 +400,10 @@ make_files() {
   lab_shell_words
   TMPDIR="${BATS_TEST_TMPDIR}/tmp" run_lab "${LAB}/demo.sh" "${SEEKCTL}" "${V6GLOB}" "${SHOWARGS}" "${LAB_SHELL_WORDS[@]}"
   local loop glob
-  if reads_ahead; then
+  ahead_status=0
+  reads_ahead || ahead_status=$?
+  [ "$ahead_status" -le 1 ]
+  if [ "$ahead_status" -eq 0 ]; then
     [ "${status}" -eq 3 ]
     loop=$'a b c\ngoto did not move the offset'
   else

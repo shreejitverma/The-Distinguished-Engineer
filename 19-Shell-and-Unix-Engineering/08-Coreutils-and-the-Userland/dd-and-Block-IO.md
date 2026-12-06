@@ -252,8 +252,10 @@ slow_writer() {
 }
 
 mode_shortread() {
-  plain=$(slow_writer aaaa bbbb | dd_ bs=8 count=1 2>/dev/null | count_bytes)
-  full=$(slow_writer aaaa bbbb | dd_ bs=8 count=1 iflag=fullblock 2>/dev/null | count_bytes)
+  slow_dd aaaa bbbb bs=8 count=1 >"$tmp/out" 2>/dev/null
+  plain=$(count_bytes <"$tmp/out")
+  slow_dd aaaa bbbb bs=8 count=1 iflag=fullblock >"$tmp/out" 2>/dev/null
+  full=$(count_bytes <"$tmp/out")
   printf 'plain=%s fullblock=%s\n' "$plain" "$full"
 }
 

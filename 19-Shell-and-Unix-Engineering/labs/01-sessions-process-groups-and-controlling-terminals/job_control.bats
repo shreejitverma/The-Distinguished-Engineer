@@ -11,6 +11,16 @@ setup() {
   export PROBE
 }
 
+# Dash 0.5.13 enables monitor mode even without a controlling terminal.
+monitor_family() {
+  local family
+  family=$(lab_shell_family)
+  case $family in
+    dash) lab_dash_lineage ;;
+    *) printf '%s\n' "$family" ;;
+  esac
+}
+
 @test "under set +m pipelines and background jobs share shell process group" {
   run_lab "${SCRIPT}" pgid-inherited
   [ "${status}" -eq 0 ]
@@ -25,8 +35,8 @@ setup() {
 
 @test "under set -m background jobs receive distinct process group" {
   run_lab "${SCRIPT}" pgid-monitored
-  case $(lab_shell_family) in
-    bash | mksh)
+  case $(monitor_family) in
+    bash | mksh | upstream-new)
       [ "${status}" -eq 0 ]
       sh_pgid=$(printf '%s\n' "${output}" | sed -n 's/.*shell_pgid=\([0-9]*\).*/\1/p')
       pipe_pgid=$(printf '%s\n' "${output}" | sed -n 's/.*pipe_pgid=\([0-9]*\).*/\1/p')
@@ -55,8 +65,8 @@ setup() {
           ;;
       esac
       ;;
-    dash | busybox)
-      # Without a controlling terminal, dash and busybox ash disable job control
+    upstream-old | debian-patch | busybox)
+      # Without a controlling terminal, older dash and busybox ash disable job control
       [ "${status}" -eq 0 ]
       case "${output}" in
         *"can't access tty; job control turned off"*) ;;
@@ -130,15 +140,15 @@ setup() {
 
 @test "asynchronous commands retain default SIGINT and SIGQUIT with job control" {
   run_lab "${SCRIPT}" async-traps -m
-  case $(lab_shell_family) in
-    bash | mksh | ksh93)
+  case $(monitor_family) in
+    bash | mksh | ksh93 | upstream-new)
       [ "${status}" -eq 0 ]
       case "${output}" in
         *"sigint=DFL sigquit=DFL"*) ;;
         *) false ;;
       esac
       ;;
-    dash | busybox)
+    upstream-old | debian-patch | busybox)
       # Job control turned off due to missing tty; falls back to ignoring signals
       [ "${status}" -eq 0 ]
       case "${output}" in

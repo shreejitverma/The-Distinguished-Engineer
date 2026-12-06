@@ -28,14 +28,13 @@ kernel_symloop() {
 
 # realpath_impl: which realpath utility is installed (the shell under test does not change it).
 realpath_impl() {
-  local v p r kernel
-  v=$(realpath --version 2>&1 </dev/null) || true
+  local v r kernel
+  v=$("$1" --version 2>&1) || true
   case $v in
     *"GNU coreutils"*) echo gnu ;;
     *uutils*) echo uutils ;;
     *)
-      p=$(command -v realpath) || p=realpath
-      r=$(readlink -f "$p" 2>/dev/null) || r=$p
+      r=$(readlink -f "$1" 2>/dev/null) || r=$1
       case $r in
         *busybox*) echo busybox ;;
         *)
@@ -178,8 +177,10 @@ realpath_impl() {
   mkdir "$FIX/sub"
   ln -s nofile "$FIX/sub/link"
   phys=$(cd -P "$FIX" && pwd -P)
-  run_lab_c 'realpath "$1"' sh "$FIX/sub/link"
-  case $(realpath_impl) in
+  # An absolute path calls the utility even in mksh, which has a realpath builtin.
+  realpath_cmd=$(command -v realpath)
+  run_lab_c '"$1" "$2"' sh "$realpath_cmd" "$FIX/sub/link"
+  case $(realpath_impl "$realpath_cmd") in
     gnu | uutils)
       [ "$status" -eq 0 ]
       [ "$output" = "$phys/sub/nofile" ]

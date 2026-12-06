@@ -244,8 +244,9 @@ DEFAULTS
   out=$("${LAB_SHELL_WORDS[@]}" "$INITSCRIPT" start)
   pid=$(cat "$SVC_RUNDIR/labsvc.pid")
   [ "$out" = "Starting labsvc: pid $pid" ]
-  # $(...) returned only at EOF, which needs every writer, the daemon included, to be gone
-  pid_gone "$pid"
+  # Linux closes the daemon's stdout just before /proc publishes its zombie state.
+  # A one-second poll covers that transition, but cannot cover the three-second sleep.
+  lab_poll 1 pid_gone "$pid"
 }
 
 @test "a daemon with its descriptors redirected lets command substitution return while it runs" {

@@ -105,7 +105,8 @@ dash, BusyBox ash, yash and bash 5.1+ do not touch the disk for short bodies at 
 
 **Where the shell reads from.**
 When the shell's own script comes from standard input, POSIX says the shell "shall not read ahead in such a manner that any characters intended to be read by the invoked command are consumed by the shell" (POSIX.1-2024 XCU sh, STDIN).
-dash and BusyBox ash read ahead; every other shell measured did not (lab, `a command in a script piped to sh`).
+Dash 0.5.12, Apple's dash, and BusyBox ash read ahead.
+Homebrew dash 0.5.13.6 leaves the remaining script for the invoked command, as did the other shells measured in the lab.
 
 ## Numbers and limits
 
@@ -298,7 +299,7 @@ Pipe delivery avoids the filesystem altogether for short bodies in bash 5.1 and 
 - Disk and directory: a shell that uses temporary files fails the redirection when it cannot create one; with `TMPDIR` and `TMPPREFIX` pointing at a missing directory, zsh prints `can't create temp file for here document` and does not run the command, while bash 3.2 and 4.4, ksh93, mksh and posh still succeeded (lab).
 - Blocking: no shell tested blocks when the command ignores a body that is much larger than any pipe (lab, 400000 bytes).
 - Truncation: every shell delivered every byte of 40 to 300000 bytes, so a here-document is safe for big text and unsafe only for performance, because the shell holds the expanded body in memory (lab for the byte counts; the bash, dash, BusyBox ash, yash and zsh sources for the memory).
-- Reading ahead: shells that read ahead on a stdin script (dash, BusyBox ash) change what a stdin consumer sees (lab).
+- Reading ahead: shells that read ahead on a stdin script (dash 0.5.12, Apple's dash, and BusyBox ash) change what a stdin consumer sees (lab).
 - Portability debt: `<<<` is not in POSIX.1-2024 chapter 2 and is a syntax error in dash, posh and BusyBox ash, so `#!/bin/sh` scripts must use `printf '%s\n' "$x" |` or a here-document instead.
 
 ## The principal's view
@@ -426,7 +427,7 @@ See also: [[Pipelines-Subshells-Redirection-and-Process-Substitution]], [[Token-
 ## Further reading
 
 - POSIX.1-2024 XCU 2.7.4 Here-Document, 2.3 Token Recognition and 2.8.1 Consequences of Shell Errors - https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html - the normative text for delimiter, quoting, tab stripping, ordering and error consequences.
-- POSIX.1-2024 `sh`, STDIN - https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html - the no-read-ahead requirement that dash and BusyBox ash do not meet.
+- POSIX.1-2024 `sh`, STDIN - https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html - the no-read-ahead requirement that dash 0.5.12 and BusyBox ash do not meet.
 - POSIX.1-2024 rationale, C.2.7 and C.2.7.4 - https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html - why tilde is not expanded in a body (C.2.7), and why an unterminated document is a mistake (C.2.7.4).
 - bash-5.3 `redir.c` (`here_document_to_fd`, `heredoc_expand`) - https://ftpmirror.gnu.org/bash/bash-5.3.tar.gz - the pipe-or-temporary-file decision and the temporary-file hygiene.
 - dash `src/redir.c` (`openhere`, `sh_pipe`) - https://git.kernel.org/pub/scm/utils/dash/dash.git/tree/src/redir.c - the forked-writer design, and the `memfd_create` path added in 0.5.13 (release tarballs at http://gondor.apana.org.au/~herbert/dash/files/).

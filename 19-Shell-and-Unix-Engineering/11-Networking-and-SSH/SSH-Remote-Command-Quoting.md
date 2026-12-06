@@ -246,7 +246,8 @@ Remote login shells that are not POSIX (measured by hand on 2026-11-28, tcsh 6.2
 
 The lab contains `fakessh.sh`, a model of the two string steps with the shell under test as the remote shell, `sq.sh` with `sq_quote` and `sq_cmd`, probes `printarg.sh`, `showargs.sh`, `roundtrip.sh`, and `nested.sh`, and `ssh-quoting.bats`.
 It uses no network; the real-ssh figures in this note come from a throwaway loopback `sshd` that I started by hand, bounded by a timer, and stopped.
-Simplified excerpt of the join and the remote parse in `fakessh.sh`:
+The model drains finite stdin even if the remote command exits without reading it.
+The excerpt shows the command join and the `-n` path in `fakessh.sh`.
 
 ```sh
 cmd=

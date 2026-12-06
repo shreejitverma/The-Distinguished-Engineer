@@ -48,45 +48,6 @@ parse() {
   [ "$status" -eq 0 ]
 }
 
-# dash_lineage: print which dash the shell under test is, so each dash test can assert one exact value.
-#   upstream-old   upstream dash up to 0.5.12 (Alpine 0.5.12-r*) and Apple's /bin/dash: no \e, no \x, no $'..'
-#   debian-patch   Debian 0.5.12-12 and Ubuntu 24.04 0.5.12-6ubuntu5, with patch 0008: \e only
-#   upstream-new   dash 0.5.13 and later: \e, \x and $'..'
-# The version comes from LAB_DASH_VERSION when set (a hand-built dash, for example 0.5.13.5, or "apple"),
-# otherwise from the package manager that owns the system dash. An unknown dash fails the test
-# instead of being accepted with any outcome.
-dash_lineage() {
-  local word path version=${LAB_DASH_VERSION-}
-  lab_shell_words
-  if [ -z "$version" ]; then
-    word=${LAB_SHELL_WORDS[0]}
-    path=$(command -v "$word") || return 1
-    path=$(readlink -f "$path" 2>/dev/null || printf '%s' "$path")
-    case $(uname -s):$path in
-      Darwin:/bin/dash) version=apple ;;
-      Linux:/usr/bin/dash | Linux:/bin/dash)
-        if command -v dpkg-query >/dev/null 2>&1; then
-          version=$(dpkg-query -W -f='${Version}' dash)
-        elif command -v apk >/dev/null 2>&1; then
-          version=$(apk list -I dash 2>/dev/null)
-          version=${version#dash-}
-          version=${version%% *}
-        fi
-        ;;
-      *) ;;
-    esac
-  fi
-  case $version in
-    apple | 0.5.12 | 0.5.12-r*) printf 'upstream-old\n' ;;
-    0.5.12-6ubuntu5 | 0.5.12-12*) printf 'debian-patch\n' ;;
-    0.5.13* | 0.5.1[4-9]*) printf 'upstream-new\n' ;;
-    *)
-      printf 'unknown dash build "%s": set LAB_DASH_VERSION\n' "$version" >&2
-      return 1
-      ;;
-  esac
-}
-
 @test "the octal spelling of ESC works in every shell and produces byte 0x1b" {
   run_lab "$PROBES" forms
   [ "$status" -eq 0 ]
@@ -103,7 +64,7 @@ dash_lineage() {
     dash)
       # Three dash lineages: upstream up to 0.5.12 and Apple's dash print the two characters,
       # Debian's 0.5.12 patch 0008 adds the escape, and upstream 0.5.13 and later have it.
-      case $(dash_lineage) in
+      case $(lab_dash_lineage) in
         upstream-old) [ "$v" = "5c655a" ] ;;
         debian-patch | upstream-new) [ "$v" = "1b5a" ] ;;
         *) false ;;
@@ -122,7 +83,7 @@ dash_lineage() {
     yash) [ "$v" = "5c7831625a" ] ;;
     dash)
       # dash gained \x together with dollar-single-quote in 0.5.13; Debian's patch adds only \e.
-      case $(dash_lineage) in
+      case $(lab_dash_lineage) in
         upstream-old | debian-patch) [ "$v" = "5c7831625a" ] ;;
         upstream-new) [ "$v" = "1b5a" ] ;;
         *) false ;;
@@ -141,7 +102,7 @@ dash_lineage() {
     posh) [ "$v" = "245c3033335a" ] ;;
     dash)
       # 0.5.13 and later implement it; 0.5.12 (upstream, Debian, Apple) and earlier do not.
-      case $(dash_lineage) in
+      case $(lab_dash_lineage) in
         upstream-old | debian-patch) [ "$v" = "245c3033335a" ] ;;
         upstream-new) [ "$v" = "1b5a" ] ;;
         *) false ;;

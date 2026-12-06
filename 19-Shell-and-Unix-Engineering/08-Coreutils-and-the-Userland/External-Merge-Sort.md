@@ -323,7 +323,8 @@ runs=200 passes=5
 For 10 runs the lab asserts `passes=4` at fan-in 2, `passes=3` at 3, `passes=2` at 9, and `passes=1` at 10.
 
 `probe.sh` interrogates the `sort` on `PATH`; `count-compress.sh` is a pass-through `--compress-program` that logs one `write` per temporary file and one `read` per read-back.
-Captured on this host with `/usr/bin/sort` (`2.3-Apple (201)`) and then GNU 9.12 first on `PATH`; the lab asserts these values per implementation:
+Captured on this host with `/usr/bin/sort` (`2.3-Apple (201)`) and then GNU 9.12 first on `PATH`.
+The lab asserts these values per implementation, and the `longprog` values were recaptured with its two-record fixture.
 
 ```console
 $ ./probe.sh temps 16              # macOS
@@ -341,7 +342,7 @@ victim=overwritten
 $ ./probe.sh temps 16              # GNU, 12 CPUs
 status=0 written=53 read=53 sorted=yes
 $ ./probe.sh longprog              # GNU
-status=0 lines=200
+status=0 lines=2
 $ ./probe.sh inplace               # GNU
 f=a b link=shared mode=-rw-r--r--
 $ ./probe.sh merge-alias           # GNU
@@ -377,7 +378,9 @@ The macOS count follows from the source: `-S 1b` makes every line its own run (2
 
 > [!warning] A long `--compress-program` path silently empties the output on macOS
 > Trigger: `--compress-program` with a path longer than about 116 bytes (deep build or CI workspace paths can exceed this) and enough input to spill.
-> Symptom: the `popen()` command is truncated at `strlen(tmpname) + 126` characters, `sh` reports "No such file or directory", and `sort` exits 0 with zero lines (lab); a missing compressor gives the same silent empty result on macOS, while GNU 9.9 and later warn and continue uncompressed.
+> Symptom: the `popen()` command is truncated at `strlen(tmpname) + 126` characters, `sh` reports "No such file or directory", and the lab measures exit status 0 with zero lines when SIGPIPE is ignored.
+> With the default signal disposition, Apple sort can also terminate on SIGPIPE if the compressor shell exits before the write.
+> A missing compressor can give the same silent empty result on macOS, while GNU 9.9 and later warn and continue uncompressed.
 > Fix: pass a short name found through `PATH` (the lab's `temps` mode does this), check the output line count, or use GNU sort.
 
 > [!warning] Suffix spelling of `-S` differs

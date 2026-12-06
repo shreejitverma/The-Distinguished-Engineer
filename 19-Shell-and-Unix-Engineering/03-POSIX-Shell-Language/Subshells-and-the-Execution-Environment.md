@@ -166,7 +166,7 @@ When entering a subshell created for a command substitution containing only a si
 The same page closes the gap for shells that skip this check: a `trap` listing in a subshell, with no `trap` command with operands run since entry, shall contain the commands associated with each condition immediately before the subshell was entered.
 So POSIX.1-2024 leaves the mechanism open but not the result: `$(trap)` must report the parent's traps.
 GNU Bash, KornShell 93, BusyBox ash, and yash deliver that result, enabling constructs like `saved=$(trap)` to snapshot active signal handlers; BusyBox ash and yash clear the traps but print a remembered copy `(busybox shell/ash.c, forkchild; yash manual, trap)`.
-Conversely, dash 0.5.12, posh, mksh, and zsh reset all caught and exit traps upon subshell entry and print nothing, causing `$(trap)` to return an empty string, as asserted by the lab test "command substitution with single trap command exposes parent traps according to shell implementation", which does not meet that text; dash 0.5.13 and later keep the traps for `$(trap)` (`issimplecmd` in `clear_traps`, `src/trap.c`, not measured here).
+Conversely, dash 0.5.12, posh, mksh, and zsh reset all caught and exit traps upon subshell entry and print nothing, causing `$(trap)` to return an empty string, as asserted by the lab test "command substitution with single trap command exposes parent traps according to shell implementation", which does not meet that text; dash 0.5.13 and later keep the traps for `$(trap)` (`issimplecmd` in `clear_traps`, `src/trap.c`, measured on Homebrew dash 0.5.13.6).
 
 ### 6. Implementation Architectures: Bash, Dash, and ksh93
 

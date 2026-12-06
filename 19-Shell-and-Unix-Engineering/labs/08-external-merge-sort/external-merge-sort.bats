@@ -160,7 +160,7 @@ scrambled() {
   [ "$status" -eq 0 ]
   case $(sort_flavor) in
     apple) [ "$output" = "status=0 lines=0" ] ;;
-    gnu) [ "$output" = "status=0 lines=200" ] ;;
+    gnu) [ "$output" = "status=0 lines=2" ] ;;
     busybox) [ "$output" = "status=2 lines=0" ] ;;
     *) false ;;
   esac

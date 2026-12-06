@@ -77,6 +77,97 @@ lab_shell_version() {
   printf '%s\n' "${version:-n/a}"
 }
 
+# lab_dash_version: identify the dash binary under test by its installation metadata.
+lab_dash_version() {
+  local path real prefix version=${LAB_DASH_VERSION:-}
+  if [ -n "$version" ]; then
+    printf '%s\n' "$version"
+    return
+  fi
+
+  lab_shell_words
+  path=$(command -v "${LAB_SHELL_WORDS[0]}") || path=${LAB_SHELL_WORDS[0]}
+  real=$(readlink -f "$path" 2>/dev/null) || real=$path
+  case $real in
+    */Cellar/dash-shell/*/bin/dash)
+      version=${real%/bin/dash}
+      version=${version##*/}
+      ;;
+    /nix/store/*-dash-*/bin/dash)
+      version=${real%/bin/dash}
+      version=${version##*/}
+      version=${version#*-dash-}
+      ;;
+    /bin/dash | /usr/bin/dash)
+      case $(uname -s) in
+        Darwin) version=apple ;;
+        Linux)
+          if command -v dpkg-query >/dev/null 2>&1; then
+            # shellcheck disable=SC2016 # ${Version} is the dpkg-query format field
+            version=$(dpkg-query -W -f='${Version}' dash 2>/dev/null) || version=
+          elif command -v apk >/dev/null 2>&1; then
+            version=$(apk list -I dash 2>/dev/null) || version=
+            version=${version%% *}
+            version=${version#dash-}
+          fi
+          ;;
+        *) ;;
+      esac
+      ;;
+    *)
+      if command -v brew >/dev/null 2>&1 && prefix=$(brew --prefix) && [ "$path" = "$prefix/bin/dash" ]; then
+        version=$(brew list --versions dash-shell 2>/dev/null) || version=
+        version=${version#dash-shell }
+        case $version in *[[:space:]]*) version= ;; *) ;; esac
+      fi
+      ;;
+  esac
+  if [ -z "$version" ]; then
+    printf 'unknown dash build at "%s": set LAB_DASH_VERSION\n' "$real" >&2
+    return 1
+  fi
+  printf '%s\n' "$version"
+}
+
+# lab_dash_lineage: classify the escape syntax in the version returned by lab_dash_version.
+lab_dash_lineage() {
+  local version major minor patch
+  local release='^([0-9]{1,8})\.([0-9]{1,8})\.([0-9]{1,8})(\.[0-9]+)*'
+  version=$(lab_dash_version) || return 1
+  if [ "$version" = apple ]; then
+    printf 'upstream-old\n'
+  elif [[ $version =~ ^0\.5\.12-[0-9]+([+.~a-zA-Z][+.~a-zA-Z0-9]*)?$ ]]; then
+    printf 'debian-patch\n'
+  elif [[ $version =~ ${release}(-r[0-9]+|_[0-9]+|-[0-9][+.~a-zA-Z0-9]*)?$ ]]; then
+    major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+    if [ "$major" -gt 0 ] || [ "$minor" -gt 5 ] || { [ "$minor" -eq 5 ] && [ "$patch" -ge 13 ]; }; then
+      printf 'upstream-new\n'
+    else
+      printf 'upstream-old\n'
+    fi
+  else
+    printf 'unknown dash build "%s": set LAB_DASH_VERSION\n' "$version" >&2
+    return 1
+  fi
+}
+
+# lab_dash_pipefail: predict support independently of the shell's answer.
+# Debian backported pipefail in 0.5.12-7, after Ubuntu's 0.5.12-6ubuntu5.
+lab_dash_pipefail() {
+  local version lineage
+  version=$(lab_dash_version) || return 1
+  if [[ $version =~ ^0\.5\.12-([0-9]+)([^0-9].*)?$ ]] && [ "${BASH_REMATCH[1]}" -ge 7 ]; then
+    printf 'yes\n'
+    return
+  fi
+  lineage=$(LAB_DASH_VERSION=$version lab_dash_lineage) || return 1
+  case $lineage in
+    upstream-new) printf 'yes\n' ;;
+    upstream-old | debian-patch) printf 'no\n' ;;
+    *) return 1 ;;
+  esac
+}
+
 # lab_awk_flavor [CMD...]: print the implementation behind an awk command (default: awk) as
 # gawk, mawk, onetrue, busybox, or unknown. The shell under test never changes which awk runs,
 # so awk labs assert per-implementation behavior with this instead of lab_shell_family.

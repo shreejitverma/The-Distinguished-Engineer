@@ -15,7 +15,8 @@ if [ "$#" -gt 0 ]; then
 fi
 
 hex() {
-  LC_ALL=C od -An -tx1 | tr -d ' \n'
+  hex_raw=$(LC_ALL=C od -An -tx1) || return
+  printf '%s' "$hex_raw" | tr -d ' \n'
 }
 
 # strip_stream: the usual "remove ANSI" filter: CSI sequences, then OSC strings ended by BEL or ST.
@@ -37,7 +38,8 @@ case $mode in
     v=$(printf '\x1bZ' | hex)
     printf 'hex-escape=%s\n' "$v"
     code="printf %s \$'\\033Z'"
-    v=$(eval "$code" | hex)
+    raw=$(eval "$code")
+    v=$(printf '%s' "$raw" | hex)
     printf 'dollar-quote=%s\n' "$v"
     # shellcheck disable=SC3037 # echo -e is the non-portable spelling under test
     v=$(echo -e '\033Z' | hex)

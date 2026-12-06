@@ -154,6 +154,8 @@ Extensions such as `|&`, `<<<` (here-string), and `((` (arithmetic command) are 
 The same `|&` means different things: in `bash` 4.0+ and `zsh` it is shorthand for `2>&1 |`, while in `ksh93` and `mksh` it starts a co-process, the KornShell meaning the rationale cites (`(POSIX.1-2024 XRAT C.2.3)`).
 `((` is an arithmetic command in `bash`, `ksh93`, `mksh`, and `zsh`, and `<<<` is accepted by those four and by `yash` (measured in the shell matrix, as of 2026-10).
 `dash`, `posh`, and the matrix builds of BusyBox `ash` 1.37 reject both `|&` and `<<<` with a syntax error, `yash` rejects `|&`, and `bash` 3.2 rejects `|&` (measured in the shell matrix, as of 2026-10).
+The lab's ANSI-C token test also verifies that Homebrew dash 0.5.13.6 decodes `$'a\tb'` as three characters with a tab in the middle.
+
 In shells without the arithmetic command (`dash`, `busybox ash`, `yash`, `posh`), `((0))` is tokenized as two `(` operators, the word `0`, and two `)` operators, so it runs nested subshells that try to execute the non-existent utility `0` and exit with status 127 (lab test 3).
 
 ### Line continuation before tokenization
@@ -331,7 +333,8 @@ EOF1
 lineB
 EOF2
 )
-t8_flat=$(printf '%s\n' "${t8_raw}" | tr '\n' ' ' | sed 's/ $//')
+t8_flat=$(printf '%s\n' "${t8_raw}" | tr '\n' ' ')
+t8_flat=${t8_flat% }
 printf '8_here_doc_interleave: <%s>\n' "${t8_flat}"
 ```
 

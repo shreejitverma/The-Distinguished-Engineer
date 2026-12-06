@@ -113,14 +113,19 @@ dots_listed() {
   [ "$output" = "9 args: <-n> <B1> <[x]> <^c> <b.c> <b.h> <dangling> <dir> <sp ace.c>" ]
 }
 
-@test "a caret negates a bracket expression in most shells but is a literal member in dash, mksh, and posh" {
+@test "a caret negates a bracket expression in most shells but is a literal member in older dash, mksh, and posh" {
   expand 'show [^a]*'
   [ "$status" -eq 0 ]
-  case $(lab_shell_family) in
-    dash | mksh | posh)
+  local family
+  family=$(lab_shell_family)
+  if [ "$family" = dash ]; then
+    family=$(lab_dash_lineage) || return 1
+  fi
+  case $family in
+    upstream-old | debian-patch | mksh | posh)
       [ "$output" = "4 args: <^c> <a.c> <a1> <a[b>" ]
       ;;
-    bash | zsh | zsh-sh | yash | busybox | ksh93)
+    bash | zsh | zsh-sh | yash | busybox | ksh93 | upstream-new)
       [ "$output" = "9 args: <-n> <B1> <[x]> <^c> <b.c> <b.h> <dangling> <dir> <sp ace.c>" ]
       ;;
     *) false ;;

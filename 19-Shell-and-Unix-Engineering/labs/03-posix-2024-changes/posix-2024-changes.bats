@@ -4,27 +4,6 @@
 # read -d and EOF exit status, test binary operators (-ef, -nt, <), and cd -e.
 # shellcheck disable=SC2016 # Shell expressions asserted belong to the shell under test
 
-# dash_pipefail: print "supported" or "unsupported" for the dash under test, from an oracle that
-# does not ask dash itself. Upstream dash 0.5.12 rejects `set -o pipefail` (Alpine 3.22 0.5.12-r3,
-# macOS /bin/dash); the Debian package carries a patch that adds it, measured on 0.5.12-12.
-# Debian added the patch in 0.5.12-7 (its changelog), so Ubuntu 24.04 0.5.12-6ubuntu5 lacks it.
-# Any other older dpkg-packaged dash fails the test instead of guessing.
-dash_pipefail() {
-  local version
-  if version=$(dpkg-query -W -f='${Version}' dash 2>/dev/null) && [ -n "$version" ]; then
-    if dpkg --compare-versions "$version" ge 0.5.12-12; then
-      echo supported
-    elif [ "$version" = 0.5.12-6ubuntu5 ]; then
-      echo unsupported
-    else
-      echo "unmeasured Debian dash $version" >&2
-      echo unmeasured
-    fi
-  else
-    echo unsupported
-  fi
-}
-
 setup() {
   load ../lib/lab
   PROBE="$BATS_TEST_DIRNAME/posix-probe.sh"
@@ -37,9 +16,9 @@ setup() {
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     dash)
-      case $(dash_pipefail) in
-        supported) [ "$output" = "default=0 pipefail=2" ] ;;
-        unsupported) [ "$output" = "default=0 pipefail=unsupported" ] ;;
+      case $(lab_dash_pipefail) in
+        yes) [ "$output" = "default=0 pipefail=2" ] ;;
+        no) [ "$output" = "default=0 pipefail=unsupported" ] ;;
         *) false ;;
       esac
       ;;
@@ -60,9 +39,9 @@ setup() {
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     dash)
-      case $(dash_pipefail) in
-        supported) [ "$output" = "pipefail_rightmost=7" ] ;;
-        unsupported) [ "$output" = "pipefail_rightmost=unsupported" ] ;;
+      case $(lab_dash_pipefail) in
+        yes) [ "$output" = "pipefail_rightmost=7" ] ;;
+        no) [ "$output" = "pipefail_rightmost=unsupported" ] ;;
         *) false ;;
       esac
       ;;
@@ -86,9 +65,9 @@ setup() {
       [ "$output" = "sigpipe_status=unsupported" ]
       ;;
     dash)
-      case $(dash_pipefail) in
-        supported) [ "$output" = "sigpipe_status=141" ] ;;
-        unsupported) [ "$output" = "sigpipe_status=unsupported" ] ;;
+      case $(lab_dash_pipefail) in
+        yes) [ "$output" = "sigpipe_status=141" ] ;;
+        no) [ "$output" = "sigpipe_status=unsupported" ] ;;
         *) false ;;
       esac
       ;;
@@ -127,8 +106,14 @@ setup() {
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     dash)
-      # dash 0.5.12 parses $ and '...' separately, so the dollar stays and no escape is decoded
-      [ "$output" = 'data=<$hello\tworld\n>' ]
+      case $(lab_dash_lineage) in
+        upstream-old | debian-patch) [ "$output" = 'data=<$hello\tworld\n>' ] ;;
+        upstream-new)
+          [ "${lines[0]}" = 'data=<hello	world' ]
+          [ "${lines[1]}" = '>' ]
+          ;;
+        *) false ;;
+      esac
       ;;
     posh)
       [ "$output" = 'data=<$hello\tworld\n>' ]
@@ -292,9 +277,9 @@ setup() {
       [ "$output" = "default_code=0" ]
       ;;
     dash)
-      case $(dash_pipefail) in
-        supported) [ "$output" = "pipefail_code=42" ] ;;
-        unsupported) [ "$output" = "default_code=0" ] ;;
+      case $(lab_dash_pipefail) in
+        yes) [ "$output" = "pipefail_code=42" ] ;;
+        no) [ "$output" = "default_code=0" ] ;;
         *) false ;;
       esac
       ;;

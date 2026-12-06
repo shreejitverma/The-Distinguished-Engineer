@@ -63,13 +63,18 @@ setup() {
 @test "dollar single quotes ANSI-C escape tokenization" {
   # shellcheck disable=SC2016 # literal $'\\t' construct tested by shell under test
   run_lab_c 'printf "%s\n" $'"'"'a\tb'"'"''
-  case $(lab_shell_family) in
-    dash | posh)
+  local family
+  family=$(lab_shell_family)
+  if [ "$family" = dash ]; then
+    family=$(lab_dash_lineage) || return 1
+  fi
+  case $family in
+    upstream-old | debian-patch | posh)
       [ "$status" -eq 0 ]
       # shellcheck disable=SC2016 # literal dollar string verification
       [ "$output" = '$a\tb' ]
       ;;
-    bash | ksh93 | mksh | yash | busybox | zsh | zsh-sh)
+    bash | ksh93 | mksh | yash | busybox | zsh | zsh-sh | upstream-new)
       [ "$status" -eq 0 ]
       tab=$(printf '\t')
       [ "$output" = "a${tab}b" ]

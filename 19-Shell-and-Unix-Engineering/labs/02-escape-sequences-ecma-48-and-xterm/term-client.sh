@@ -48,7 +48,9 @@ case $mode in
     printf '\033[21t'
     read_until "\\"
     stty "$saved"
-    hex=$(printf '%s' "$reply" | od -An -tx1 | tr -s ' \n' ' ')
+    od_out=$(printf '%s' "$reply" | od -An -tx1)
+    hex=
+    [ -z "$od_out" ] || hex=$(printf '%s\n' "$od_out" | tr -s ' \n' ' ')
     printf 'reply-hex=%s\n' "$hex"
     ;;
   *)
