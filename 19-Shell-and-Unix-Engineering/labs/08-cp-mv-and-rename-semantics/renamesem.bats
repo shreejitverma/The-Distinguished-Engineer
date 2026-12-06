@@ -35,6 +35,18 @@ gnu_minor() {
   echo $((major * 100 + minor))
 }
 
+# debian_cp_n: succeed when cp carries Debian's revert of the 9.2 cp -n change (coreutils 9.4-3,
+# Debian #1058752, inherited by Ubuntu 24.04): cp -n skips with status 0 and warns that the behavior
+# of -n "is non-portable", while mv -n keeps the upstream status 1.
+debian_cp_n() {
+  local d="$BATS_TEST_TMPDIR/cpn" err
+  mkdir -p "$d"
+  printf A >"$d/a"
+  printf B >"$d/b"
+  err=$(cp -n "$d/a" "$d/b" 2>&1) || true
+  [[ $err == *"behavior of -n is non-portable"* ]]
+}
+
 # build_probe: compile rename_probe.c into the test directory and print its path.
 build_probe() {
   "${CC:-cc}" -Wall -Wextra -Werror -o "$BATS_TEST_TMPDIR/rename_probe" \
@@ -194,7 +206,11 @@ build_probe() {
     gnu)
       v=$(gnu_minor)
       if [ "$v" -ge 902 ] && [ "$v" -le 904 ]; then
-        [ "$output" = "mv_rc=1 cp_rc=1 b=B a=yes" ]
+        if debian_cp_n; then
+          [ "$output" = "mv_rc=1 cp_rc=0 b=B a=yes" ]
+        else
+          [ "$output" = "mv_rc=1 cp_rc=1 b=B a=yes" ]
+        fi
       else
         [ "$output" = "mv_rc=0 cp_rc=0 b=B a=yes" ]
       fi

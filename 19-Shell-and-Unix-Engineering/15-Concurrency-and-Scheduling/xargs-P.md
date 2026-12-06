@@ -191,6 +191,7 @@ Because signal handlers are registered with `sa_flags = SA_RESTART` (findutils 4
 Consequently, sending `SIGUSR1` to a fully occupied pool does not immediately spawn a new worker at the instant of signal delivery; rather, the increased ceiling takes effect when the next running child completes and returns control to the scheduling loop.
 Reducing the pool with `SIGUSR2` never terminates running workers; `xargs` simply delays spawning new jobs until natural completions reduce `procs_executing` below the new lower limit.
 In GNU findutils versions from 4.5.9 (2010-04-29, the release whose NEWS introduced the resize signals) through 4.9.0, these handlers were installed unconditionally even without `-P`, preventing `SIGUSR1` from terminating serial `xargs`.
+Those releases also installed them with `sa_flags = 0`, not `SA_RESTART` (findutils 4.9.0 `main`), so the signal makes the blocked `waitpid` fail with `EINTR`, `wait_for_proc` stops waiting, and the raised ceiling takes effect at once: in Ubuntu 24.04's 4.9.0 the lab measured two jobs running one second after `SIGUSR1` on a `-P 1` pool of three-second jobs, and a serial `xargs` without `-P` grew to two concurrent jobs (CI-host replica, 2026-12).
 Findutils 4.10.0 (released 2024-06-01) corrected this bug by setting `catch_usr_signals = true` only when `-P` is explicitly passed; its NEWS calls the change an improvement in POSIX compliance.
 On BSD, macOS, and BusyBox, `SIGUSR1` and `SIGUSR2` are not caught (neither source tree mentions them); sending either signal immediately terminates `xargs` via default signal disposition (macOS `xargs -P 2` measured exit status 158, which is 128 + `SIGUSR1` 30, as of 2026-11).
 
@@ -225,7 +226,7 @@ Because `-P` is not standardized by POSIX, options, limits, and runtime behavior
 | Environment / Utility | `-P N` Support | `-P 0` Behavior | Signal Resize (`SIGUSR1/2`) | `--process-slot-var` | Failure Exit Codes | Shell Function Exec |
 |---|---|---|---|---|---|---|
 | POSIX.1-2024 `xargs` | Not supported | Not supported | Not supported | Not supported | 1-125, 126, 127 | N/A (Standard binary) |
-| GNU findutils `xargs` | Supported | Unlimited (no `xargs` cap) | Supported (`SA_RESTART`) | Supported | 123, 124, 125, 126, 127 | Requires `bash` `export -f` |
+| GNU findutils `xargs` | Supported | Unlimited (no `xargs` cap) | Supported (`SA_RESTART` from 4.10.0; before it the raise acts at once, even without `-P`) | Supported | 123, 124, 125, 126, 127 | Requires `bash` `export -f` |
 | macOS Darwin `xargs` | Supported | Clamped to `RLIMIT_NPROC` | Fatal (Kills xargs) | Not supported | 1, 126, 127 | Requires `bash` `export -f` |
 | FreeBSD `xargs` | Supported | Clamped to `RLIMIT_NPROC` | Fatal (Kills xargs) | Not supported | 1, 126, 127 | Requires `bash` `export -f` |
 | OpenBSD `xargs` | Supported | Rejects as error | Fatal (Kills xargs) | Not supported | 123, 124, 125, 126, 127 | Requires `bash` `export -f` |
@@ -275,9 +276,10 @@ if [ "$jobs" = default ]; then
 else
   set -- -P "$jobs" -n 1
 fi
-seq 1 "$n" | "$x" "$@" "$here/peak_worker.sh" "$dir" "$secs"
+seq 1 "$n" >"$dir/items"
+"$x" "$@" "$here/peak_worker.sh" "$dir" "$secs" <"$dir/items"
 rc=$?
-peak=$(sort -n "$dir/peak.log" | tail -n 1)
+peak=$(awk 'NR == 1 || $1 > max { max = $1 } END { if (NR) print max }' "$dir/peak.log")
 count=$(wc -l <"$dir/peak.log")
 printf 'peak=%s invocations=%s status=%s\n' "$peak" "$((count))" "$rc"
 ```

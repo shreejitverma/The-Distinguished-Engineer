@@ -217,6 +217,7 @@ The source demonstrates several non-obvious engineering invariants:
 1. By default, `--retry <n>` retries timeouts (exit code 28, plus `CURLE_FTP_ACCEPT_TIMEOUT`, exit code 12), DNS resolution failures (exit codes 5 and 6), and specific HTTP response codes (408, 429, 500, 502, 503, 504, 522, 524) on `http` and `https` URLs; the unexcerpted rest of `retrycheck()` also treats every FTP 4xx reply as transient (`man curl`, `--retry`).
 It does not retry client errors such as 400, 401, 403, 404, or 405.
 Lab test 3 shows two HTTP 503 replies retried into a final 200, and lab test 4 shows an HTTP 500 retried once (`%{num_retries}` is 1) even without `--fail`.
+A retry first throws away the body already written, by `ftruncate(2)` on the output; before curl 8.14.0 that happened for any output, and `/dev/null` refuses it, so `curl -s --retry 1 -o /dev/null URL` against a server that answers 500 stops with 23 (`CURLE_WRITE_ERROR`, "Failed to truncate file") instead of 0; 8.14.0 truncates only regular files ("tool_operate: when retrying, only truncate regular files", RELEASE-NOTES), and test 4 asserts both sides (status 23 measured with Ubuntu 24.04's curl 8.5.0 in the CI-host replica, 2026-12).
 2. A connection refused event (`ECONNREFUSED`, exit code 7) is rejected as non-transient by default.
 If a backend service is restarting and its TCP port is closed, `curl --retry 5` exits immediately on the first attempt with status 7 (lab test 1: status 7 with `%{num_retries}` 0 under `--retry 2`).
 Retrying on a closed port requires the explicit addition of `--retry-connrefused` (added in curl 7.52.0, `docs/options-in-versions`; lab test 2: `%{num_retries}` 2).
@@ -358,7 +359,8 @@ The operational boundaries, timing defaults, and implementation limits of `curl`
 | `--retry-all-errors` introduced | curl 7.71.0 (2020-06-24) | CLI feature | `man curl`; releases page |
 | `--fail-with-body` introduced | curl 7.76.0 (2021-03-31) | CLI feature | `man curl`; releases page |
 | `%{exitcode}` in `--write-out` | curl 7.75.0 (2021-02-03) | Telemetry feature | `man curl`, `--write-out`; releases page |
-| `%{num_retries}` in `--write-out` | curl 8.9.0 (2024-07-24) | Telemetry feature | `man curl`, `--write-out`; releases page (lab tests 1, 2, 4) |
+| Retry with a non-regular `-o` (`/dev/null`) after a body was written | exit 23 before curl 8.14.0, 0 from 8.14.0 | Tool bug fix | RELEASE-NOTES 8.14.0; lab test 4 |
+| `%{num_retries}` in `--write-out` | curl 8.9.0 (2024-07-24); older curl prints "unknown --write-out variable" and nothing | Telemetry feature | `man curl`, `--write-out`; releases page; Ubuntu 24.04's curl 8.5.0 (CI-host replica) (lab tests 1, 2, 4) |
 | Sub-second decimal `--retry-delay` | curl 8.16.0 (2025-09-10) | CLI feature | `man curl`, `--retry-delay`; releases page |
 
 ## Portability
@@ -401,10 +403,13 @@ probe_safe_download() {
   dest_base=$(basename "$dest")
   tmp="$dest_dir/.tmp.$$.$dest_base"
 
+  # Plain --help lists only a few options since curl 7.73.0; --help all lists every one.
   fail_flag="-f"
-  if curl --help 2>&1 | grep -q -- '--fail-with-body'; then
-    fail_flag="--fail-with-body"
-  fi
+  help=$(curl --help all 2>&1) || help=
+  case $help in
+    *--fail-with-body*) fail_flag="--fail-with-body" ;;
+    *) ;;
+  esac
 
   set +e
   curl -s -S \
@@ -421,7 +426,8 @@ probe_safe_download() {
 
   if [ "$curl_status" -eq 0 ] && [ -s "$tmp" ]; then
     mv "$tmp" "$dest"
-    bytes=$(wc -c <"$dest" | tr -d ' ')
+    bytes=$(wc -c <"$dest")
+    bytes=$((bytes)) # BSD wc pads the count with spaces
     printf 'download:success bytes:%s\n' "$bytes"
     return 0
   fi
@@ -432,7 +438,7 @@ probe_safe_download() {
 }
 ```
 
-Running the Bats test harness against our native C mock server (macOS `/bin/sh`, curl 8.22.0, 2026-11) passes all nine tests; tests 1, 2, and 4 read `%{num_retries}`, so they prove the retry count and not only the exit status, while test 9 runs `(exit 22)` and asserts that `$?` is captured as 22 under each shell family:
+Running the Bats test harness against our native C mock server (macOS `/bin/sh`, curl 8.22.0, 2026-11) passes all nine tests; tests 1, 2, and 4 read `%{num_retries}`, so they prove the retry count and not only the exit status (on a curl older than 8.9.0, such as Ubuntu 24.04's 8.5.0, the probe counts the `Warning: Problem ... retries left.` lines curl prints once per retry instead, after checking that the variable is unknown), while test 9 runs `(exit 22)` and asserts that `$?` is captured as 22 under each shell family:
 
 ```
 1..9

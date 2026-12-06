@@ -20,8 +20,9 @@ exec 2>/dev/null
 # The script also runs under native zsh, so it avoids the names zsh reserves (status) and globs
 # that may match nothing (zsh stops such a command with "no matches found").
 count_runs() {
-  n=$(find "$dir" -name 'run.*' | wc -l)
-  echo "$((n))"
+  # one dot per running job, so ${#n} is the count
+  n=$(find "$dir" -name 'run.*' -exec printf . \;)
+  echo "${#n}"
 }
 
 wait_runs() {
@@ -90,9 +91,11 @@ while [ "$running" -gt 0 ] && [ "$tries" -gt 0 ]; do
   running=$(count_runs)
 done
 
-peak=$(sort -n "$dir/peak.log" | tail -n 1)
+peak=$(awk 'NR == 1 || $1 > max { max = $1 } END { if (NR) print max }' "$dir/peak.log")
 if [ "$mode" = shrink ]; then
-  late=$(tail -n +4 "$dir/peak.log" | sort -u | tr '\n' ',')
+  tail -n +4 "$dir/peak.log" >"$dir/late.log"
+  sort -u -o "$dir/late.log" "$dir/late.log"
+  late=$(tr '\n' ',' <"$dir/late.log")
   printf 'killed=%s peak=%s late=%s\n' "$killed" "$peak" "$late"
 elif [ "$mode" = lazy ]; then
   printf 'killed=%s peak=%s running=%s\n' "$killed" "$peak" "$mid"

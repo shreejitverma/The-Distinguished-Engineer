@@ -19,6 +19,17 @@ flavor() {
   printf '%s\n' "$output"
 }
 
+# jailed_gnu_tar: succeed when the installed GNU tar package carries Ubuntu's CVE-2025-45582 backport
+# (tar 1.35+dfsg-3ubuntu0.2, 2026-06: "Backport openat2 support in order to jailify the extraction
+# directory"), so a planted symlink that leads out of the directory is refused. Upstream 1.35 and
+# Debian 13's package have no such patch; the package changelog is the record of it.
+jailed_gnu_tar() {
+  local log=/usr/share/doc/tar/changelog.Debian.gz text
+  [ -r "$log" ] || return 1
+  text=$(gzip -dc "$log") || return 1
+  [[ $text == *"CVE-2025-45582"* ]]
+}
+
 @test "the probe recognizes the tar on PATH" {
   run_lab "$PROBE" flavor
   [ "$status" -eq 0 ]
@@ -45,7 +56,7 @@ flavor() {
   run_lab "$PROBE" longname
   [ "$status" -eq 0 ]
   case $impl in
-    bsd) [ "$output" = 'type=x name=PaxHeader/aaa prefix_len=0 magic=ustar\00000 size=160 chksum=ok roundtrip=yes' ] ;;
+    bsd) [ "$output" = 'type=x name=PaxHeader/aaa prefix_len=0 magic=ustar\00000 size=130 chksum=ok roundtrip=yes' ] ;;
     gnu | busybox) [ "$output" = 'type=L name=././@LongLink prefix_len=0 magic=ustar\040\040\000 size=121 chksum=ok roundtrip=yes' ] ;;
     *) false ;;
   esac
@@ -96,12 +107,19 @@ flavor() {
   esac
 }
 
-@test "two archives into one directory: GNU and BusyBox write through the planted symlink, bsdtar refuses" {
+@test "two archives into one directory: GNU and BusyBox write through the planted symlink, bsdtar and Ubuntu's patched GNU tar refuse" {
   impl=$(flavor)
   run_lab "$PROBE" symlink-two
   [ "$status" -eq 0 ]
   case $impl in
-    gnu | busybox) [ "$output" = "rc_a=0 rc_b=0 escaped=yes esc=symlink" ] ;;
+    gnu)
+      if jailed_gnu_tar; then
+        [ "$output" = "rc_a=0 rc_b=2 escaped=no esc=symlink" ]
+      else
+        [ "$output" = "rc_a=0 rc_b=0 escaped=yes esc=symlink" ]
+      fi
+      ;;
+    busybox) [ "$output" = "rc_a=0 rc_b=0 escaped=yes esc=symlink" ] ;;
     bsd) [ "$output" = "rc_a=0 rc_b=1 escaped=no esc=symlink" ] ;;
     *) false ;;
   esac

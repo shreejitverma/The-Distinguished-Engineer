@@ -130,6 +130,7 @@ Its life cycle is init, open, transfer, and closing (man page, DESCRIPTION): the
 
 In `socat.c` (1.8.1.3, built and run for this note) the loop calls `xiopoll(fds, 4, to)` with `to` set to the closing timeout once `closing >= 1` and to the total-inactivity timeout otherwise.
 When a read returns 0, it logs the notice "socket 1 (fd N) is at EOF" and calls `xioshutdown(sock2, SHUT_WR)`.
+The log text itself changed in 1.8.0.3, which "reworked and harmonized ipapp client addresses" (`CHANGES`): with `-d -d` a refused `TCP:127.0.0.1:PORT` now logs `N opening connection to 127.0.0.1:PORT` and `E TCP:127.0.0.1:PORT: Connection refused`, while 1.8.0.0 (Ubuntu 24.04) logs the resolved socket address, `N opening connection to AF=2 127.0.0.1:PORT`, and the failed call, `E connect(5, AF=2 127.0.0.1:PORT, 16): Connection refused` (CI-host replica, 2026-12); the lab's log test asserts each form by `socat -V`.
 `xioshutdown()` (`xioshutdown.c`) switches on the address's `howtoshut`: `XIOSHUT_NONE` returns 0 without doing anything, `XIOSHUT_CLOSE` calls `close`, `XIOSHUT_DOWN` calls `shutdown(fd, how)`, and `XIOSHUT_NULL` writes a zero-length packet (the datagram case).
 The man page names the matching address options `shut-none`, `shut-close`, `shut-down`, and `shut-null`; since 1.8.1.0 UDP addresses default to `shut-null`, and `null-eof` on the receiver turns an empty datagram into EOF.
 

@@ -39,11 +39,14 @@ wait_for_delay() {
   printf '%s\n' "$wf_d"
 }
 
-# wait_for_seed ATTEMPT: a seed that differs per process and per attempt, so that clients
-# started in the same second do not draw the same jitter.
+# wait_for_seed ATTEMPT [PID]: a seed that differs per process and per attempt, so that clients
+# started in the same second do not draw the same jitter. PID defaults to this shell's $$.
+# awk does the sum in double precision: mksh's arithmetic is 32-bit signed, so in the shell the
+# epoch second plus a PID above about 44000 times 7919 wraps negative, and a negative seed makes
+# some awks (Debian 13's mawk on arm64) draw one value for every attempt.
 wait_for_seed() {
   wf_now=$(date +%s)
-  echo $(((wf_now + $$ * 7919 + $1 * 104729) % 2147483647))
+  awk -v now="$wf_now" -v pid="${2:-$$}" -v n="$1" 'BEGIN { printf "%d\n", (now + pid * 7919 + n * 104729) % 2147483647 }'
 }
 
 wait_for_stop() {

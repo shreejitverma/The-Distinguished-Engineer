@@ -4,6 +4,7 @@
 #
 #   tlslab.sh openssl-path                 print the OpenSSL 3.x or 4.x binary the lab uses
 #   tlslab.sh openssl-version              print its version number, for example 3.5.9
+#   tlslab.sh errstr CODE...               print the library's text for packed error codes (openssl errstr)
 #   tlslab.sh build DIR                    compile labtool.c into DIR/labtool
 #   tlslab.sh pki DIR                      create ca, int, leaf, other, leaf2 and client credentials
 #   tlslab.sh serve DIR NAME [S_SERVER...] start an s_server on 127.0.0.1, print its port
@@ -155,6 +156,7 @@ cmd_probe() {
   host=${TLS_PROBE_HOST:-127.0.0.1}
   hold=${HOLD:-0}
   if [ "$hold" -gt 0 ]; then
+    # shellcheck disable=SC2312 # the feeder's status is irrelevant: the pipeline reports s_client's, as documented above
     {
       printf '%b' "${INPUT-}"
       /bin/sleep "$hold"
@@ -172,7 +174,7 @@ fetch_pem() {
     printf 'tlslab: no certificate received from port %s\n' "$port" >&2
     return 3
   fi
-  sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p' "$out.raw" | sed '/END CERTIFICATE/q' >"$out"
+  awk '/BEGIN CERTIFICATE/ { on = 1 } on { print } on && /END CERTIFICATE/ { exit }' "$out.raw" >"$out"
 }
 
 # expires-within: x509 -checkend exits 1 both for "will expire" and for unreadable input, so the
@@ -187,14 +189,14 @@ cmd_expires_within() {
 cmd_split_chain() {
   dir=$1 port=$2 outdir=$3
   mkdir -p "$outdir"
-  "$dir/labtool" bounded 20 "$OSSL" s_client -connect "127.0.0.1:$port" -showcerts </dev/null 2>/dev/null \
-    | awk -v out="$outdir" '
+  "$dir/labtool" bounded 20 "$OSSL" s_client -connect "127.0.0.1:$port" -showcerts </dev/null >"$dir/chain.raw" 2>/dev/null
+  awk -v out="$outdir" '
       /^Certificate chain/ { inchain = 1 }
       /^Server certificate/ { inchain = 0 }
       inchain && /-----BEGIN CERTIFICATE-----/ { f = sprintf("%s/cert-%d.pem", out, n++); keep = 1 }
       inchain && keep { print > f }
       inchain && /-----END CERTIFICATE-----/ { keep = 0; close(f) }
-      END { printf "%d\n", n }'
+      END { printf "%d\n", n }' "$dir/chain.raw"
 }
 
 usage() {
@@ -205,7 +207,12 @@ sub=${1-}
 [ "$#" -gt 0 ] && shift
 case $sub in
   openssl-path) printf '%s\n' "$OSSL" ;;
-  openssl-version) "$OSSL" version | awk '{ print $2 }' ;;
+  openssl-version)
+    v=$("$OSSL" version) || exit 1
+    v=${v#* }
+    printf '%s\n' "${v%% *}"
+    ;;
+  errstr) "$OSSL" errstr "$@" ;;
   build) cmd_build "$@" ;;
   pki) cmd_pki "$@" ;;
   serve) cmd_serve "$@" ;;

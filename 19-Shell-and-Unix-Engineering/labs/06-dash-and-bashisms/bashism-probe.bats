@@ -247,9 +247,11 @@ echo "$LINENO"'
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     dash)
-      # Debian configures its dash with --disable-lineno, so $LINENO expands empty there.
-      column=$(pin_column)
-      if [ "$column" = dash12deb ]; then [ -z "$output" ]; else [ "$output" = 2 ]; fi
+      # Debian's packaging configures dash with --disable-lineno, so $LINENO expands empty in every
+      # Debian-packaged dash, including Ubuntu 24.04's 0.5.12-6ubuntu5, which predates the pipefail
+      # backport and so falls in the dash12 column: the packaging lineage decides, not the column.
+      lineage=$(lab_dash_lineage)
+      if [ "$lineage" = debian-patch ]; then [ -z "$output" ]; else [ "$output" = 2 ]; fi
       ;;
     zsh | zsh-sh | ksh93 | yash) [ "$output" = 2 ] ;;
     bash)

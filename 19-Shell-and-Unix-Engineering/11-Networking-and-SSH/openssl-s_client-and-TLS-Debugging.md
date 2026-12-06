@@ -197,6 +197,7 @@ The ones the lab provokes, all measured:
 | TLS 1.3 server requiring a client certificate, none sent | 116 | `tlsv13 alert certificate required` |
 | TLS 1.2 server requiring a client certificate, none sent | 40 | `ssl/tls alert handshake failure` |
 
+The text comes from the library's error table, which named reason 1120 (alert 120 received) only from 3.0.16 and 3.4.0 (`include/openssl/sslerr.h`); Ubuntu 24.04's 3.0.13 prints `ssl3_read_bytes:reason(1120)` before the same `SSL alert number 120`, and `openssl errstr 0A000460` shows which text a given library has (CI-host replica, 2026-12).
 RFC 7301 section 3.2 and RFC 8446 section 6.2 define the 120 case: a server that supports none of the offered protocols sends the fatal `no_application_protocol` alert.
 An error with no `SSL alert number` was raised locally: for example `-tls1_1` at the default security level fails with `no protocols available` before a single packet leaves (3.5.9 and 4.1.0, hand run).
 `unexpected eof while reading` (code 0A000126) means the peer closed the TCP connection without a `close_notify`.
@@ -213,7 +214,7 @@ The cost of `-ign_eof` is that EOF on stdin no longer ends the run, so a server 
 
 The lab shows the command eating bytes.
 Against `s_server -rev` (which echoes each line reversed), `{ printf 'QUIT\r\n'; sleep 2; } | openssl s_client ...` prints `DONE` and the server never receives the line, because the leading `Q` is a command; adding `-nocommands` makes the server answer `TIUQ` (measured, 3.5.9).
-A leading `R` prints `RENEGOTIATING` and `ERROR` on a TLS 1.3 connection (measured), and the same run prints `This TLS version forbids renegotiation`; TLS 1.3's post-handshake messages are `NewSessionTicket`, post-handshake authentication, and `KeyUpdate` (RFC 8446 sections 4.6.1 to 4.6.3).
+A leading `R` prints `RENEGOTIATING` and `ERROR` on a TLS 1.3 connection (measured), and the same run prints `This TLS version forbids renegotiation`; `ERROR` comes from the stdin command processor that 3.2 added, and before it s_client ignores what `SSL_renegotiate` returns, so 3.0.13 prints `RENEGOTIATING`, then only the queued `can_renegotiate:wrong ssl version` error, and keeps the session (`apps/s_client.c`; CI-host replica, 2026-12); TLS 1.3's post-handshake messages are `NewSessionTicket`, post-handshake authentication, and `KeyUpdate` (RFC 8446 sections 4.6.1 to 4.6.3).
 
 ### TLS 1.3 after the handshake
 
@@ -335,7 +336,7 @@ TLS library and version, for `s_client` itself:
 Evidence: lab runs and hand runs on 2026-11-28; LibreSSL rows are hand runs of `/usr/bin/openssl` and the OpenBSD manual.
 The lab refuses LibreSSL by design: `tlslab.sh` looks for OpenSSL 3.x or 4.x (`OPENSSL` overrides) and fails loudly otherwise.
 The manual's history section adds: `-engine` removed in 4.0; `-enable_client_rpk`, `-enable_server_rpk`, `-no_rx_cert_comp`, `-no_tx_cert_comp`, `-tfo` added in 3.2; `-ocsp_check_leaf` and `-ocsp_check_all` added in 3.6; the `-ech_*` options and `-expected-rpks` added in 4.0.
-No OpenSSL 3.0.x build was run here: the lab branches on `openssl version` for the key-share test and is otherwise written for the 3.0 output, so every value above is from 3.5.9 or 4.1.0 and the 3.0.x behavior is untested.
+OpenSSL 3.0.x was run once, in the CI-host replica (Ubuntu 24.04, 3.0.13, 2026-12): two tests differ there, the alert 120 text and the `R` command, and the lab asserts each per library, by `openssl errstr` and by version; the other values above are from 3.5.9 or 4.1.0.
 
 ## Worked example
 

@@ -165,13 +165,23 @@ lacks() {
 }
 
 @test "ALPN: a shared protocol is selected, and no overlap is alert 120" {
+  # 0A000460 packs ERR_LIB_SSL with reason 1120, the received alert 120. The text for it is in the error
+  # table only from OpenSSL 3.0.16 and 3.4.0 (include/openssl/sslerr.h); an older library such as
+  # Ubuntu 24.04's 3.0.13 prints the bare "reason(1120)". errstr asks the library the lab runs.
+  run_lab "$LAB" errstr 0A000460
+  [ "$status" -eq 0 ]
+  alert120=$output
   serve a -naccept 3 -www -alpn h2,http/1.1
   probe -CAfile "$DIR/ca.pem" -alpn http/1.1
   has '^ALPN protocol: http/1.1$'
   probe -CAfile "$DIR/ca.pem" -alpn foo
   [ "$status" -eq 1 ]
   has 'SSL alert number 120$'
-  has 'no application protocol'
+  case $alert120 in
+    *"no application protocol"*) has 'no application protocol' ;;
+    *"reason(1120)"*) has 'reason\(1120\)' ;;
+    *) false ;;
+  esac
   probe -CAfile "$DIR/ca.pem"
   has '^No ALPN negotiated$'
 }
@@ -244,7 +254,17 @@ lacks() {
   probe -CAfile "$DIR/ca.pem" -tls1_3
   unset HOLD INPUT
   has '^RENEGOTIATING$'
-  has '^ERROR$'
+  case $OSSL_VERSION in
+    # Before 3.2 s_client ignores what SSL_renegotiate returns: the refusal reaches the output only
+    # through the error queue (apps/s_client.c, 3.0.13), and the session goes on.
+    3.[01].*)
+      has 'can_renegotiate:wrong ssl version'
+      lacks '^ERROR$'
+      ;;
+    # 3.2 moved the stdin commands into a processor that prints ERROR and shuts down on failure.
+    3.* | 4.*) has '^ERROR$' ;;
+    *) false ;;
+  esac
 }
 
 @test "-sess_out saves a TLS 1.3 session only from a ticket that arrives before s_client leaves, a TLS 1.2 one at once" {

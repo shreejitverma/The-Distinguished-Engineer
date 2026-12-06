@@ -300,11 +300,13 @@ EOF
       big) n=3000000 ;;
       *) bad_variant ;;
     esac
+    head -c "$n" /dev/zero >zeros
     {
       printf 'all:\n\t@: '
-      head -c "$n" /dev/zero | tr '\0' x
+      tr '\0' x <zeros
       printf '; echo line-ran-%s\n' "$n"
     } >Makefile
+    rm -f zeros
     run_make
     arg_max=$(getconf ARG_MAX)
     printf 'arg_max=%s\n' "$arg_max"

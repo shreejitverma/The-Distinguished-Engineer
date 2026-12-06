@@ -37,8 +37,31 @@ onetrue_date() {
   printf '%s\n' "${banner:0:8}"
 }
 
-@test "rand() without srand() repeats in gawk, the one true awk, BusyBox, and Debian 13 mawk 20250131; other mawk builds seed from the clock" {
-  local a flavor banner
+# mawk_info AWK...: print what `mawk -W version` reports: the banner ("mawk 1.3.4 20240123") and the
+# "random-funcs:" line naming the generator the build uses.
+mawk_info() {
+  "$@" -W version 2>&1 </dev/null || true
+}
+
+# mawk_date AWK...: print the snapshot date of a mawk ("mawk 1.3.4 20240123" -> 20240123).
+mawk_date() {
+  local info
+  info=$(mawk_info "$@")
+  info=${info%%$'\n'*}
+  printf '%s\n' "${info##* }"
+}
+
+# mawk_arc4random AWK...: succeed when the mawk draws rand() from arc4random, which takes no seed, so
+# srand(n) is recorded but changes nothing. configure picked it up wherever libc has it (glibc 2.36+)
+# until 20240716 made it opt-in (Debian #1075717); Ubuntu 24.04's 20240123 build uses it.
+mawk_arc4random() {
+  local info
+  info=$(mawk_info "$@")
+  [[ $info == *"random-funcs:"*arc4random* ]]
+}
+
+@test "rand() without srand() repeats in gawk, the one true awk, BusyBox, and Debian 13 mawk 20250131; other mawk builds seed from the clock or cannot be seeded" {
+  local a flavor date
   for a in "${AWKS[@]}"; do
     # shellcheck disable=SC2086,SC2248 # split a multi-word command such as "busybox awk"
     flavor=$(lab_awk_flavor $a)
@@ -49,8 +72,12 @@ onetrue_date() {
       gawk | onetrue | busybox) [ "$output" = "seed: default=same seeded=same" ] ;;
       mawk)
         # shellcheck disable=SC2086,SC2248 # split a multi-word command such as "busybox awk"
-        banner=$($a -W version 2>/dev/null </dev/null | head -n 1) || true
-        if [ "${banner##* }" = 20250131 ]; then
+        date=$(mawk_date $a)
+        # shellcheck disable=SC2086,SC2248 # split a multi-word command such as "busybox awk"
+        if mawk_arc4random $a; then
+          # arc4random ignores the seed, so even srand(1) does not repeat (Ubuntu 24.04, CI host).
+          [ "$output" = "seed: default=differs seeded=differs" ]
+        elif [ "$date" = 20250131 ]; then
           # Debian 13's build: the documented clock seed did not take effect (shell matrix).
           [ "$output" = "seed: default=same seeded=same" ]
         else
@@ -175,7 +202,15 @@ onetrue_date() {
           [ "$output" = "inf: inf -inf inf -inf" ]
         fi
         ;;
-      mawk) [ "$output" = "inf: +inf -inf inf -inf" ] ;; # print.c adds the sign; CONVFMT does not
+      mawk)
+        # shellcheck disable=SC2086,SC2248 # split a multi-word command such as "busybox awk"
+        date=$(mawk_date $a)
+        if [ "$date" -ge 20241209 ]; then
+          [ "$output" = "inf: +inf -inf inf -inf" ] # print.c adds the sign (CHANGES 20241209); CONVFMT does not
+        else
+          [ "$output" = "inf: inf -inf inf -inf" ] # Ubuntu 24.04's 20240123
+        fi
+        ;;
       busybox) [ "$output" = "inf: inf -inf inf -inf" ] ;;
       *) false ;;
     esac

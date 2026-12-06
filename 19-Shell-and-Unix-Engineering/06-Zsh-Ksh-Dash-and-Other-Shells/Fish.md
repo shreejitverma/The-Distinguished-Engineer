@@ -339,6 +339,7 @@ producer() {
   echo second
   : >"$flag"
 }
+# shellcheck disable=SC2312 # the producer dying of SIGPIPE is the behavior under test, observed through FLAGFILE
 producer | head -n 1 >/dev/null
 if [ -e "$flag" ]; then
   echo survived

@@ -211,6 +211,14 @@ retry: attempt 2 failed with status 1; retrying in 0 ms" ]
   esac
 }
 
+# mawk_date AWK...: print the snapshot date of a mawk ("mawk 1.3.4 20240123" -> 20240123).
+mawk_date() {
+  local info
+  info=$("$@" -W version 2>&1 </dev/null) || true
+  info=${info%%$'\n'*}
+  printf '%s\n' "${info##* }"
+}
+
 @test "awk srand() with no argument sets the seed to the epoch second" {
   checked=0
   awks=$(lab_awks)
@@ -222,7 +230,17 @@ retry: attempt 2 failed with status 1; retrying in 0 ms" ]
     flavor=$(lab_awk_flavor $cmd)
     case $flavor in
       gawk | onetrue | busybox) [ $((now - seed)) -ge 0 ] && [ $((now - seed)) -le 1 ] ;;
-      mawk) [ "$seed" -gt $((now * 1000)) ] ;; # 1.3.4 seeds from the nanosecond clock
+      mawk)
+        # shellcheck disable=SC2086,SC2248 # same split as above
+        date=$(mawk_date $cmd)
+        if [ "$date" -ge 20240716 ]; then
+          [ "$seed" -gt $((now * 1000)) ] # initial_seed() reads clock_gettime: nanoseconds
+        else
+          # Ubuntu 24.04's 20240123 links neither clock_gettime nor gettimeofday (nm -D), so
+          # initial_seed() falls back to time(); 20240716 fixed the configure check (CHANGES).
+          [ $((now - seed)) -ge 0 ] && [ $((now - seed)) -le 1 ]
+        fi
+        ;;
       *) false ;;
     esac
     checked=$((checked + 1))

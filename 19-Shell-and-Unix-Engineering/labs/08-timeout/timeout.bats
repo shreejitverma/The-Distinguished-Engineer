@@ -39,6 +39,12 @@ gnu_at_least() {
   [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
 }
 
+# gnu_short_fp: succeed when the GNU timeout under test takes the POSIX.1-2024 short options -f and -p,
+# added in coreutils 9.6 (NEWS); older releases have only --foreground and --preserve-status.
+gnu_short_fp() {
+  gnu_at_least 9 6
+}
+
 @test "the implementation probe names a known timeout" {
   run sh "$LAB/timeout_impl.sh"
   [ "$status" -eq 0 ]
@@ -144,7 +150,17 @@ gnu_at_least() {
   run_lab_c '"$T" -f -s KILL 1 /bin/sleep 5; echo "$?"'
   last
   case $IMPL in
-    gnu | uutils) [ "$LAST" = 137 ] ;; # a plain exit(137), so ksh93 shows 137 too
+    gnu)
+      if gnu_short_fp; then
+        [ "$LAST" = 137 ] # a plain exit(137), so ksh93 shows 137 too
+      else
+        [ "$LAST" = 125 ] # no -f before 9.6: usage error, nothing runs
+        run_lab_c '"$T" --foreground -s KILL 1 /bin/sleep 5; echo "$?"'
+        last
+        [ "$LAST" = 137 ]
+      fi
+      ;;
+    uutils) [ "$LAST" = 137 ] ;;
     bsd) [ "$LAST" = 124 ] ;;
     busybox) [ "$LAST" = 1 ] ;; # no -f option: usage error
     *) false ;;
@@ -156,7 +172,17 @@ gnu_at_least() {
   last
   sig 15
   case $IMPL in
-    gnu | uutils) [ "$LAST" = 143 ] ;;
+    gnu)
+      if gnu_short_fp; then
+        [ "$LAST" = 143 ]
+      else
+        [ "$LAST" = 125 ] # no -p before 9.6: usage error, nothing runs
+        run_lab_c '"$T" --preserve-status 1 /bin/sleep 5; echo "$?"'
+        last
+        [ "$LAST" = 143 ]
+      fi
+      ;;
+    uutils) [ "$LAST" = 143 ] ;;
     bsd) [ "$LAST" = "$SIG" ] ;;
     busybox) [ "$LAST" = 1 ] ;; # no -p option on MMU builds
     *) false ;;
@@ -175,11 +201,25 @@ gnu_at_least() {
     *) false ;;
   esac
   rm -f gc.pid
-  run_lab_c '"$T" -f 1 /bin/sh -c "/bin/sleep 8 & echo \$! >gc.pid; wait"; a=$?
+  fg_code='"$T" $FG 1 /bin/sh -c "/bin/sleep 8 & echo \$! >gc.pid; wait"; a=$?
     r=none; if [ -s gc.pid ]; then g=$(cat gc.pid); r=$(sh "$GONE" "$g" 2); [ "$r" = gone ] || kill "$g"; fi; echo "$a $r"'
+  export FG=-f
+  run_lab_c "$fg_code"
   last
   case $IMPL in
-    gnu | bsd | uutils) [ "$LAST" = "124 running" ] ;;
+    gnu)
+      if gnu_short_fp; then
+        [ "$LAST" = "124 running" ]
+      else
+        [ "$LAST" = "125 none" ] # no -f before 9.6: usage error, nothing ran
+        rm -f gc.pid
+        FG=--foreground
+        run_lab_c "$fg_code"
+        last
+        [ "$LAST" = "124 running" ]
+      fi
+      ;;
+    bsd | uutils) [ "$LAST" = "124 running" ] ;;
     busybox) [ "$LAST" = "1 none" ] ;; # -f is a usage error; nothing ran
     *) false ;;
   esac

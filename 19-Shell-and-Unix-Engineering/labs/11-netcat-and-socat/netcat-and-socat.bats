@@ -52,6 +52,26 @@ need_socat() {
   }
 }
 
+# socat_at_least A B C D: succeed when the socat under test is release A.B.C.D or newer (`socat -V`
+# prints "socat version 1.8.0.0 on ..." on its second line).
+socat_at_least() {
+  local banner v want=0 have=0 part
+  banner=$("$SOCAT" -V 2>/dev/null) || return 1
+  v=${banner#*socat version }
+  v=${v%% *}
+  for part in 1 2 3 4; do
+    have=$((have * 1000 + ${v%%.*}))
+    case $v in
+      *.*) v=${v#*.} ;;
+      *) v=0 ;;
+    esac
+  done
+  for part in "$@"; do
+    want=$((want * 1000 + part))
+  done
+  [ "$have" -ge "$want" ]
+}
+
 # start_peer MODE [WINDOW_MS]: run sockprobe MODE in the background; set PORT and PEER_PID.
 start_peer() {
   : >"$BATS_TEST_TMPDIR/port"
@@ -258,8 +278,16 @@ client_when_ready() {
   PORT=$("$SP" free-port)
   run_lab_c '"$1" -d -d - TCP:127.0.0.1:"$2" </dev/null 2>&1' sh "$SOCAT" "$PORT"
   [ "$status" -eq 1 ]
-  [[ $output == *" N opening connection to 127.0.0.1:$PORT"* ]]
-  [[ $output == *" E TCP:127.0.0.1:$PORT: Connection refused"* ]]
+  if socat_at_least 1 8 0 3; then
+    # 1.8.0.3 reworked the ipapp client addresses (CHANGES): the notice names host and port as given.
+    [[ $output == *" N opening connection to 127.0.0.1:$PORT"* ]]
+    [[ $output == *" E TCP:127.0.0.1:$PORT: Connection refused"* ]]
+  else
+    # Before it both lines print the resolved sockaddr: "AF=2 127.0.0.1:PORT", with "LEN=16 " in front
+    # where struct sockaddr has sa_len (the BSDs), and the error is the failed connect(2) call itself.
+    [[ $output =~ " N opening connection to "(LEN=16 )?"AF=2 127.0.0.1:$PORT"$'\n' ]]
+    [[ $output =~ " E connect("[0-9]+", "(LEN=16 )?"AF=2 127.0.0.1:$PORT, 16): Connection refused" ]]
+  fi
   [[ $output == *" N exit(1)"* ]]
 }
 

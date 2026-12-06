@@ -214,6 +214,10 @@ POSIX leaves the initial `rand()` seed unspecified and says `srand()` with no ar
 `gawk` calls `initstate(1, ...)` on first use (`builtin.c`), the one true awk calls `srandom(1)` at startup (`main.c`), and BusyBox calls libc `rand()` without seeding it, so all three print the same `rand()` on every run; `mawk` is configured by default to seed from `clock_gettime()` in nanoseconds at startup (`bi_funct_init()` and `initial_seed()`, `bi_funct.c`; `--disable-init-srand` turns it off, `configure.in`), and Debian's `rules` passes no such flag.
 In practice the seed did not reach the generator in Debian 13's `mawk 1.3.4 20250131` (built with `random-funcs: srandom/random`): in the shell matrix `mawk 'BEGIN { print rand() }'` printed `0.118709` on three runs a second apart, while `srand()` returned a different nanosecond-scale previous seed each run.
 Upstream's `20260129` entry reads "improve portability of initialization of srand (Debian #1124627, Original-Mawk #85)" (`CHANGES`); whether that release repeats is not measured here.
+Ubuntu 24.04 ships a third behavior: its `mawk 1.3.4 20240123` reports `random-funcs: arc4random_stir/arc4random`, and `arc4random` takes no seed, so `srand(1)` is recorded (the next `srand()` returns it) but `rand()` still differs on every run, seeded or not (CI-host replica, 2026-12).
+`configure` picked up `arc4random` wherever libc had it (glibc 2.36 and later) until `20240716` made it opt-in because it "did not provide a useful method for initialization" (`CHANGES`, Debian #1075717).
+The same build links neither `clock_gettime` nor `gettimeofday` (`nm -D /usr/bin/mawk`), so `initial_seed()` falls back to `time()` and `srand()` with no argument returns the epoch second, as in `gawk`; `20240716` also reworked that configure check (`CHANGES`).
+The lab tells these builds apart with the `random-funcs:` line of `mawk -W version`, not with the version number.
 `mawk -W random=NUM` sets the seed explicitly (`mawk(1)`).
 
 ### Extension surfaces
@@ -257,13 +261,13 @@ The shells matter only through quoting the program, which [[awk-Language]] cover
 | Behavior | POSIX.1-2024 | `gawk` (5.2.1 Debian, 5.4.1 host) | `mawk` 1.3.4 | one true awk (20200816 macOS, 20250116 Debian) | BusyBox 1.37.0 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Platforms where it is `awk` | any | Fedora, Arch | Debian, Ubuntu | macOS, FreeBSD, OpenBSD | Alpine, embedded |
-| `rand()` with no `srand()` | seed unspecified | same every run | 20250131 (Debian 13): same every run, although a clock seed is the documented default | same every run | same every run |
+| `rand()` with no `srand()` | seed unspecified | same every run | 20250131 (Debian 13): same every run, although a clock seed is the documented default; 20240123 (Ubuntu 24.04, `arc4random`): differs every run, and `srand(N)` does not make it repeat | same every run | same every run |
 | `system()` after `SIGTERM` | unspecified | 271 | 271 | 271 | 0 |
 | `close()` of a pipe that exits 3 | zero on success, else non-zero | 3 | 3 | 0 | 768 |
 | `2 ** 3` and `func` | not in the grammar | accepted | syntax error | accepted | `func` accepted; `**` gives `8` on Alpine, but fails with "Math support is not compiled in" (exit 1) in Debian's build |
 | `substr("hello", -1, 3)` | unspecified for start below 1 | `hel` | `hell` | `hel` | `hel` |
 | `length("\303\251")` in `C.UTF-8` / `C` | characters | 1 / 2 | 2 / 2 | 20200816: 2 / 2; 20250116: 1 / 2 | 2 / 2 |
-| `print x, (x "")` for `x = 1e308 * 10` | infinities allowed, format unspecified | `+inf +inf` | `+inf inf` | 20200816: `inf inf`; 20250116: `+inf +inf` | `inf inf` |
+| `print x, (x "")` for `x = 1e308 * 10` | infinities allowed, format unspecified | `+inf +inf` | 20241209 and later: `+inf inf`; 20240123 (Ubuntu 24.04): `inf inf` | 20200816: `inf inf`; 20250116: `+inf +inf` | `inf inf` |
 | `1 / z` with `z = 0` | undefined | fatal, exit 2 | `inf`, continues | fatal, exit 2 | fatal, exit 1 |
 | `--csv` | not specified | 5.3.0 and later | no | 20230909 and later | no |
 | `match(s, r, arr)` | two arguments only | fills `arr` (5.4 MinRX: `[xy][z]`; 5.2: `[x][yz]`) | syntax error | syntax error | accepted, `arr` left empty |
@@ -478,7 +482,7 @@ Read the two blocks against the Portability table: the same script, the same she
 > [!warning] `rand()` that is not random
 > - **Trigger**: sampling (`rand() < 0.01`), shuffling, or temporary names built from `rand()` without `srand()`.
 > - **Symptom**: `gawk`, the one true awk, and BusyBox produce the same sequence on every run (seed 1), and so did Debian 13's `mawk` 20250131 in the shell matrix, so every cron run samples the same lines; `srand()` with no argument seeds from whole seconds, so two runs in the same second still collide.
-> - **Fix**: `srand()` once in `BEGIN` and pass entropy in when it matters (`-v seed="$(od -An -N4 -tu4 /dev/urandom)"`, then `srand(seed % 2147483647)` to stay inside the range POSIX specifies), and remember that `mawk` is designed to seed itself (`mawk(1)`), so tests that expect a fixed sequence must call `srand(N)` explicitly, and code that expects variety must not trust that a given `mawk` build actually does.
+> - **Fix**: `srand()` once in `BEGIN` and pass entropy in when it matters (`-v seed="$(od -An -N4 -tu4 /dev/urandom)"`, then `srand(seed % 2147483647)` to stay inside the range POSIX specifies), and remember that `mawk` is designed to seed itself (`mawk(1)`), so tests that expect a fixed sequence must call `srand(N)` explicitly (and still cannot get one from an `arc4random` build such as Ubuntu 24.04's, which ignores the seed), and code that expects variety must not trust that a given `mawk` build actually does.
 
 > [!warning] Three-argument `match()` silently ignored by BusyBox
 > - **Trigger**: `match($0, /id=([0-9]+)/, m)` copied from `gawk` code into a BusyBox environment.
@@ -497,7 +501,7 @@ Read the two blocks against the Portability table: the same script, the same she
 
 > [!warning] Division by zero does not stop `mawk`
 > - **Trigger**: averages such as `sum / n` where `n` can be 0.
-> - **Symptom**: `gawk`, the one true awk, and BusyBox die (exit 2, 2, and 1), but `mawk` returns `inf` and keeps going, and prints it as `+inf` while string conversion gives `inf`, so downstream parsers see a value instead of a failed job.
+> - **Symptom**: `gawk`, the one true awk, and BusyBox die (exit 2, 2, and 1), but `mawk` returns `inf` and keeps going, and (from `20241209`) prints it as `+inf` while string conversion gives `inf`, so downstream parsers see a value instead of a failed job.
 > - **Fix**: guard every division (`n ? sum / n : 0`, or exit with an error), and never rely on the crash as validation.
 
 ## Security and robustness
@@ -553,7 +557,7 @@ When the program needs nested data, exact 64-bit integers, structured errors, or
 > > POSIX leaves the initial seed unspecified.
 > > `gawk` (`initstate(1, ...)`), the one true awk (`srandom(1)`), and BusyBox (unseeded libc `rand()`) start from seed 1 every run, so the sequence repeats.
 > > Ubuntu's `awk` is `mawk`, which is designed to seed from `clock_gettime()` at startup unless built with `--disable-init-srand` or run with `-W random=N`.
-> > That default is build-dependent in practice: Debian 13's `mawk` 20250131 repeated its sequence in the shell matrix, and upstream fixed srand initialization portability in `20260129` (`CHANGES`), so check with two runs of `awk 'BEGIN { print rand() }'` rather than trusting the version.
+> > That default is build-dependent in practice: Debian 13's `mawk` 20250131 repeated its sequence in the shell matrix, Ubuntu 24.04's 20240123 draws from `arc4random` and never repeats, not even after `srand(N)`, and upstream fixed srand initialization portability in `20260129` (`CHANGES`), so check with two runs of `awk 'BEGIN { print rand() }'` and the `random-funcs:` line of `mawk -W version` rather than trusting the version.
 > > Fix it by calling `srand()` explicitly, with real entropy if two runs can start in the same second.
 > >
 > > Follow-up: What does `srand()` return, and how can you use it to log the seed for reproducibility?
@@ -591,7 +595,7 @@ When the program needs nested data, exact 64-bit integers, structured errors, or
 >
 > > [!success]- Answer
 > > POSIX allows infinities but does not fix their spelling.
-> > `gawk` and one true awk since December 2020 print `+inf +inf`; `mawk` prints `+inf inf` because only `print.c` adds the sign while `CONVFMT` conversion does not; BusyBox and macOS's 20200816 one true awk print `inf inf`.
+> > `gawk` and one true awk since December 2020 print `+inf +inf`; `mawk` from `20241209` prints `+inf inf` because only `print.c` adds the sign while `CONVFMT` conversion does not (Ubuntu 24.04's `20240123` still prints `inf inf`); BusyBox and macOS's 20200816 one true awk print `inf inf`.
 > > It matters because downstream tools that parse the text (`sort -g`, a database loader, a JSON encoder) accept some spellings and reject others, so the same pipeline fails on one base image only.
 > >
 > > Follow-up: How would you make an `awk` report emit a portable sentinel for overflow?

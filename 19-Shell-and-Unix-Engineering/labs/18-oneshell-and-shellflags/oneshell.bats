@@ -17,6 +17,23 @@ setup() {
   cd "$BATS_TEST_TMPDIR" || return 1
 }
 
+# make_at_least MAJOR MINOR PATCH: succeed when the GNU make that run-make.sh picks is that release or newer.
+make_at_least() {
+  local banner v major minor patch
+  banner=$("$RUN" --version)
+  v=${banner%%$'\n'*}
+  v=${v#GNU Make }
+  v=${v%% *}
+  major=${v%%.*}
+  v=${v#"$major"}
+  v=${v#.}
+  minor=${v%%.*}
+  v=${v#"$minor"}
+  v=${v#.}
+  patch=${v%%.*}
+  [ $((major * 10000 + minor * 100 + ${patch:-0})) -ge $(($1 * 10000 + $2 * 100 + $3)) ]
+}
+
 # kv LINE KEY: print the value of KEY=VALUE in LINE, up to the next space.
 kv() {
   local rest=${1#*"$2"=}
@@ -148,10 +165,17 @@ count_lines_with() {
   no_line reached
 }
 
-@test "with .POSIX a recipe whose first line starts with a hyphen is run with -c, so the shell does not stop" {
+@test "with .POSIX a recipe whose first line starts with a hyphen is run with -c from make 4.4.1, so the shell does not stop" {
   run_lab "$RUN" "$MK/failmid-dash.mk" POSIX=1
   [ "$status" -eq 0 ]
-  [ "$output" = "reached" ]
+  if make_at_least 4 4 1; then
+    [ "$output" = "reached" ]
+  else
+    # Up to 4.4 make passes the .POSIX default -ec whatever the prefix (make-4.3 src/job.c), so the
+    # shell stops at false and make only ignores the status.
+    [[ $output == *"Error 1 (ignored)"* ]]
+    no_line reached
+  fi
 }
 
 @test ".POSIX changes the default .SHELLFLAGS from -c to -ec, and .FEATURES advertises oneshell" {
@@ -163,7 +187,7 @@ count_lines_with() {
   [ "$output" = "[-ec] [oneshell]" ]
 }
 
-@test "with .POSIX one line that fails and continues is stopped by -e, while a hyphen line still continues" {
+@test "with .POSIX one line that fails and continues is stopped by -e, while a hyphen line still continues from make 4.4.1" {
   run_lab "$RUN" "$MK/posix.mk" strict
   [ "$status" -eq 0 ]
   [ "$output" = "reached-strict" ]
@@ -172,7 +196,13 @@ count_lines_with() {
   no_line reached-strict
   run_lab "$RUN" "$MK/posix.mk" lenient POSIX=1
   [ "$status" -eq 0 ]
-  [ "$output" = "reached-lenient" ]
+  if make_at_least 4 4 1; then
+    [ "$output" = "reached-lenient" ]
+  else
+    # Before 4.4.1 the hyphen line also gets -ec: the shell stops and make ignores the error.
+    [[ $output == *"Error 1 (ignored)"* ]]
+    no_line reached-lenient
+  fi
 }
 
 # --- Prefix characters and the SHELL value ---
@@ -321,7 +351,7 @@ count_lines_with() {
 
 # --- Limits ---
 
-@test "a recipe may have at most 65535 lines without .ONESHELL, and any number with it" {
+@test "a recipe may have at most 65535 lines without .ONESHELL, and any number with it; before make 4.4 the count wraps" {
   # make's stack use grows with the number of recipe lines: Debian's GNU make 4.4.1 dies of SIGSEGV
   # from about 65462 lines under the default 8 MiB stack (arm64), so the soft stack limit is raised
   # to the hard limit to reach the line limit itself.
@@ -334,8 +364,15 @@ count_lines_with() {
   run_lab "$GEN" lines 65536 "$BATS_TEST_TMPDIR/over.mk"
   [ "$status" -eq 0 ]
   run_lab "$RUN" "$BATS_TEST_TMPDIR/over.mk"
-  [ "$status" -eq 2 ]
-  [[ $output == *"Recipe has too many lines (limit 65535)"* ]]
+  if make_at_least 4 4 0; then
+    [ "$status" -eq 2 ]
+    [[ $output == *"Recipe has too many lines (limit 65535)"* ]]
+  else
+    # make 4.3 counts the lines in an unsigned short (chop_commands, src/commands.c), so line 65536
+    # wraps the index to 0 and the recipe ends up with no lines at all: make silently does nothing.
+    [ "$status" -eq 0 ]
+    [[ $output == *"'all' is up to date."* ]]
+  fi
   run_lab "$GEN" lines 65536 one "$BATS_TEST_TMPDIR/one.mk"
   [ "$status" -eq 0 ]
   run_lab "$RUN" "$BATS_TEST_TMPDIR/one.mk"

@@ -33,7 +33,8 @@ is_uint() {
 
 # rand31: set rnd to a random integer in [0, 2^31); awk drops the top bit and the blanks od prints.
 rand31() {
-  rnd=$(od -An -N4 -tu4 "${RETRY_URANDOM:-/dev/urandom}" 2>/dev/null | awk 'NF { printf "%d\n", $1 % 2147483648 }')
+  raw=$(od -An -N4 -tu4 "${RETRY_URANDOM:-/dev/urandom}" 2>/dev/null) || raw=
+  rnd=$(printf '%s\n' "$raw" | awk 'NF { printf "%d\n", $1 % 2147483648 }')
   is_uint "$rnd" && return 0
   # Fallback: awk's srand() with no argument seeds from the epoch second (POSIX), so two
   # processes started in the same second would draw the same value; mix in a fresh PID.

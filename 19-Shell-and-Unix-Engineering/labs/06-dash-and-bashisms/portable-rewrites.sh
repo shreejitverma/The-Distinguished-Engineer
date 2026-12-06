@@ -105,6 +105,7 @@ first_status() {
   st=$(
     {
       {
+        # shellcheck disable=SC2312 # the next line sends this status around the pipe, the technique under test
         "$1"
         echo "$?" >&4
       } | "$2" >&3

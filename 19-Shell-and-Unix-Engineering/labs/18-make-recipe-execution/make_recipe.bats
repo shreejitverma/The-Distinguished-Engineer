@@ -27,6 +27,20 @@ make_381() {
   [[ $MAKE_VERSION == "GNU Make 3.81"* ]]
 }
 
+# make_at_least MAJOR MINOR PATCH: succeed when the GNU make under test is that release or newer ("GNU Make 4.3" is 4.3.0).
+make_at_least() {
+  local v=${MAKE_VERSION#GNU Make } major minor patch
+  v=${v%% *}
+  major=${v%%.*}
+  v=${v#"$major"}
+  v=${v#.}
+  minor=${v%%.*}
+  v=${v#"$minor"}
+  v=${v#.}
+  patch=${v%%.*}
+  [ $((major * 10000 + minor * 100 + ${patch:-0})) -ge $(($1 * 10000 + $2 * 100 + $3)) ]
+}
+
 # make_apple: succeed when the make under test is Apple's /usr/bin/make; its job.c lacks the 2005 POSIX backslash-newline change that the upstream 3.81 release has.
 make_apple() {
   make_381 && [[ $MAKE_PATH == /usr/bin/make ]]
@@ -110,8 +124,16 @@ make_apple() {
 
   run_lab "$PROBE" errexit "$W" "$RSHELL" ignore
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "reached" ]
-  [ "${lines[1]}" = "status=0" ]
+  if make_381 || make_at_least 4 4 1; then
+    # construct_command_argv picks -c for a line whose errors are ignored (make-4.4.1 src/job.c).
+    [ "${lines[0]}" = "reached" ]
+    [ "${lines[1]}" = "status=0" ]
+  else
+    # 3.82 to 4.4 pass .SHELLFLAGS, -ec under .POSIX, to every line: the shell stops at false and
+    # make ignores the status it was told to ignore (make-4.3 src/job.c, Ubuntu 24.04's make).
+    [[ ${lines[0]} == *"Error 1 (ignored)" ]]
+    [ "${lines[1]}" = "status=0" ]
+  fi
 }
 
 @test "a non-default .SHELLFLAGS is placed verbatim before the command string" {

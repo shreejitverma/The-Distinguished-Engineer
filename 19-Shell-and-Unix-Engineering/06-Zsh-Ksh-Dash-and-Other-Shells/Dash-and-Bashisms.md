@@ -204,6 +204,7 @@ Use `command -v name`, which POSIX requires.
 dash's own variable table (`varinit[]` in `src/var.c`) holds `IFS`, `MAIL`, `MAILPATH`, `PATH`, `PS1`, `PS2`, `PS4`, `OPTIND`, `LINENO` (compiled in unless `--disable-lineno`), and, outside `SMALL` builds, `TERM` and `HISTSIZE`.
 There is no `RANDOM`, `SECONDS`, `BASH_*`, `EUID`, `UID`, `HOSTNAME`, `OSTYPE`, `PIPESTATUS`, `FUNCNAME` or `REPLY` (measured: each expands empty).
 `LINENO` works in an upstream 0.5.12 build, and the lab's `LINENO` test (`true` then `echo "$LINENO"` in a `-c` string) asserts `2` there and an empty line on a Debian-packaged dash, because Debian configures its package with `--disable-lineno` (`debian/rules`; the changelog re-enabled it in 0.5.11+git20210903-2 and reverted that in -3), so on Debian 13 `$LINENO` expands empty (measured) and the Ubuntu wiki's remark that dash lacks it still holds for Debian-packaged dash.
+Ubuntu 24.04's package 0.5.12-6ubuntu5 is built the same way and also expands `$LINENO` empty (measured in the CI-host replica, 2026-12), although it predates the `pipefail` backport and so behaves like upstream 0.5.12 everywhere else; the lab therefore decides the `LINENO` cell from the packaging lineage (`lab_dash_lineage` reports `debian-patch` for any `0.5.12-N` package version), not from its pinned column.
 The other shells disagree about the same line: zsh, ksh93, yash and bash 5.1 and later print `2`, bash 3.2 and 4.4 and BusyBox ash number a `-c` string from 0 and print `1`, and in mksh and posh `LINENO` stays `0` (lab, every shell of the matrix).
 The startup files are `/etc/profile` and `.profile` for a login shell and `$ENV` for an interactive shell; there is no `BASH_ENV` analogue for non-interactive scripts (dash(1)).
 
@@ -417,6 +418,7 @@ first_status() {
   st=$(
     {
       {
+        # shellcheck disable=SC2312 # the next line sends this status around the pipe, the technique under test
         "$1"
         echo "$?" >&4
       } | "$2" >&3
@@ -462,7 +464,8 @@ ok 24 an unknown subcommand and a wrong argument count print usage and exit 64
 
 bats also printed two BW01 warnings that a `run` command exited 127: the `[[` probe and the `hello-tilde` lookup, which is the behavior under test (dash has no `[[` and does not expand `~` in `PATH`).
 The run above used an upstream 0.5.12 build, before the lab gained its Debian column.
-The lab now tells 0.5.13 from the 0.5.12 family by whether `$'a\tb'` has length 3, and Debian's package from upstream by whether `set -o pipefail` succeeds; the Debian column pins `pipefail` and `-nt` as accepted and expects an empty `$LINENO`.
+The lab now tells 0.5.13 from the 0.5.12 family by whether `$'a\tb'` has length 3, and Debian's package from upstream by whether `set -o pipefail` succeeds; the Debian column pins `pipefail` and `-nt` as accepted.
+The empty `$LINENO` is not a column property: Ubuntu 24.04's dash lacks `pipefail`, so it lands in the upstream column, yet it is built without `LINENO`, so that one test asks `lab_dash_lineage` instead.
 After that change the 24 tests were run once, under dash 0.5.13.5 (Homebrew), and all passed; the Debian column itself was not run on the Debian 13 image, so its cells rest on the hand measurements listed in the Portability section.
 The lab has since gained pinned columns for ksh93u+m, BusyBox ash, yash, mksh and posh (the second table in the Portability section), and the whole suite passes under every shell of both matrix images.
 

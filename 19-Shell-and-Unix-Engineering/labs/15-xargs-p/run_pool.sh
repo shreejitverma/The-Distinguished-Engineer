@@ -18,8 +18,9 @@ if [ "$jobs" = default ]; then
 else
   set -- -P "$jobs" -n 1
 fi
-seq 1 "$n" | "$x" "$@" "$here/peak_worker.sh" "$dir" "$secs"
+seq 1 "$n" >"$dir/items"
+"$x" "$@" "$here/peak_worker.sh" "$dir" "$secs" <"$dir/items"
 rc=$?
-peak=$(sort -n "$dir/peak.log" | tail -n 1)
+peak=$(awk 'NR == 1 || $1 > max { max = $1 } END { if (NR) print max }' "$dir/peak.log")
 count=$(wc -l <"$dir/peak.log")
 printf 'peak=%s invocations=%s status=%s\n' "$peak" "$((count))" "$rc"
