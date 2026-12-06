@@ -69,18 +69,33 @@ wait_ready() {
   [ "${tail}" = "GOT TERM|CLEANUP-DONE|" ]
 }
 
-@test "shell form: TERM ends the wrapper and never reaches the application, which keeps running" {
+@test "shell form: TERM never reaches the application; the wrapper dies at once, or in mksh and posh when the application ends" {
   start_wrapper "${LAB_DIR}/entry-naive.sh" "${SIGPROBE}" "${LOG}"
   wait_ready
   [ "${APP_PID}" != "${WRAPPER_PID}" ]
   parent=$(app_ppid)
   [ "${parent}" = "${WRAPPER_PID}" ]
   kill -s TERM "${WRAPPER_PID}"
-  wait_wrapper
-  [ "${WRAPPER_STATUS}" -gt 128 ]
-  # The application is alive and still handles signals: it answers USR1 after its parent is gone.
-  kill -s USR1 "${APP_PID}"
-  lab_poll 5 log_has "GOT USR1"
+  case $(lab_shell_family) in
+    mksh | posh)
+      # These pdksh descendants catch TERM themselves and act on it only when the foreground command
+      # ends: a second later the wrapper is still there, and it dies with 143 once the application exits.
+      sleep 1
+      kill -0 "${WRAPPER_PID}"
+      kill -s HUP "${APP_PID}"
+      wait_wrapper
+      [ "${WRAPPER_STATUS}" -eq 143 ]
+      log_has "GOT HUP"
+      ;;
+    bash | dash | zsh | zsh-sh | yash | busybox | ksh93)
+      wait_wrapper
+      [ "${WRAPPER_STATUS}" -gt 128 ]
+      # The application is alive and still handles signals: it answers USR1 after its parent is gone.
+      kill -s USR1 "${APP_PID}"
+      lab_poll 5 log_has "GOT USR1"
+      ;;
+    *) false ;;
+  esac
   log_lacks "GOT TERM"
   log_lacks "WRAPPER-RESUMED"
 }
@@ -115,7 +130,8 @@ wait_ready() {
   kill -s TERM "${WRAPPER_PID}"
   wait_wrapper
   # The application needs 3 s to clean up; the wrapper is gone long before that.
-  log_has "GOT TERM"
+  # The wrapper can exit before the application has logged the forwarded TERM, so wait for that line.
+  lab_poll 2 log_has "GOT TERM"
   log_lacks "CLEANUP-DONE"
   case $(lab_shell_family) in
     ksh93) [ "${WRAPPER_STATUS}" -eq 1 ] ;; # ksh93 returns 1 from an interrupted wait

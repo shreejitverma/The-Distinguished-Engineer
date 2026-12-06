@@ -159,7 +159,7 @@ ran" ]
   esac
 }
 
-@test "BASH_XTRACEFD moves the xtrace stream in bash 4.1 and later and is ignored elsewhere" {
+@test "BASH_XTRACEFD moves the xtrace stream in bash 4.1 and later and BusyBox ash, and is ignored elsewhere" {
   trace="$BATS_TEST_TMPDIR/trace"
   run_lab "$HOOKS" xtracefd "$trace"
   [ "$status" -eq 0 ]
@@ -176,7 +176,12 @@ ran" ]
         grep -q '^T echo traced$' "$trace"
       fi
       ;;
-    zsh | zsh-sh | dash | ksh93 | mksh | yash | posh | busybox)
+    busybox)
+      # BusyBox ash honors the variable too (measured: 1.37.0 in the Alpine and Debian images).
+      [ "$output" = traced ]
+      grep -q '^T echo traced$' "$trace"
+      ;;
+    zsh | zsh-sh | dash | ksh93 | mksh | yash | posh)
       case $output in
         *"T echo traced"*) ;;
         *) false ;;
@@ -243,16 +248,26 @@ ran" ]
   esac
 }
 
-@test "LINENO counts script lines in every shell" {
+@test "LINENO counts script lines in every shell that sets it; Debian's dash leaves it unset" {
   # shellcheck disable=SC2016 # the dollar sign is part of the literal grep pattern
   first=$(grep -n 'echo "first \$LINENO"' "$HOOKS")
   first=${first%%:*}
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+  run_lab_c 'echo "${LINENO+set}"'
+  lineno_set=$output
   run_lab "$HOOKS" lineno
   [ "$status" -eq 0 ]
   got_first=$(field first)
   got_second=$(field second)
-  [ "$got_first" = "$first" ]
-  [ "$got_second" = "$((first + 1))" ]
+  if [ "$lineno_set" = set ]; then
+    [ "$got_first" = "$first" ]
+    [ "$got_second" = "$((first + 1))" ]
+  else
+    # Only Debian's dash package (0.5.12-12) lacks LINENO; upstream dash (Alpine 0.5.12, Homebrew 0.5.13) has it.
+    [ "$FAMILY" = dash ]
+    [ -z "$got_first" ]
+    [ -z "$got_second" ]
+  fi
 }
 
 @test "hooks.sh rejects an unknown mode with status 2" {

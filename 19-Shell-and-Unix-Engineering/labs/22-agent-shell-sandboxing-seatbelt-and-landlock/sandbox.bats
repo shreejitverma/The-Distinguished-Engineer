@@ -7,8 +7,8 @@ setup() {
   LAUNCHER=$BATS_TEST_DIRNAME/sandbox-run.sh
   ATTEMPT=$BATS_TEST_TMPDIR/attempt
   LANDLOCK_EXEC=$BATS_TEST_TMPDIR/landlock_exec
-  "${CC:-cc}" -Wall -Wextra -O2 "$BATS_TEST_DIRNAME/attempt.c" -o "$ATTEMPT"
-  "${CC:-cc}" -Wall -Wextra -O2 "$BATS_TEST_DIRNAME/landlock_exec.c" -o "$LANDLOCK_EXEC"
+  "${CC:-cc}" -Wall -Wextra -Werror -O2 "$BATS_TEST_DIRNAME/attempt.c" -o "$ATTEMPT"
+  "${CC:-cc}" -Wall -Wextra -Werror -O2 "$BATS_TEST_DIRNAME/landlock_exec.c" -o "$LANDLOCK_EXEC"
   export LANDLOCK_EXEC
   OS=$(uname -s)
   mkdir -p "$BATS_TEST_TMPDIR/work" "$BATS_TEST_TMPDIR/outside"

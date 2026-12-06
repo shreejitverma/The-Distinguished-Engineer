@@ -78,7 +78,7 @@ static int usage(void) {
 
 int main(int argc, char **argv) {
   struct path_rule rules[64];
-  int nrules = 0, verbose = 0, layers = 1, use_nnp = 1, i;
+  int nrules = 0, verbose = 0, layers = 1, use_nnp = 1, i, cmd;
   uint64_t net = 0, fs, handled_fs;
   long abi;
   int ruleset_fd;
@@ -114,6 +114,7 @@ int main(int argc, char **argv) {
   }
   if (i >= argc)
     return usage();
+  cmd = i; /* argv[cmd] is CMD; i is reused by the loops below */
 
   abi = syscall(SYS_landlock_create_ruleset, NULL, 0, LL_CREATE_RULESET_VERSION);
   if (abi < 1) {
@@ -182,8 +183,8 @@ int main(int argc, char **argv) {
     }
   }
   close(ruleset_fd);
-  execvp(argv[i], argv + i);
-  fprintf(stderr, "landlock_exec: exec %s: %s\n", argv[i], strerror(errno));
+  execvp(argv[cmd], argv + cmd);
+  fprintf(stderr, "landlock_exec: exec %s: %s\n", argv[cmd], strerror(errno));
   return 127;
 }
 #else

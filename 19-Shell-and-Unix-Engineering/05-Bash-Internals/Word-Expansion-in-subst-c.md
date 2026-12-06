@@ -190,9 +190,10 @@ The matching language itself is covered in [[Pathname-Expansion]] and [[Extended
 Measured on this host (as of 2026-11) with the lab probe, not derived from source, and reproduced by a second run of the same probe modes on 2026-11-28:
 
 - zsh in sh emulation emits a fifth, trailing empty field for `IFS=:` on `:a::b:`; bash, dash, and ksh93u+ emit four.
-- dash emits one empty field for two adjacent `"$@"` with no positional parameters; bash, zsh, and ksh93u+ emit none, which is what the XCU 2.5.2 text gives, since neither part expands to a quoted null string.
-- dash 0.5.13.5 cannot use any byte of 0x80 or above as `IFS` (all 128 tested bytes fail to split `a<byte>b`); bash 3.2.57 cannot use 0x01 or 0x7f.
-- ksh93u+ 2012 brace-expands the result of an unquoted expansion (`v='{a,b}'; set -- $v` gives two fields); bash, zsh, and dash give one.
+- dash 0.5.13 emits one empty field for two adjacent `"$@"` with no positional parameters; bash, zsh, ksh93u+, and dash 0.5.12 (Alpine's and Debian's packages, measured in the shell matrix) emit none, which is what the XCU 2.5.2 text gives, since neither part expands to a quoted null string.
+- dash 0.5.13.5 cannot use any byte of 0x80 or above as `IFS` (all 128 tested bytes fail to split `a<byte>b`, under `LC_ALL=C` as well as UTF-8), while dash 0.5.12 can use every byte; bash 3.2.57 cannot use 0x01 or 0x7f.
+- dash has no version variable, so the lab tells 0.5.13 from 0.5.12 by the multibyte support 0.5.13 added: under `LC_ALL=C.UTF-8`, `${#v}` of the two-byte UTF-8 `\303\251` is 1 in 0.5.13 and 2 in 0.5.12.
+- ksh93u+ 2012 brace-expands the result of an unquoted expansion (`v='{a,b}'; set -- $v` gives two fields), and so does mksh R59 (Alpine's 2020/10/31 and Debian's 2025/04/26 builds, measured in the shell matrix); bash, zsh, and dash give one.
 
 ## Numbers and limits
 
@@ -225,6 +226,7 @@ A single rerun on the same host on 2026-11-28 (n=1000, wall clock over the whole
 | zsh 5.9.2 native | 2 fields (script run with `zsh -f`) | 0 fields | not run: the lab calls `emulate sh` first | not run, same reason | not run, same reason |
 | zsh 5.9.2 `--emulate sh` | 1 field (literal) | 0 fields | 5 fields | 1 field | none |
 | dash 0.5.13.5 | 1 field (literal) | 1 empty field | 4 fields | 1 field | 0x80 to 0xff |
+| dash 0.5.12 (Alpine and Debian images, matrix) | 1 field (literal) | 0 fields | 4 fields | 1 field | none |
 | ksh93u+ 2012 (macOS `/bin/ksh`) | 2 fields | 0 fields | 4 fields | 1 field | none |
 
 Facts for shells not run on this host that come from the vault's shell matrix (measured there, not here):
@@ -233,6 +235,9 @@ Facts for shells not run on this host that come from the vault's shell matrix (m
 - Native zsh does not field split unquoted parameter expansions; `zsh --emulate sh` does.
 - ksh93u+m 1.0.10 inserts a literal backslash into `"$*"` under a null `IFS` when a positional parameter is empty (fixed upstream, not in 1.0.10).
 - `export` and `readonly` are not declaration utilities in posh 0.14.1, so `export x=$v` splits.
+- zsh 5.9 on glibc (Debian 13) cannot use any byte of 0x80 or above as `IFS` under `LC_ALL=C`, while the same version on musl (Alpine) and on macOS can use every byte.
+- yash 2.58.1 decodes text in the locale it started in and ignores a later `LC_ALL=C` in the script; started in a UTF-8 locale (musl's default when no locale variable is set), a byte of 0x80 or above in a command substitution is an invalid sequence that ends the value, so `$(printf 'a\200c.')` keeps only `a` (lab mode `ctl-sweep`, Alpine image).
+- posh 0.14.1 joins `"$@"` and unquoted `$*` into one field with a space when `IFS` is null (after `set -- a b c; IFS=`, a command given `"$@"` receives the single argument `a b c`), and `IFS=:; v=:b; set -- a$v` gives three fields `<a> <> <b>` instead of two (lab modes `at-star` and `ifs-literal`, Debian image, 2026-12).
 
 Utilities: no GNU, BSD, BusyBox, or uutils behavior is involved; the lab uses only `printf`, `sed`, and the shell.
 
@@ -342,8 +347,8 @@ A second run of the `brace`, `at-twice`, `ifs-trailing`, `ifs-literal`, `brace-r
 > Fix: use an array (`cmd=(ls "a b"); "${cmd[@]}"`) or `"$@"` in POSIX sh; use `$HOME/x`; reserve `eval` for text you built yourself and quote what goes into it.
 
 > [!warning] Two adjacent `"$@"` with no arguments in dash
-> Trigger: `f() { g "$@""$@"; }` called with no arguments in dash.
-> Symptom: dash passes one empty argument; bash, zsh, and ksh93u+ pass none (lab mode `at-twice`).
+> Trigger: `f() { g "$@""$@"; }` called with no arguments in dash 0.5.13.
+> Symptom: dash 0.5.13 passes one empty argument; bash, zsh, ksh93u+, and dash 0.5.12 pass none (lab mode `at-twice`).
 > Fix: do not concatenate `"$@"` with itself; build the argument list once, or guard with `[ "$#" -gt 0 ]` before the call.
 
 > [!warning] Literal IFS characters split in bash 3.2
@@ -352,7 +357,7 @@ A second run of the `brace`, `at-twice`, `ifs-trailing`, `ifs-literal`, `brace-r
 > Fix: do not change `IFS` globally; set it only for the single command (`IFS=: read -r ...`) or in a subshell, and test scripts that must run on macOS under `/bin/bash`.
 
 > [!warning] Using a marker or high byte as IFS
-> Trigger: `IFS=$(printf '\001')` on bash 3.2.57, or any `IFS` byte of 0x80 or above on dash.
+> Trigger: `IFS=$(printf '\001')` on bash 3.2.57, or any `IFS` byte of 0x80 or above on dash 0.5.13.
 > Symptom: no splitting at all (lab mode `ifs-sweep` reports 0x01 and 0x7f for bash 3.2.57 and 0x80 to 0xff for dash 0.5.13.5).
 > Fix: use ASCII printable delimiters, and keep NUL-safe splitting in `read -d ''` (bash) or `xargs -0`.
 
@@ -436,7 +441,7 @@ When the logic needs tests, types, or concurrency, use Python or a compiled lang
 > > `"$@"` alone gives zero fields, even in double quotes (XCU 2.5.2).
 > > `x"$@"y` gives one field `xy` because the prefix and suffix join when there are no fields (lab mode `at-star`).
 > > With parameters 1 2 3 it gives `x1`, `2`, `3y`.
-> > Two adjacent `"$@"` with no parameters give zero fields in bash, zsh, and ksh93u+ but one empty field in dash.
+> > Two adjacent `"$@"` with no parameters give zero fields in bash, zsh, ksh93u+, and dash 0.5.12 but one empty field in dash 0.5.13.
 > >
 > > Follow-up: How does bash get several words out of a double-quoted string at all?
 

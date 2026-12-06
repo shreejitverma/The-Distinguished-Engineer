@@ -203,7 +203,7 @@ The rest of the machinery is covered in [[Job-Control-Signals]], [[fg-bg-jobs-an
 ### The test suite that defines done
 
 The lab has two layers.
-The golden corpus is 26 scripts (`corpus/NN-name.case`) with expected stdout plus `exit=N` (`NN-name.out`); msh must match byte for byte, and so must the shell under test, which is what makes the goldens trustworthy rather than self-fulfilling (native zsh has per-case goldens for three cases because it does not split unquoted expansions and treats an unmatched glob as an error).
+The golden corpus is 26 scripts (`corpus/NN-name.case`) with expected stdout plus `exit=N` (`NN-name.expected`); msh must match byte for byte, and so must the shell under test, which is what makes the goldens trustworthy rather than self-fulfilling (native zsh has per-case goldens, `NN-name.zsh.expected`, for three cases because it does not split unquoted expansions and treats an unmatched glob as an error, which aborts the sourced case file with status 126 in zsh 5.9 on macOS, Alpine, and Debian).
 The process tests assert what a C shell must get right and a corpus cannot show: exit statuses 126, 127, 143, and 137; `ENOEXEC` and the NUL heuristic; `SIGINT`, `SIGQUIT`, and stdin of asynchronous lists; no leaked descriptor above 2 in pipeline stages, substitutions, and redirected groups; no hang on `echo hi | cat`; `SIGPIPE` and `pipefail`; a 40-stage pipeline; the 220000-byte here-document; the 200000-byte substitution; stdin read without read-ahead; early commands running before a syntax error; non-interactive exit rules; `set -u`, `set -f`, and `set -e` subshell rules; `IFS` from the environment; declaration utilities; `$$` and `$!`; the status kept after a bare `wait`; and the fork-versus-exec decision.
 
 ### Review checklist for the project
@@ -215,7 +215,7 @@ The process tests assert what a C shell must get right and a corpus cannot show:
 5. Special builtin errors exit a non-interactive shell; regular builtin errors do not; syntax errors exit with 2.
 6. No read-ahead on standard input; a here-document never depends on a bounded pipe.
 7. Asynchronous lists get `/dev/null` for stdin and ignore `SIGINT` and `SIGQUIT`.
-8. No `strcpy`, `sprintf`, or unbounded copy of input-sized data into a fixed buffer; the build is warning-free at `-Wall -Wextra` and the corpus is clean under AddressSanitizer and UndefinedBehaviorSanitizer.
+8. No `strcpy`, `sprintf`, or unbounded copy of input-sized data into a fixed buffer; the build is warning-free at `-Wall -Wextra` (the lab builds with `-Werror`) and the corpus is clean under AddressSanitizer and UndefinedBehaviorSanitizer.
 9. The tests would fail if the behavior were absent: each one uses a real payload size, a real fork or exec, and a timeout through `labtool`.
 
 ## Numbers and limits
@@ -255,7 +255,7 @@ Rows are shells; columns are behaviors a shell implementer has to choose.
 | bash 5.1 and later | yes (lab, matrix) | no (lab) | no (lab) | 128 plus N (matrix) | ignored (matrix) | forgets all (lab, matrix) |
 | zsh native | yes (lab, matrix) | no (lab) | no (lab); unquoted `$v` is never split (lab) | 128 plus N (matrix) | ignored (matrix) | keeps (lab, matrix) |
 | zsh `--emulate sh` | yes (lab, matrix) | no (lab) | no (lab) | 128 plus N (matrix) | ignored (matrix) | keeps (lab, matrix) |
-| dash | no (lab, matrix) | no (lab) | no (lab) | 128 plus N (matrix) | ignored (matrix) | keeps (lab, matrix) |
+| dash | upstream builds yes (Alpine 0.5.12, Homebrew 0.5.13 on macOS), Debian 13's 0.5.12-12 package no (matrix 2026-12; the lab does not assert dash because the build decides) | no (lab) | no (lab) | 128 plus N (matrix) | ignored (matrix) | keeps (lab, matrix) |
 | ksh93 (u+m 1.0.10 and u+ 2012) | yes (lab, matrix) | no (lab) | no (lab) | 256 plus N (matrix) | ignored (matrix) | keeps (lab, matrix) |
 | mksh | no (lab, matrix) | no (lab) | no (lab) | 128 plus N (matrix); a `SIGTERM` that lands before the child's `execve` can be swallowed | ignored in R59 2025/04/26, left at default in Alpine's R59 2020/10/31 (matrix) | forgets a job that was still running when the bare `wait` began (lab, matrix) |
 | yash | yes (lab, matrix) | no (lab) | no (lab) | 384 plus N (matrix) | ignored (matrix) | forgets all (lab, matrix) |
@@ -278,7 +278,8 @@ Utilities the lab depends on, and what to expect from each userland:
 ## Worked example
 
 The lab is [lab](../labs/26-project-posix-subset-shell-in-c/).
-`msh-build.sh` compiles `msh.c` and `labtool.c` with `"${CC:-cc}"` (a missing compiler is a test failure, never a skip), and `test.bats` drives them.
+`msh-build.sh` compiles `msh.c` and `labtool.c` with `"${CC:-cc}" -std=c99 -O1 -Wall -Wextra -Werror` (a missing compiler is a test failure, never a skip), and `test.bats` drives them.
+`msh.c` defines `_XOPEN_SOURCE 700` rather than `_POSIX_C_SOURCE 200809L` because `realpath` is an XSI function: under `-std=c99` glibc and musl declare it only with the XSI macro, and gcc 14 rejects the implicit declaration (Alpine and Debian matrix images, 2026-12).
 The heart of the shell is `run_pipeline`, shown here as a simplified excerpt that omits the `pipe` failure path and the `bang` bookkeeping:
 
 ```c

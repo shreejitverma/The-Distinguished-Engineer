@@ -13,7 +13,8 @@ set -u
 
 uid=$(id -u)
 
-lc() { perl -e 'alarm 20; exec @ARGV' launchctl "$@"; }
+# perl continues after a failed exec, so a missing launchctl must exit 127 rather than fall through to status 0.
+lc() { perl -e 'alarm 20; exec { $ARGV[0] } @ARGV; print STDERR "$ARGV[0]: $!\n"; exit 127' launchctl "$@"; }
 
 pick_domain() {
   if lc print "gui/$uid" >/dev/null 2>&1; then

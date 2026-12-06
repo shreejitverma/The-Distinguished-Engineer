@@ -49,8 +49,8 @@ do_audit() {
     elif [ ! -d "$entry" ]; then
       printf 'WARN: directory "%s" does not exist\n' "$entry"
     else
-      # shellcheck disable=SC2012 # ls -ld used for portable directory mode bits
-      perms=$(ls -ld "$entry" 2>/dev/null | cut -c 1-10)
+      # shellcheck disable=SC2012 # ls -ldL: portable mode bits of the directory a symlink such as merged-usr /bin points to
+      perms=$(ls -ldL "$entry" 2>/dev/null | cut -c 1-10)
       case "$perms" in
         ????????w[tT])
           printf 'OK: "%s" (sticky bit set)\n' "$entry"
@@ -182,8 +182,8 @@ do_sanitize() {
           ;;
         /*)
           if [ -d "$entry" ]; then
-            # shellcheck disable=SC2012 # ls -ld used for portable directory mode bits
-            perms=$(ls -ld "$entry" 2>/dev/null | cut -c 1-10)
+            # shellcheck disable=SC2012 # ls -ldL: portable mode bits of the directory a symlink such as merged-usr /bin points to
+            perms=$(ls -ldL "$entry" 2>/dev/null | cut -c 1-10)
             case "$perms" in
               ????????w[!tT] | ????????w)
                 ;;

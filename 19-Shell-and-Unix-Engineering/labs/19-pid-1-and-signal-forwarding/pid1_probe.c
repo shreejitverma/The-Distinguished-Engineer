@@ -198,7 +198,8 @@ static int init_orphan(void) {
   return 0;
 }
 
-static int init_ancestor(int fd) {
+/* Never returns: the parent namespace ends it with SIGKILL in phase 3. */
+static _Noreturn void init_ancestor(int fd) {
   say("INIT_PID=%ld\n", (long)getpid());
   token(fd, '1');
   nap_ms(1500);
@@ -263,7 +264,7 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[1], "orphan") == 0) {
       rc = init_orphan();
     } else {
-      rc = init_ancestor(fds[1]);
+      init_ancestor(fds[1]);
     }
     _exit(rc);
   }

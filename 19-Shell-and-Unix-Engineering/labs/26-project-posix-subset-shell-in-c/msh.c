@@ -7,9 +7,9 @@
  * brace/tilde-user/process expansion, arrays, [[ ]], $'..', and every
  * extension. See the note "Project: A POSIX-Subset Shell in C".
  *
- * Build: cc -std=c99 -O1 -Wall -Wextra -o msh msh.c
+ * Build: cc -std=c99 -O1 -Wall -Wextra -Werror -o msh msh.c
  */
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700 /* POSIX.1-2008 plus XSI, for realpath */
 
 #include <ctype.h>
 #include <errno.h>

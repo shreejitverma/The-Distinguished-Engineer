@@ -388,7 +388,7 @@ Legend: "run" means the lab test passed under that shell on this host; "asserted
 | mksh | asserted: separate process | asserted: no | asserted: none | asserted: ignored | a `DEBUG` build is named `+DEBUG_dont_ship_to_users` (sh.h) |
 | yash | asserted: separate process | asserted: no | asserted: none | asserted: ignored | the repository has `debug/yashrc.debug` (GitHub listing) |
 | posh | asserted: separate process | asserted: no | asserted: none | asserted: ignored | no `DEBUG` build hook; only `#ifdef MEM_DEBUG` allocator checks in `main.c` (posh 0.14.1 source) |
-| BusyBox ash 1.37 | asserted: separate process | asserted: no | asserted: none | asserted: ignored | ash.c: compiled with `DEBUG=1` (then `set -o debug`) or `DEBUG=2` (on from start), it writes `./trace` and a quit signal dumps core; the default is `#define DEBUG 0` |
+| BusyBox ash 1.37 | asserted: separate process | asserted: no | asserted: none | honored: the trace goes to the file (matrix, Alpine and Debian images, 2026-12) | ash.c: compiled with `DEBUG=1` (then `set -o debug`) or `DEBUG=2` (on from start), it writes `./trace` and a quit signal dumps core; the default is `#define DEBUG 0` |
 | GNU, BSD, macOS, BusyBox, uutils utilities | the lab calls only POSIX utilities (`/bin/sh`, `kill`, `cat`, `grep`) | not applicable | not applicable | not applicable | not applicable |
 
 Notes on the cells that surprise:
@@ -396,6 +396,8 @@ Notes on the cells that surprise:
 - ksh93 does not fork for `( )` or `$(...)` (a "virtual subshell"), so `$PPID` of a child started inside it is the parent's pid; a debugger attached to the shell already sees that code.
 - Native zsh and ksh93 run the last pipeline stage in the current shell, so a debugger attached to the parent sees the code of the last stage and none of the earlier ones.
 - `zsh --emulate sh` runs the last stage in a fork in the lab run, which differs from native zsh; do not assume emulation changes only syntax.
+- BusyBox ash honors `BASH_XTRACEFD` like bash 4.1 and later, so a script cannot infer bash from the trace landing in the file.
+- Debian's dash package (0.5.12-12 in Debian 13) leaves `LINENO` unset, while upstream dash (Alpine 0.5.12, Homebrew 0.5.13) counts lines; a trace that prints `$LINENO` is empty under Debian's `/bin/sh`, so check `${LINENO+set}` first (lab test 12).
 
 ## Worked example
 
