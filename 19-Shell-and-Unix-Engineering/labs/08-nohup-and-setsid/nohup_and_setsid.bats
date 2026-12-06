@@ -38,6 +38,13 @@ nohup_flavor() {
   esac
 }
 
+# exec_fd_inherited: yes if the shell under test passes a descriptor above 2 that a bare `exec`
+# opened to the programs it runs, no if it marks it close-on-exec (POSIX leaves this unspecified).
+exec_fd_inherited() {
+  lab_shell_words
+  "${LAB_SHELL_WORDS[@]}" -c 'exec 4>/dev/null; if /bin/sh -c ": >&4" 2>/dev/null; then echo yes; else echo no; fi'
+}
+
 # setsid_flavor: the implementation behind setsid(1): util-linux, busybox, none, or unknown.
 setsid_flavor() {
   local out
@@ -115,7 +122,19 @@ setsid_flavor() {
   [ "${lines[0]}" = "READY" ]
   [ "${lines[1]}" = "hangup-sent" ]
   [ "${lines[2]}" = "leader=gone" ]
-  [ "${lines[3]}" = "plain=dead" ]
+  # Linux signals the saved foreground group at the leader's exit whatever is still open.
+  # XNU signals it only while the session keeps its terminal vnode: proc_exit closes the
+  # leader's descriptors first, and the last close of the terminal clears the vnode.
+  # The sleeps keep the terminal open through the saved fds 4 and 5 unless the shell closes
+  # descriptors that exec opened above 2 before running a program, as ksh93 and mksh do.
+  local kernel inherited
+  kernel=$(uname -s)
+  inherited=$(exec_fd_inherited)
+  case $kernel/$inherited in
+    Linux/* | Darwin/yes) [ "${lines[3]}" = "plain=dead" ] ;;
+    Darwin/no) [ "${lines[3]}" = "plain=alive" ] ;;
+    *) false ;;
+  esac
   [ "${lines[4]}" = "nohup=alive" ]
   [ "${lines[5]}" = "newsession=alive" ]
 }
@@ -135,8 +154,9 @@ setsid_flavor() {
     util-linux | busybox) tool=(setsid) ;;
     none)
       # No setsid(1) (macOS): the probe's newsession mode is the same algorithm.
-      run_lab_c 'command -v setsid'
-      [ "$status" -ne 0 ]
+      # "|| exit 1": dash's command -v exits 127 when not found, which bats flags (BW01).
+      run_lab_c 'command -v setsid || exit 1'
+      [ "$status" -eq 1 ]
       tool=("$PROBE" newsession)
       ;;
     *) false ;;
