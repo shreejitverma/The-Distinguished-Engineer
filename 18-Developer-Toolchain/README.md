@@ -98,6 +98,12 @@ The harness enforces reproducible accuracy and prevents documentation drift:
   - `# requires: nightly`: requires a nightly Rust toolchain (e.g., for Miri or sanitizer flags).
   - `# requires: network`: permits external registry or network access during verification, only when `TOOLCHAIN_LABS_NETWORK=1` is set.
 
+## Flashcards
+
+The interview questions in this book export as Anki decks: `python3 tools/export_flashcards.py 18-Developer-Toolchain` writes one tab-separated deck per folder, such as `05-Profiling.tsv`, to `build/flashcards/18-Developer-Toolchain/`, which is gitignored.
+Import each file with Anki's File > Import; its header lines set the tab separator, HTML fields, and the tags column, and the tags (book, folder, note, and level such as `L6`) let you filter a study session.
+`python3 tools/export_flashcards.py --check` fails when a question has no answer.
+
 ## Related Books
 
 This curriculum operates as an integrated knowledge base within the broader study vault.
