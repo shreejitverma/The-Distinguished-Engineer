@@ -39,6 +39,13 @@ jobs:
           # Lab 06-oils-and-ysh fails on purpose without it; built from the source tarball (hash taken 2026-12-04).
           OILS_VERSION: '0.38.0'
           OILS_SHA256: 'a33453722819b55ee552bfd7f3c2bab8f1940def55d5c8b46af16ce95bdf8803'
+          # The same releases as the matrix images (labs/matrix/*.Dockerfile), so host and container runs agree.
+          DUCKDB_VERSION: '2.0.1'
+          DUCKDB_SHA256: 'b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca'
+          YQ_VERSION: '4.54.3'
+          YQ_SHA256: '129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973'
+          FISH_VERSION: '4.0.2'
+          FISH_SHA256: 'ec6d4e8c93baab0904393fe376698554d4ef9b5e5aa2c63538e1185165863813'
         run: |
           set -euo pipefail
           prefix="$HOME/.local"
@@ -57,11 +64,20 @@ jobs:
           tar -xzf bats.tar.gz
           "bats-core-${BATS_VERSION}/install.sh" "$prefix"
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh libreadline-dev socat xmlstarlet tshark
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh libreadline-dev socat xmlstarlet tshark jq bind9-dnsutils
           curl -fsSL -o oils.tar.gz "https://oils.pub/download/oils-for-unix-${OILS_VERSION}.tar.gz"
           echo "${OILS_SHA256}  oils.tar.gz" | sha256sum -c -
           tar -xzf oils.tar.gz
           (cd "oils-for-unix-${OILS_VERSION}" && ./configure --prefix "$prefix" && _build/oils.sh && ./install)
+          curl -fsSL -o duckdb.tar.gz "https://github.com/duckdb/duckdb/releases/download/v${DUCKDB_VERSION}/duckdb-cli-linux-amd64.tar.gz"
+          echo "${DUCKDB_SHA256}  duckdb.tar.gz" | sha256sum -c -
+          tar -xzf duckdb.tar.gz -C "$prefix/bin" duckdb
+          curl -fsSL -o yq "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
+          echo "${YQ_SHA256}  yq" | sha256sum -c -
+          install -m 755 yq "$prefix/bin/yq"
+          curl -fsSL -o fish.tar.xz "https://github.com/fish-shell/fish-shell/releases/download/${FISH_VERSION}/fish-static-amd64-${FISH_VERSION}.tar.xz"
+          echo "${FISH_SHA256}  fish.tar.xz" | sha256sum -c -
+          tar -xJf fish.tar.xz -C "$prefix/bin" fish
           echo "$prefix/bin" >> "$GITHUB_PATH"
 
       - uses: astral-sh/setup-uv@v10.3.3

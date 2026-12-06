@@ -10,6 +10,7 @@
 #   --containers  build each matrix image, then run this script inside it as an unprivileged user
 #
 # A shell that is not installed is reported as "not installed", never silently dropped.
+# Each lab runs as its own bounded bats suite, LAB_JOBS labs at a time (default half the CPUs).
 # Exit status: 0 when every suite passes under every shell, 1 when any fails, 2 on a usage or setup error.
 #
 # Written for bash 3.2 so it runs with macOS /bin/bash as well as inside the images.
@@ -77,6 +78,17 @@ run_bounded() {
   return "$rc"
 }
 
+# live_count PID...: print how many of the PIDs are still running.
+live_count() {
+  local n=0 p
+  for p in "$@"; do
+    if kill -0 "$p" 2>/dev/null; then
+      n=$((n + 1))
+    fi
+  done
+  printf '%s\n' "$n"
+}
+
 # lab_dirs LAB...: print the lab directories to test, one per line.
 lab_dirs() {
   local dir name
@@ -109,7 +121,7 @@ run_containers() {
     printf '== building %s\n' "$image"
     docker build -q -t "$image" -f "$dockerfile" "$LABS_DIR/matrix" >/dev/null \
       || die "docker build failed for $dockerfile"
-    docker run --rm -e BATS_TEST_TIMEOUT -e LAB_SUITE_TIMEOUT -v "$LABS_DIR:/labs:ro" "$image" bash /labs/run-matrix.sh --in-container "$@"
+    docker run --rm -e BATS_TEST_TIMEOUT -e LAB_SUITE_TIMEOUT -e LAB_JOBS -v "$LABS_DIR:/labs:ro" "$image" bash /labs/run-matrix.sh --in-container "$@"
     status=$?
     [ "$status" -eq 0 ] || rc=$status
   done
@@ -133,10 +145,20 @@ main() {
     esac
   done
 
-  # Backstop for one shell's whole suite, in case a test outlives its own timeout.
+  # Backstop for one lab's suite under one shell, in case a test outlives its own timeout.
   LAB_SUITE_TIMEOUT="${LAB_SUITE_TIMEOUT:-600}"
   case $LAB_SUITE_TIMEOUT in
     '' | *[!0-9]*) die "LAB_SUITE_TIMEOUT must be a whole number of seconds, not '$LAB_SUITE_TIMEOUT'" ;;
+    *) ;;
+  esac
+  # Labs run in parallel within one shell; the shells still run one after another.
+  if [ -z "${LAB_JOBS:-}" ]; then
+    LAB_JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || LAB_JOBS=2
+    LAB_JOBS=$((LAB_JOBS / 2))
+    [ "$LAB_JOBS" -ge 1 ] || LAB_JOBS=1
+  fi
+  case $LAB_JOBS in
+    '' | *[!0-9]* | 0) die "LAB_JOBS must be a positive whole number, not '$LAB_JOBS'" ;;
     *) ;;
   esac
 
@@ -165,7 +187,7 @@ main() {
     sed 's/^/   pkg /' /etc/shell-matrix-versions
   fi
 
-  local -a dirs=() files=()
+  local -a dirs=()
   local dir found
   # Capture first so a die inside lab_dirs stops the run instead of dying in a subshell.
   found=$(lab_dirs ${labs[@]+"${labs[@]}"}) || exit 2
@@ -175,12 +197,10 @@ main() {
 $found
 EOF_DIRS
   [ "${#dirs[@]}" -gt 0 ] || die "no labs with .bats tests under $LABS_DIR"
-  for dir in "${dirs[@]}"; do
-    files+=("$dir"/*.bats)
-  done
 
   local entry label family cmd first path real key seen=" " version work log rc tests skipped passed note failed ran=0 bad=0 missing=0 skips=0
-  local -a failures=()
+  local i out live lab_rc
+  local -a failures=() pids=()
   work=$(mktemp -d "${TMPDIR:-/tmp}/run-matrix.XXXXXX") || die "mktemp failed"
   # shellcheck disable=SC2064 # expand $work now; it never changes
   trap "rm -rf '$work'" EXIT
@@ -220,15 +240,50 @@ EOF_DIRS
       printf '   %-12s %-38s %s\n' "$label" "$version" "$real${cmd#"$first"}"
       continue
     fi
-    if LAB_SHELL=$cmd LAB_EXPECT_FAMILY=$family run_bounded "$LAB_SUITE_TIMEOUT" \
-      bats --formatter tap --print-output-on-failure "${files[@]}" >"$log" 2>&1; then
-      rc=0
-    else
-      rc=$?
-    fi
-    if [ "$rc" -eq 137 ]; then
-      printf 'not ok - suite killed after LAB_SUITE_TIMEOUT=%s seconds\n' "$LAB_SUITE_TIMEOUT" >>"$log"
-    fi
+    # One bounded bats run per lab, LAB_JOBS at a time, so a hang or a stray costs only its own lab,
+    # and the suite's wall time scales with LAB_JOBS rather than with the number of labs.
+    out=$work/$label
+    rm -rf "$out"
+    mkdir "$out" || die "mkdir $out failed"
+    i=0
+    pids=()
+    for dir in "${dirs[@]}"; do
+      i=$((i + 1))
+      while live=$(live_count ${pids[@]+"${pids[@]}"}) && [ "$live" -ge "$LAB_JOBS" ]; do
+        sleep 1
+      done
+      (
+        if LAB_SHELL=$cmd LAB_EXPECT_FAMILY=$family run_bounded "$LAB_SUITE_TIMEOUT" \
+          bats --formatter tap --print-output-on-failure "$dir"/*.bats >"$out/$i.log" 2>&1; then
+          rc=0
+        else
+          rc=$?
+        fi
+        if [ "$rc" -eq 137 ]; then
+          printf 'not ok - %s suite killed after LAB_SUITE_TIMEOUT=%s seconds\n' "${dir##*/}" "$LAB_SUITE_TIMEOUT" >>"$out/$i.log"
+        fi
+        printf '%s\n' "$rc" >"$out/$i.rc"
+      ) &
+      pids+=("$!")
+    done
+    wait
+    # Merge in lab order; a failing lab's output goes under its own heading.
+    : >"$log"
+    : >"$out/failed"
+    rc=0
+    i=0
+    for dir in "${dirs[@]}"; do
+      i=$((i + 1))
+      cat "$out/$i.log" >>"$log"
+      read -r lab_rc <"$out/$i.rc" || lab_rc=missing
+      if [ "$lab_rc" != 0 ] || grep -q '^not ok ' "$out/$i.log"; then
+        rc=1
+        {
+          printf -- '--- %s\n' "${dir##*/}"
+          cat "$out/$i.log"
+        } >>"$out/failed"
+      fi
+    done
     # A skipped test is reported as "ok N # skip" in TAP; count it apart so it never reads as a pass.
     tests=$(grep -c '^ok ' "$log")
     skipped=$(grep -c '^ok .*# skip' "$log")
@@ -249,7 +304,7 @@ EOF_DIRS
       bad=$((bad + 1))
       printf '   %-12s %-38s FAIL %3s/%-3s %s%s\n' "$label" "$version" "$passed" "$((tests + failed))" "$real" "$note"
       failures+=("$label")
-      sed 's/^/      /' "$log"
+      sed 's/^/      /' "$out/failed"
     fi
   done
 
