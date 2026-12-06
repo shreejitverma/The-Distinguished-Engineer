@@ -311,7 +311,7 @@ This machine has only bash 5.3.15, dash, zsh, and ksh93u+ at hand, and the lab w
 | ksh93 (93u+m 1.0.10; macOS 93u+) | not run | the scripts do not use `"$*"` under a null `IFS`, where 1.0.10 inserts a backslash (measured in the shell matrix) |
 | mksh | not run | Alpine's mksh has a `cat` builtin (measured in the shell matrix); the scripts call `cat` only for text, never for a process-identity claim |
 | yash | not run | `<(cmd)` is process redirection, not substitution (measured in the shell matrix); not used |
-| posh | not run | posh 0.14.1 aborts on an empty `"$@"` under `set -u`, so `lint-gate.sh` expands `"$@"` only after checking `"$#"` is above zero (measured in the shell matrix) |
+| posh | passed (Debian 13) | posh 0.14.1 aborts on an empty `"$@"` under `set -u`, so `lint-gate.sh` writes `${1+"$@"}` where the list may be empty and expands `"$@"` directly only after checking `"$#"` is above zero (measured in the shell matrix) |
 | BusyBox ash | not run | `awk` there is BusyBox awk; the scripts use only `match`, `substr`, `split`, `printf %d`, and bracket expressions without intervals |
 
 | Utility | Difference that matters here |

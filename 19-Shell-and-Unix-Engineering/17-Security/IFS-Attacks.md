@@ -277,6 +277,8 @@ Run it with `LAB_SHELL=dash bats labs/17-ifs-attacks/ifs.bats` (or any of the fa
 > - Symptom: the payload contains no whitespace and still becomes `echo hello` plus a second command, because `${IFS}` expands to the whitespace the filter removed (lab `filter`).
 > - Fix: never put untrusted text in shell source; pass it as an environment variable and expand it quoted (`"$BRANCH"`), or avoid the shell for that step.
 > - Note: forbidden-character filters fail in both directions; git forbids space in refs and the attacker simply writes `${IFS}` (git-check-ref-format).
+> - Note: posh 0.14.1 has no POSIX character classes in patterns; it reads `*[[:space:]]*` as the bracket expression `[[:space:]` followed by a literal `]`, so the filter rejects `a:]` and passes `hello; echo injected` straight to `eval` (lab `filter`, measured in the shell matrix, Debian 13).
+> - A filter that must hold in every shell spells its bytes out, as in `*[' \t\n']*` written with literal tab and newline characters.
 
 > [!warning] `read` without `-r` and delimiters hidden in data
 > - Trigger: `IFS=: read user rest` (no `-r`) on input that can contain a backslash, or a record format whose last-but-one field is free text.

@@ -16,8 +16,9 @@ shell=${LAB_SHELL:-sh}
 
 case $mode in
   pid)
+    # exec makes $! the shell itself: yash would otherwise fork the async subshell and then fork again.
     # shellcheck disable=SC2086,SC2248 # LAB_SHELL is a command plus arguments, split on spaces
-    $shell "$wrapper" "$@" >"$dir/out" 2>"$dir/err" &
+    exec $shell "$wrapper" "$@" >"$dir/out" 2>"$dir/err" &
     spawned=$!
     if wait "$spawned"; then rc=0; else rc=$?; fi
     app=$(sed -n 's/^pid: //p' "$dir/out")
@@ -27,7 +28,7 @@ case $mode in
     ready=$dir/ready
     termfile=$dir/term
     # shellcheck disable=SC2086,SC2248 # LAB_SHELL is a command plus arguments, split on spaces
-    $shell "$wrapper" "$@" "$ready" "$termfile" >"$dir/out" 2>"$dir/err" &
+    exec $shell "$wrapper" "$@" "$ready" "$termfile" >"$dir/out" 2>"$dir/err" &
     wrapper_pid=$!
     n=0
     while [ ! -s "$ready" ] && [ "$n" -lt 100 ]; do

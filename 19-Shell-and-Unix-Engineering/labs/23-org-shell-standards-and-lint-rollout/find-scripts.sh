@@ -64,7 +64,10 @@ esac
   exit 2
 }
 
-find "$dir" -name .git -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r file; do
+found=$(find "$dir" -name .git -prune -o -type f -print)
+[ -n "$found" ] || exit 0
+sorted=$(printf '%s\n' "$found" | LC_ALL=C sort)
+while IFS= read -r file; do
   first=$(first_line "$file")
   case $mode in
     all)
@@ -92,4 +95,6 @@ find "$dir" -name .git -prune -o -type f -print | LC_ALL=C sort | while IFS= rea
       ;;
     *) ;;
   esac
-done
+done <<EOF
+$sorted
+EOF

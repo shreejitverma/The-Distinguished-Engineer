@@ -296,7 +296,7 @@ The control is a test that exercises each enabled check against a known-bad fixt
 | Codecov exposure | served in 108 windows between 2021-01-31 and 2021-04-01; detected 2021-04-01 | Codecov security update (updated 2022-03-09) |
 | CVE-2025-30066 | tags `v1` to `v45.0.7` repointed 2025-03-14 and 2025-03-15; CVSS 3.1 base 8.6 HIGH | NVD record, queried 2026-11-29 |
 | Naive linter on the lab corpus | flags lines 1 4 5 7; precision 1/4, recall 1/3 against ShellCheck's `SC2086` lines 1 2 3 | lab test 1 (flagged lines), ShellCheck 0.11.0 run here, 2026-11-29 |
-| `breakeven.sh` input bounds | 9 digits per input, at most 100 years, so a total is at most 100,999,999,899 | lab test (nine-digit case); fits a 64-bit signed integer; POSIX.1-2024 XCU 2.6.4 says only signed long integer arithmetic is required, so the standard does not guarantee 64 bits and the lab ran on a 64-bit shell only |
+| `breakeven.sh` input bounds | 9 digits per input, at most 100 years, so a total is at most 100,999,999,899 | lab test (nine-digit case); fits a 64-bit signed integer; POSIX.1-2024 XCU 2.6.4 requires only signed long integer arithmetic, so `breakeven.sh` checks `$((2147483647 + 1))` and exits 3 when a total would wrap 32-bit signed arithmetic (hit by mksh R59 in both matrix images) |
 | Innovation budget | "about three innovation tokens" | McKinley, Choose Boring Technology (essay; the page shows no date) |
 
 Every row marked "measured here" was produced on one macOS arm64 host on 2026-11-29; line counts move with every commit, so treat them as an order of magnitude and re-run `wc -l` before quoting.
@@ -378,7 +378,7 @@ $ echo $?
 ```
 
 Four lines flagged, one real (line 1); two real defects (lines 2 and 3) missed.
-Now the cost model, the loop of which is below (verbatim lines 32 to 50 of `breakeven.sh`):
+Now the cost model, the loop of which is below (verbatim lines 44 to 62 of `breakeven.sh`):
 
 ```sh
 while [ "$y" -le "$horizon" ]; do

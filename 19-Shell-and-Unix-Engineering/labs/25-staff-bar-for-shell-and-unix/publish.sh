@@ -12,7 +12,7 @@ method=${1-} dir=${2-}
 file=$dir/config
 printf 'old-config-line\n' >"$file"
 exec 3<"$file"
-# shellcheck disable=SC2012 # ls -i is the POSIX way to read an inode number
+# shellcheck disable=SC2012,SC2312 # ls -i is the POSIX way to read an inode number; file was just created
 before=$(ls -i "$file" | awk '{ print $1 }')
 case $method in
   inplace)
@@ -27,7 +27,7 @@ case $method in
     exit 2
     ;;
 esac
-# shellcheck disable=SC2012 # same reason as above
+# shellcheck disable=SC2012,SC2312 # same reason as above
 after=$(ls -i "$file" | awk '{ print $1 }')
 seen=$(cat <&3)
 exec 3<&-

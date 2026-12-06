@@ -88,10 +88,13 @@ Every comparison in this note rests on one equation, `T(N) = S + N * c + I/O`.
 `S` is everything that happens before the first item: `execve(2)` replacing the process image, the kernel mapping the binary, the dynamic loader resolving libraries, `libc` and runtime initialization, and for Python the interpreter bootstrap and the import of the `site` module (`python -S` disables that import, `(Python 3 docs, Command line and environment, option -S)`).
 `c` is the marginal cost of one more item.
 `I/O` is bytes moved through pipes, files, and the page cache, which belongs to the siblings [[Big-Data-Pipelines]] and [[IO-Bound-versus-CPU-Bound-Stages]].
-You cannot read `S` and `c` off a single timing, so the lab measures the marginal cost directly: run the same command with `N = 0` and with `N` items, take the minimum wall time of each over several runs, and divide the difference by `N`.
+You cannot read `S` and `c` off a single timing, so the lab measures the marginal cost directly: run the same command with `N = 0` and with `N` items, take the minimum time of each over several runs, and divide the difference by `N`.
 The minimum is the least contaminated estimate on a shared machine, because noise only ever adds time.
+The minimum wall time still fails when the load is sustained: with 8 busy loops pinned to 2 CPUs in the Alpine matrix container, every per-iteration wall figure grew 3 to 4x (C `lcg` from 3.2 to 13 ns), because no run ever had a CPU to itself, while the CPU time of the same runs did not move (3.2 ns); the CPU time stops counting while a process waits for a CPU.
+The lab's ratio tests therefore compare CPU time, user plus system of the command and every child it waited for, and keep wall time for what a user waits for.
 
 The lab's `timeit` (see the lab link in the worked example) spawns the command with `posix_spawnp(3)` with stdin, stdout, and stderr on `/dev/null`, waits with `waitpid(2)`, and reads `clock_gettime(CLOCK_MONOTONIC)` before and after (`(clock_gettime(2) man page)`), so the measured interval is spawn plus run plus exit plus wait and contains no terminal or pipe I/O.
+It also reads `getrusage(RUSAGE_CHILDREN)` before and after each run and reports the growth of user plus system time as the run's CPU time (`(getrusage(2) man page)`).
 `hyperfine` does the same job with more statistics: since 2.0 it runs commands directly without an intermediate shell by default (`--shell=none`; `hyperfine --help` for 2.0.0 says "default: none", as of 2026-11, while 1.x releases ran commands through a shell by default), and when you ask for a shell it measures the shell's startup with an empty command and subtracts it from every sample (`(hyperfine README, "Intermediate shell")`); [[Measuring-with-hyperfine]] covers its use.
 `time` as specified by POSIX reports real, user, and system seconds (`(POSIX.1-2024 XCU time)`), and `getrusage(2)` gives the same CPU split per child (`(getrusage(2) man page)`), which is how you tell a compute-bound workload from one waiting on I/O.
 
@@ -164,7 +167,8 @@ That is the true meaning of "shell is fast" in Drake's measurement, which scanne
 ## Numbers and limits
 
 All measurements below were taken on 2026-11-28 on an Apple M3 Pro (12 cores), macOS (Darwin 27.3.0), while other jobs kept the load average between 11 and 25, so absolute values are inflated and noisy, ratios are more stable, and every figure is the minimum of 3 to 5 runs unless it says "median".
-"Lab report" means the output of `bench.sh report` in the lab under the named shell, and "by hand" means the lab's `timeit` and `bench.sh perit` or `bench.sh breakeven` driven manually, with the commands in the table.
+"Lab report" means the output of `bench.sh report` in the lab under the named shell on that date, when it still measured wall time with 50M C, 2M awk, and 100k shell iterations; "by hand" means the lab's `timeit` and `bench.sh perit` or `bench.sh breakeven` driven manually, with the commands in the table.
+Since 2026-12-06 the lab measures CPU time over interleaved `N = 0` and `N` pairs with 6M C, 400k awk (50k for BusyBox awk), and 5k shell iterations and 40 spawns, so the slowest shells finish well inside the 60-second test timeout.
 Python 3.15.2 (Homebrew build, GIL enabled) is not in the lab because the matrix images have no `python3`, so every Python figure is by hand with the scripts used only for this measurement.
 
 | Quantity | Value | Source |
@@ -194,7 +198,9 @@ Python 3.15.2 (Homebrew build, GIL enabled) is not in the lab because the matrix
 | awk arithmetic | floating point, ISO C semantics | POSIX.1-2024 XCU awk |
 
 Limits of these numbers: one machine, one OS, a heavily loaded host, 3 to 5 runs, minimum rather than median, and a Python build that is newer than most deployments.
-The quiet-machine absolute values are lower, the ordering and the order of magnitude are what to rely on, and the lab's ratio tests keep a margin of at least 3x below the ratio seen here (shell versus C at least 20x against 440-1,500x observed, awk versus C at least 3x against 28-35x observed, a spawn per iteration at least 10x an in-process iteration against about 500-1,700x observed).
+The quiet-machine absolute values are lower, the ordering and the order of magnitude are what to rely on.
+The lab's ratio tests sit at least 2x below the lowest CPU-time ratio measured on 2026-12-06 under every shell of the Alpine and Debian matrix containers and the Ubuntu 24.04 replica, with and without 4x CPU oversubscription: shell versus C at least 20x against 345x (ksh93u+m) to 2,200x, awk versus C at least 3x against 12x (mawk) to 185x (BusyBox awk), a spawn per iteration at least 4x an in-process iteration against 14x (yash on Alpine, whose arithmetic loop costs about 7 microseconds) to 166x on Linux and about 400x on macOS, and a loop iteration that spawns a no-op at least half of a direct spawn against 1.0x (dash, which uses `vfork`) to 4.3x.
+On Linux a spawn is far cheaper than on macOS (about 0.04 to 0.14 ms of CPU for the no-op against about 0.9 to 1.3 ms here), which is why the spawn ratio, not the shell versus C ratio, is the one that shrinks.
 
 ## Portability
 
@@ -273,7 +279,7 @@ for (unsigned long long i = 0; i < n; i++) {
 printf("%u\n", (unsigned)x);
 ```
 
-The marginal-cost measurement is `bench.sh perit`, which runs a command with `N = 0` and with `N`, takes the minimum of each from `timeit`, and divides the difference by `N`; `bench.sh breakeven` is the formula from the cost model.
+The marginal-cost measurement is `bench.sh perit`, which runs a command with `N = 0` and with `N` in alternating pairs, takes the minimum CPU time of each from `timeit`, and divides the difference by `N`; `bench.sh breakeven` is the formula from the cost model.
 Run the tests, and the report under a chosen shell (compile the C programs first as `setup_file` in `benchmarks.bats` does):
 
 ```sh
@@ -294,25 +300,25 @@ ok 6 break-even arithmetic rounds up, and reports never and zero in the degenera
 ok 7 bench.sh rejects an unknown mode and missing arguments with status 1, and fails when the benchmarked command fails
 ok 8 a shell arithmetic loop costs at least 20 times more per iteration than the same loop in C
 ok 9 an awk loop costs at least 3 times more per iteration than the same loop in C
-ok 10 one external command per iteration costs at least 10 times more than one in-process iteration
+ok 10 one external command per iteration costs at least 4 times more than one in-process iteration
 ok 11 a shell loop iteration that spawns a no-op costs at least half of a direct spawn of the same program
 ok 12 the report prints every measurement as a number and the awk break-even is a count, never, or zero
 ```
 
-The report under dash on this host (one run during load average 14; the figures moved by up to 3x between runs (the same spawn loop measured 2.05 ms per iteration in another run), which is why the tests assert ratios):
+The report under dash on this host (one run on 2026-12-06 during load average 25 to 38; per-iteration and startup figures are CPU time, and the `posix_spawn` line adds the wall time):
 
 ```text
-workload=lcg impl=c ps_per_iter=3444
-workload=lcg impl=awk ps_per_iter=111613
-workload=lcg impl=sh ps_per_iter=3553750
-workload=spawn impl=posix_spawn min_ns=1747000 median_ns=3552000
-workload=spawn impl=sh_loop ns_per_iter=5914570
-workload=startup impl=awk min_ns=3628000
-workload=startup impl=sh min_ns=4212000
+workload=lcg impl=c ps_per_iter=2806
+workload=lcg impl=awk ps_per_iter=77528
+workload=lcg impl=sh ps_per_iter=2578000
+workload=spawn impl=posix_spawn min_cpu_ns=889000 min_ns=1309000 median_ns=1654000
+workload=spawn impl=sh_loop ns_per_iter=2064275
+workload=startup impl=awk min_cpu_ns=1124000
+workload=startup impl=sh min_cpu_ns=1766000
 workload=breakeven impl=awk_vs_sh iterations=0
 ```
 
-Read it as: one `lcg` iteration cost about 3.4 ns in C, 112 ns in awk, and 3,554 ns in dash on that run, a ratio of 1 : 32 : 1,030; spawning a no-op from a shell loop cost 5.9 ms per iteration against 1.7 ms minimum for a direct `posix_spawnp`; and `iterations=0` says awk starts no slower than `dash -c :` here, so on this workload awk wins from the first iteration.
+Read it as: one `lcg` iteration cost about 2.8 ns of CPU in C, 78 ns in awk, and 2,578 ns in dash on that run, a ratio of 1 : 28 : 919; spawning a no-op from a shell loop cost 2.1 ms of CPU per iteration against 0.89 ms for a direct `posix_spawnp` (1.3 ms of wall time); and `iterations=0` says awk starts no slower than `dash -c :` here, so on this workload awk wins from the first iteration.
 The deterministic parts are exact: the three implementations print `40222` for `N = 100000`, `bench.sh breakeven 1000000 300000 20000` prints `3572`, and `timeit` on the no-op with an argument `7` prints `timeit: ...noop exited with status 7` and exits 3.
 Python is not in the lab, so the Python figures come from the same `timeit` and `bench.sh perit` pointed at `python3 lcg.py`, which is how the 57-66 ns figure was produced.
 

@@ -50,16 +50,41 @@ probe_libc() {
   [ "$output" = "opts: b=-- a | operands:" ]
 }
 
-@test "getopts: the first operand stops parsing, so a later -a stays an operand" {
+@test "getopts: the first operand stops parsing, so a later -a stays an operand, except in posh without POSIXLY_CORRECT" {
+  unset POSIXLY_CORRECT
   run_lab "$OPTPARSE" x -a
   [ "$status" -eq 0 ]
-  [ "$output" = "opts: | operands: <x> <-a>" ]
+  case $(lab_shell_family) in
+    # posh 0.14.1 on glibc delegates getopts to getopt(3) without a leading +, so it permutes unless POSIXLY_CORRECT is set.
+    posh)
+      [ "$output" = "opts: a | operands: <x>" ]
+      POSIXLY_CORRECT=1 run_lab "$OPTPARSE" x -a
+      [ "$status" -eq 0 ]
+      [ "$output" = "opts: | operands: <x> <-a>" ]
+      ;;
+    bash | zsh | zsh-sh | dash | ksh93 | mksh | yash | busybox)
+      [ "$output" = "opts: | operands: <x> <-a>" ]
+      ;;
+    *) false ;;
+  esac
 }
 
-@test "getopts: a lone - is an operand and stops parsing" {
+@test "getopts: a lone - is an operand and stops parsing, except in posh without POSIXLY_CORRECT" {
+  unset POSIXLY_CORRECT
   run_lab "$OPTPARSE" - -a
   [ "$status" -eq 0 ]
-  [ "$output" = "opts: | operands: <-> <-a>" ]
+  case $(lab_shell_family) in
+    posh)
+      [ "$output" = "opts: a | operands: <->" ]
+      POSIXLY_CORRECT=1 run_lab "$OPTPARSE" - -a
+      [ "$status" -eq 0 ]
+      [ "$output" = "opts: | operands: <-> <-a>" ]
+      ;;
+    bash | zsh | zsh-sh | dash | ksh93 | mksh | yash | busybox)
+      [ "$output" = "opts: | operands: <-> <-a>" ]
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "getopts: only the first -- is a delimiter; a second one is an operand" {

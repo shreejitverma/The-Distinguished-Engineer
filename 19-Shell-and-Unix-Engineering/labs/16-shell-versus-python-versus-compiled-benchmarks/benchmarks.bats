@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # Tests for the shell versus awk versus compiled cost comparison: the timing harness, the three
 # implementations of one workload, the break-even arithmetic, and the measured cost ratios.
-# Ratio tests compare minimum-of-3-or-more runs and keep a margin of at least 3x over the ratio
-# seen on a quiet machine, so scheduler noise cannot flip them.
+# Ratio tests compare the minimum CPU time of interleaved runs, which waiting for a busy CPU does
+# not inflate, and keep a margin of about 2x or more below the lowest ratio measured in any matrix
+# shell, with and without 4x CPU oversubscription.
 
 setup_file() {
   CC_CMD="${CC:-cc}"
@@ -42,27 +43,34 @@ perit_ps() {
 }
 
 @test "timeit measures wall-clock time: two runs of a one second sleep take at least one second each" {
-  local runs min_ns median_ns
+  local runs min_ns median_ns cpu_ns
   run "$TIMEIT" -n 2 -- /bin/sleep 1
   [ "$status" -eq 0 ]
   runs=$(kv runs "$output")
   min_ns=$(kv min_ns "$output")
   median_ns=$(kv median_ns "$output")
+  cpu_ns=$(kv median_cpu_ns "$output")
   [ "$runs" = 2 ]
   [ "$min_ns" -ge 1000000000 ]
   [ "$median_ns" -lt 4000000000 ]
+  # a sleeping child spends its second off the CPU, so its CPU time is a small fraction of it
+  [ "$cpu_ns" -lt 500000000 ]
 }
 
 @test "timeit reports N runs and a minimum that does not exceed the median" {
-  local runs min_ns median_ns
+  local runs min_ns median_ns min_cpu_ns median_cpu_ns
   run "$TIMEIT" -n 7 -- "$NOOP"
   [ "$status" -eq 0 ]
+  [[ $output =~ ^runs=7\ min_ns=[0-9]+\ median_ns=[0-9]+\ min_cpu_ns=[0-9]+\ median_cpu_ns=[0-9]+$ ]]
   runs=$(kv runs "$output")
   min_ns=$(kv min_ns "$output")
   median_ns=$(kv median_ns "$output")
   [ "$runs" = 7 ]
   [ "$min_ns" -gt 0 ]
   [ "$min_ns" -le "$median_ns" ]
+  min_cpu_ns=$(kv min_cpu_ns "$output")
+  median_cpu_ns=$(kv median_cpu_ns "$output")
+  [ "$min_cpu_ns" -le "$median_cpu_ns" ]
 }
 
 @test "timeit fails loudly on a non-zero exit, a missing command, a fatal signal, and bad usage" {
@@ -160,37 +168,46 @@ perit_ps() {
 @test "a shell arithmetic loop costs at least 20 times more per iteration than the same loop in C" {
   local c_ps sh_ps
   lab_shell_words
-  c_ps=$(perit_ps 5 50000000 "$LCG_C")
-  sh_ps=$(perit_ps 3 100000 "${LAB_SHELL_WORDS[@]}" "$LCG_SH")
+  c_ps=$(perit_ps 4 6000000 "$LCG_C")
+  sh_ps=$(perit_ps 4 5000 "${LAB_SHELL_WORDS[@]}" "$LCG_SH")
   [ "$c_ps" -gt 0 ]
+  # lowest measured: 345x (ksh93u+m on Debian)
   [ "$sh_ps" -ge $((c_ps * 20)) ]
 }
 
 @test "an awk loop costs at least 3 times more per iteration than the same loop in C" {
-  local c_ps awk_ps
-  c_ps=$(perit_ps 5 50000000 "$LCG_C")
-  awk_ps=$(perit_ps 3 2000000 awk -f "$LCG_AWK")
+  local c_ps awk_ps awk_n
+  case $(lab_awk_flavor) in
+    busybox) awk_n=50000 ;;
+    *) awk_n=400000 ;;
+  esac
+  c_ps=$(perit_ps 4 6000000 "$LCG_C")
+  awk_ps=$(perit_ps 4 "$awk_n" awk -f "$LCG_AWK")
+  [ "$c_ps" -gt 0 ]
+  # lowest measured: 12x (mawk 1.3.4 on Debian and Ubuntu)
   [ "$awk_ps" -ge $((c_ps * 3)) ]
 }
 
-@test "one external command per iteration costs at least 10 times more than one in-process iteration" {
+@test "one external command per iteration costs at least 4 times more than one in-process iteration" {
   local loop_ps sh_ps
   lab_shell_words
-  sh_ps=$(perit_ps 3 100000 "${LAB_SHELL_WORDS[@]}" "$LCG_SH")
-  loop_ps=$(perit_ps 3 100 "${LAB_SHELL_WORDS[@]}" "$SPAWN_LOOP" "$NOOP")
+  sh_ps=$(perit_ps 4 5000 "${LAB_SHELL_WORDS[@]}" "$LCG_SH")
+  loop_ps=$(perit_ps 4 40 "${LAB_SHELL_WORDS[@]}" "$SPAWN_LOOP" "$NOOP")
   [ "$sh_ps" -gt 0 ]
-  [ "$loop_ps" -ge $((sh_ps * 10)) ]
+  # lowest measured: 14x (yash 2.58.1 on Alpine, whose arithmetic loop is the slowest); about 400x on macOS
+  [ "$loop_ps" -ge $((sh_ps * 4)) ]
 }
 
 @test "a shell loop iteration that spawns a no-op costs at least half of a direct spawn of the same program" {
   local spawn loop_ns
   lab_shell_words
-  run "$TIMEIT" -n 100 -- "$NOOP"
+  run "$TIMEIT" -n 40 -- "$NOOP"
   [ "$status" -eq 0 ]
-  spawn=$(kv min_ns "$output")
-  loop_ns=$(($(perit_ps 3 100 "${LAB_SHELL_WORDS[@]}" "$SPAWN_LOOP" "$NOOP") / 1000))
+  spawn=$(kv min_cpu_ns "$output")
+  loop_ns=$(($(perit_ps 4 40 "${LAB_SHELL_WORDS[@]}" "$SPAWN_LOOP" "$NOOP") / 1000))
   [ "$spawn" -gt 1000 ]
-  # the shell adds its own fork, exec and wait bookkeeping on top of the same exec of the same program
+  # the child's exec, run and exit are the same CPU work in both; the shell adds its own fork or
+  # vfork, wait and loop bookkeeping on top (lowest measured: 1.0x, dash with vfork on glibc)
   [ "$loop_ns" -ge $((spawn / 2)) ]
 }
 
@@ -198,15 +215,18 @@ perit_ps() {
   export BENCH_SHELL="${LAB_SHELL:-sh}"
   run_lab "$BENCH" report "$BIN"
   [ "$status" -eq 0 ]
-  local line rows
+  local line rows value
   rows=$(printf '%s\n' "$output" | grep -c '^workload=')
   [ "$rows" -eq 8 ]
   for key in "workload=lcg impl=c ps_per_iter" "workload=lcg impl=awk ps_per_iter" \
     "workload=lcg impl=sh ps_per_iter" "workload=spawn impl=sh_loop ns_per_iter" \
-    "workload=startup impl=awk min_ns" "workload=startup impl=sh min_ns"; do
+    "workload=spawn impl=posix_spawn min_cpu_ns" \
+    "workload=startup impl=awk min_cpu_ns" "workload=startup impl=sh min_cpu_ns"; do
     line=$(printf '%s\n' "$output" | grep -F "$key=")
-    [[ ${line#*"$key"=} =~ ^[0-9]+$ ]]
-    [ "${line#*"$key"=}" -gt 0 ]
+    value=${line#*"$key"=}
+    value=${value%% *}
+    [[ $value =~ ^[0-9]+$ ]]
+    [ "$value" -gt 0 ]
   done
   line=$(printf '%s\n' "$output" | grep -F 'workload=breakeven')
   [[ ${line#*iterations=} =~ ^([0-9]+|never)$ ]]

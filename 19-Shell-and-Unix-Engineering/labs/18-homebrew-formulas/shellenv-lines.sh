@@ -18,6 +18,7 @@ case $mode in
       echo "usage: shellenv-lines.sh path PATH_VALUE|UNSET" >&2
       exit 2
     }
+    caller_path=${PATH-}
     if [ "$2" = UNSET ]; then
       unset PATH
     else
@@ -25,7 +26,11 @@ case $mode in
     fi
     # shellcheck disable=SC2016 # the line is evaluated by this shell, not expanded here
     eval 'export PATH="${HOMEBREW_PREFIX}/bin:${HOMEBREW_PREFIX}/sbin${PATH+:$PATH}"'
-    printf '<%s>\n' "$PATH"
+    result=$PATH
+    # printf is not built in to posh or mksh, and yash runs its printf only when PATH finds one,
+    # so print with the caller's PATH back in place.
+    PATH=$caller_path
+    printf '<%s>\n' "$result"
     ;;
   manpath)
     # shellcheck disable=SC2016 # the line is evaluated by this shell, not expanded here

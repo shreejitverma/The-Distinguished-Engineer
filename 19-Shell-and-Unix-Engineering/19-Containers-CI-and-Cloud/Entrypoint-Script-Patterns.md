@@ -224,7 +224,7 @@ Other shell facts the patterns lean on, from the shell matrix of 2026-10 (not re
 - posh 0.14.1 aborts on an empty `"$@"` under `set -u` and does not treat `export` as a declaration utility, so `export x=$v` field-splits; the lab script uses quoted `export "$var=$val"` and a separate branch for an empty argument list.
 - yash supports `exec -a NAME`; dash and posh reject it.
 - A background job ignores `SIGINT` and `SIGQUIT` in dash, bash, ksh93, zsh, yash, BusyBox ash, and mksh R59 2025/04/26; posh 0.14.1 and Alpine's mksh R59 2020/10/31 leave them at their default.
-- Non-interactive mksh catches `SIGTERM`, so a `kill` that lands between a child's `fork` and its `execve` can be swallowed; the lab signals only after the child reports ready.
+- Non-interactive mksh and posh 0.14.1 catch `SIGTERM` internally: a `kill` that lands between a child's `fork` and its `execve` can be swallowed (so the lab signals only after the child reports ready), and a `SIGTERM` sent to the wrapper while it waits for a foreground child is held until the child finishes on its own (measured with `strace` in the Debian 13 matrix image, 2026-12: posh then re-raises `SIGTERM` and mksh exits 143).
 - Native zsh does not field split unquoted expansions, and an unmatched glob is a fatal "no matches found" error there (lab), so an init loop over `"$dir"/*` needs `zsh --emulate sh` or a `NOMATCH`-safe form.
 
 Utilities used by these patterns:
@@ -401,7 +401,7 @@ signal  naive-wrapper.sh ./child.sh wrapper=33427 child=33429 status=143 child-a
 ```
 
 Read the five lines in order: `exec` keeps the pid (33352 twice); a supervisor has its own pid and the service another (33358 and 33359); with `exec` the `SIGTERM` lands in the service itself (wrapper and child are 33363) and its trap sets the exit status 42; the supervisor forwards the signal and returns the child's 42; the naive wrapper dies from the signal (143 here, 271 under ksh93) without the child ever seeing it, leaving the child alive.
-Under zsh 5.9 the pid lines and the signal lines have the same shape; under dash, bash 5.3.20, and ksh93u+ 2012 the signal lines do too, with the naive wrapper's status 271 in ksh93 (measured 2026-11-28, pids differ).
+Under zsh 5.9 the pid lines and the signal lines have the same shape; under dash, bash 5.3.20, and ksh93u+ 2012 the signal lines do too, with the naive wrapper's status 271 in ksh93 (measured 2026-11-28, pids differ), whereas mksh R59 and posh 0.14.1 hold the `SIGTERM` until `child.sh` finishes its own run undisturbed (`term-seen=no`, `child-alive=no`, `status=143`).
 
 Test run, 2026-11-29, `bats 1.14.0`, with `sh` resolving to bash 5.3.15 on macOS 27.3 (one run, TAP output abbreviated to the titles):
 
@@ -414,7 +414,7 @@ ok 12 exec makes the app the very process the shell started
 ok 13 a wrapper that does not exec is the parent of the app, a different process
 ok 14 a signal sent to an exec'd entrypoint is delivered to the app itself
 ok 15 a supervisor forwards TERM to its child and exits with the child's status
-ok 16 a wrapper with no exec and no trap never forwards TERM, and the child outlives it
+ok 16 a wrapper with no exec and no trap never forwards TERM, and the child runs undisturbed
 ...
 ok 27 an unmatched glob stays literal, except in native zsh where it is an error
 ```

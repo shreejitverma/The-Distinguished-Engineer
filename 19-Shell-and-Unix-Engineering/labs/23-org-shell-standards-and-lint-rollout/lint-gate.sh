@@ -17,9 +17,9 @@ sibling() {
   shift
   if [ -n "${LAB_SHELL-}" ]; then
     # shellcheck disable=SC2086,SC2248 # LAB_SHELL is a command plus optional words, split on purpose
-    ${LAB_SHELL} "$script" "$@"
+    ${LAB_SHELL} "$script" ${1+"$@"}
   else
-    "$script" "$@"
+    "$script" ${1+"$@"}
   fi
 }
 
@@ -63,10 +63,10 @@ for kind in all glob; do
     exit 2
   }
 done
-cat "$work/all" "$work/glob" | LC_ALL=C sort -u >"$work/list"
+LC_ALL=C sort -u "$work/all" "$work/glob" >"$work/list"
 set --
 while IFS= read -r file; do
-  set -- "$@" "${file#./}"
+  set -- ${1+"$@"} "${file#./}"
 done <"$work/list"
 [ "$#" -gt 0 ] || {
   printf 'lint-gate: found 0 shell scripts under %s; a gate that checks nothing must not pass\n' "$dir" >&2

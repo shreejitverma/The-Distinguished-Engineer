@@ -104,7 +104,7 @@ Two details bound the guarantee: a stage killed by a signal has a status above 1
 POSIX.1-2024 XCU 2.15 (the `set` utility, option `-e`) lists the exceptions: a failure inside a multi-command pipeline or a command substitution does not exit the shell, only "the failure of the pipeline itself"; and `-e` "shall be ignored" in the condition of `while`, `until`, `if`, `elif`, in a pipeline starting with `!`, and in "any command of an AND-OR list other than the last".
 The standard's own example is the staff-level tell: `set -e; (false; echo one) | cat; echo two` prints `two`, because the subshell exits but the pipeline status is zero (POSIX.1-2024 XCU 2.15, `set`).
 Its APPLICATION USAGE says writers "should avoid relying on set -e within functions": in `start || echo >&2 failed`, `-e` is ignored inside `start`, so a failing first command does not stop the function and its status becomes zero.
-The lab's `errexit-function` probe reproduces exactly this, and `errexit-andlist` adds the reverse trap: a failed AND list at top level is exempt, but the same list as the last command of a function makes the call fail and ends the script.
+The lab's `errexit-function` probe reproduces exactly this, and `errexit-andlist` adds the reverse trap: a failed AND list at top level is exempt, and the same list as the last command of a function makes the call fail and ends the script in every matrix shell except posh 0.14.1, which exempts it there too.
 
 The implementations show where the rule lives.
 dash threads a context flag, `EV_TESTED`, down the evaluation tree: `evaltree` passes it to the operand of `!`, to an `if` condition, and to the left side of `&&` and `||`, and after a simple command, pipeline, or subshell it runs `if (eflag && (~flags & checkexit) && status) goto exexit;`, which raises `EXEND` only when the flag is absent (dash eval.c, `evaltree`; dash master as fetched 2026-11-28).
@@ -197,7 +197,7 @@ The exec-time limit is the one a glob hits first.
 POSIX.1-2024 guarantees only `_POSIX_ARG_MAX` of 4096 bytes for "argument to the exec functions including environment data" and `_POSIX_PIPE_BUF` of 512 (POSIX.1-2024 `limits.h`).
 Real systems differ widely: Linux derives the limit from the stack, "limited to 1/4 of the allowed stack size" and at most 3/4 of `_STK_LIM` (8 MiB), with a floor of 32 pages since Linux 2.6.25 and a per-string cap of 32 pages (`MAX_ARG_STRLEN`, 128 KiB with 4 KiB pages) (execve(2), as of 2026-11).
 macOS reports `getconf ARG_MAX` of 1048576 here, which is the number that a 4 MiB single argument exceeds.
-The failure is `E2BIG` from `execve(2)`, which the shell reports as status 126 and a message such as `Argument list too long`; the lab's `e2big` probe shows the exec failing, and running the same `env true "$big"` directly printed `/usr/bin/env: Argument list too long` with status 126 under both bash 5.3.15 and macOS `/bin/bash` 3.2.57 (measured here, 2026-11-29); the probe also shows the same 4 MiB string passing through the builtin `printf` untouched, which is why the symptom looks inconsistent to someone who does not know that builtins do not `exec`.
+The failure is `E2BIG` from `execve(2)`, which the shell reports as status 126 and a message such as `Argument list too long`; the lab's `e2big` probe shows the exec failing, and running the same `env true "$big"` directly printed `/usr/bin/env: Argument list too long` with status 126 under both bash 5.3.15 and macOS `/bin/bash` 3.2.57 (measured here, 2026-11-29); the probe also shows the same 4 MiB string passing through the builtin `echo` untouched (`printf` is an external utility in mksh and posh, so it hits the same `E2BIG` there), which is why the symptom looks inconsistent to someone who does not know that builtins do not `exec`.
 
 The batching tools exist for this.
 POSIX.1-2024 `xargs` limits the command line "to {ARG_MAX}-2048 bytes", and `-0` (null-delimited input) is in the standard, so `find ... -print0 | xargs -0` is the portable shape; the lab's `xargs` probe pushes 200000 arguments through `/bin/echo` and the output proves nothing was lost (`args=200000`) and more than one invocation was needed (`batched=yes`).
@@ -245,7 +245,7 @@ The trade-off is not size but the number of invariants that depend on discipline
 | macOS soft stack limit | 8176 KiB | `ulimit -s`, measured here, 2026-11-28 |
 | macOS pipe capacity | starts at 16 KiB, grows to 64 KiB (65536 bytes) | measured in the shell matrix, 2026-10 |
 | One 4 MiB argument to an external command | fails, status 126, `Argument list too long` | lab `argmax.sh e2big` (failure); status and message measured here with `bash -c 'env true "$big"'`, bash 5.3.15 and bash 3.2.57, macOS, 2026-11-29 |
-| Same 4 MiB string through builtin `printf` | 4194304 bytes pass | lab `argmax.sh e2big`, same run |
+| Same 4 MiB string through builtin `echo` | 4194304 bytes pass | lab `argmax.sh e2big`, same run |
 | 200000 arguments through `xargs /bin/echo` | all 200000 arrive, in more than one invocation | lab `argmax.sh xargs`, same run |
 | Exit status, command not found / not executable | 127 / 126 | POSIX.1-2024 XCU 2.8.2 |
 | Exit status after a fatal signal | above 128; 128+N most shells, 256+N ksh93, 384+N yash | POSIX.1-2024 XCU 2.8.2; shell matrix |
@@ -307,7 +307,7 @@ method=${1-} dir=${2-}
 file=$dir/config
 printf 'old-config-line\n' >"$file"
 exec 3<"$file"
-# shellcheck disable=SC2012 # ls -i is the POSIX way to read an inode number
+# shellcheck disable=SC2012,SC2312 # ls -i is the POSIX way to read an inode number; file was just created
 before=$(ls -i "$file" | awk '{ print $1 }')
 case $method in
   inplace)
@@ -322,7 +322,7 @@ case $method in
     exit 2
     ;;
 esac
-# shellcheck disable=SC2012 # same reason as above
+# shellcheck disable=SC2012,SC2312 # same reason as above
 after=$(ls -i "$file" | awk '{ print $1 }')
 seen=$(cat <&3)
 exec 3<&-

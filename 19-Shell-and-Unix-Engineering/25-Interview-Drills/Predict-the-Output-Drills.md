@@ -175,7 +175,7 @@ Predict, each in its own `set -e` subshell: `false && true; echo reached`; `f() 
 - `reached`, `in-f`, `two`, then the one that differs.
 - `echo $(false; echo one) two` prints `two` in dash, zsh, ksh93, mksh, yash, posh, and bash in POSIX mode, but `one two` in bash outside POSIX mode (bash 5.3 and 3.2 measured) and in BusyBox ash 1.37.0 (shell matrix measurement), because bash clears `-e` inside the substitution unless it is in POSIX mode (bash's `inherit_errexit` option also controls it: `shopt -s inherit_errexit` makes bash 5.3 print `two`, and bash 3.2 rejects the option name, both measured; the lab does not exercise that option).
 - `x=$(false); echo reached` prints nothing and exits 1: the assignment's status is the substitution's, and it is a failing simple command in an untested position.
-- `! true; echo after-bang` prints `after-bang`, and `true && false; echo reached` prints nothing and exits 1, because `false` is the last command of the AND-OR list.
+- `! true; echo after-bang` prints `after-bang`, and `true && false; echo reached` prints nothing and exits 1 in every shell in the matrix except posh 0.14.1 (which exempts the entire `&&` list and prints `reached`), because `false` is the last command of the AND-OR list.
 - Follow-up: why does `f || echo failed` defeat `set -e` inside `f`?
   POSIX applies the "other than the last" exemption to the function call as a command in the list, and the exemption covers everything the function runs (POSIX.1-2024 XCU 2.15, `set`, application usage).
 
@@ -185,7 +185,7 @@ Predict `x=$(exit 3); echo $?`, `x=$(exit 3) y=$(exit 4); echo $?`, `export x=$(
 
 - `3`, `4`, `0`, `1`, `0`, `1`.
 - The signal case prints `143` in bash, dash, and zsh, `271` in ksh93u+ 2012 (measured), and `399` in yash 2.58.1 (shell matrix measurement).
-- With `pipefail` on, `false | true` prints `1` (the lab's `pipefail` probe, on the shells that have the option); the POSIX text adds that the setting used is the one "at the time it begins execution of the pipeline", so `command1 | set -o pipefail` does not change `command1`'s effect (POSIX.1-2024 XCU 2.9.2).
+- With `pipefail` on, `false | true` prints `1` (the lab's `pipefail` probe, on the shells that have the option; where `pipefail` is absent, `set` is a special built-in so `set -o pipefail` aborts the subshell before the pipeline runs, exiting 1 in posh 0.14.1 and 2 in dash builds without `pipefail`); the POSIX text adds that the setting used is the one "at the time it begins execution of the pipeline", so `command1 | set -o pipefail` does not change `command1`'s effect (POSIX.1-2024 XCU 2.9.2).
 - Follow-up: why `143`?
   128 plus signal 15 (`SIGTERM`); POSIX only guarantees "greater than 128" and notes values over 255 are permitted (POSIX.1-2024 XCU 2.8.2). See [[Exit-Status-and-Wait-Status]].
 
@@ -320,7 +320,10 @@ show() {
 }
 
 try() {
-  out=$(eval "$2" 2>/dev/null)
+  out=$({
+    eval "$2"
+    exit "$?"
+  } 2>/dev/null)
   st=$?
   out=$(printf "%s" "$out" | tr "\n" "/")
   printf '%s: %s [%d]\n' "$1" "$out" "$st"

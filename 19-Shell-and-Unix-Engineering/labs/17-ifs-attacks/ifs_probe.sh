@@ -29,7 +29,8 @@ case ${ZSH_VERSION-} in
 esac
 
 hexof() {
-  printf '%s' "$1" | od -An -tx1 | tr -d ' \n'
+  hex=$(printf '%s' "$1" | od -An -tx1)
+  printf '%s' "$hex" | tr -d ' \n'
 }
 
 # flat TEXT: print TEXT with each newline replaced by a vertical bar.

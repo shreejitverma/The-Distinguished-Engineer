@@ -34,6 +34,7 @@ case $mode in
   nul-rule)
     # a null byte that survives expansion is shown as @
     code='printf "%s\n" a$'$q'b\0c'$q'd'
+    # shellcheck disable=SC2312 # NUL bytes cannot be stored in a shell variable before tr
     (eval "$code") 2>/dev/null | tr '\000' '@'
     ;;
   *)

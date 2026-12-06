@@ -7,7 +7,7 @@
 # signal death, in an implementation-defined way; XCU 2.9.2: a pipeline without pipefail has the
 # status of its last command.
 # The stderr of every probe goes to /dev/null so shell diagnostics ("Killed", "not found") do not mix in.
-# shellcheck disable=SC2016 # in the killed mode, $$ must expand in the child shell, not here
+# shellcheck disable=SC2016,SC2312 # killed passes literal $$ to child sh; pipe tests masked upstream failure
 case $1 in
   exit3) sh -c 'exit 3' 2>/dev/null ;;
   notfound) /nonexistent-dir/no-such-command 2>/dev/null ;;

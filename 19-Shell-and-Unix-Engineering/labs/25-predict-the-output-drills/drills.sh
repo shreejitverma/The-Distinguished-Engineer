@@ -16,8 +16,12 @@ show() {
 }
 
 # try LABEL CODE: run CODE in a subshell, print its stdout (newlines shown as "/") and exit status on one line.
+# The explicit exit runs an EXIT trap set inside eval under posh 0.14.1, which skips it on implicit subshell return.
 try() {
-  out=$(eval "$2" 2>/dev/null)
+  out=$({
+    eval "$2"
+    exit "$?"
+  } 2>/dev/null)
   st=$?
   out=$(printf "%s" "$out" | tr "\n" "/")
   printf '%s: %s [%d]\n' "$1" "$out" "$st"
