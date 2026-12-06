@@ -292,7 +292,7 @@ The same table in terms of ShellCheck: it models `sh`, `bash`, `dash`, `ksh` and
 ## Worked example
 
 The lab is [lab](../labs/14-shellcheck-warning-families/).
-It runs the hazardous form and the fixed form of each family under the shell being tested, and asserts the per-shell result; ShellCheck itself is not run by the lab because the matrix images do not carry it.
+It runs the hazardous form and the fixed form of each family under the shell being tested, and asserts the per-shell result; ShellCheck itself is not run by this lab (the gate checks all tracked shell files with pinned ShellCheck, while the matrix images carry the distributions' 0.10.0 package for the ShellCheck-specific labs).
 
 Simplified excerpt from `families-probe.sh` (lines copied unchanged, each of two of its twelve modes cut short):
 

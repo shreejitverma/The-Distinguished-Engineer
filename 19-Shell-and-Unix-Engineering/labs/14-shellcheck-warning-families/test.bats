@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Bats lab matrix for ShellCheck Warning Families: the runtime behavior each warning family guards against.
-# ShellCheck itself is not run here (the matrix images do not carry it); the note shows a hand-run capture.
+# ShellCheck itself is not run here (this lab tests the runtime shell behavior; the gate runs pinned ShellCheck); the note shows a hand-run capture.
 
 setup() {
   load ../lib/lab

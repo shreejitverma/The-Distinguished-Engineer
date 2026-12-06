@@ -109,7 +109,7 @@ That is the whole reason to execute: a matrix is a set of experiments on the bui
 ### The driver
 
 The lab's `matrix-run.sh` is 173 lines of POSIX sh that must itself run under every shell it drives, which fixes its style: no arrays, no `local`, no reliance on word splitting.
-The vault's real runner is `19-Shell-and-Unix-Engineering/labs/run-matrix.sh`, written for bash 3.2, which embodies the same ideas at scale: an ordered `CANDIDATES` list of `label|family|command` rows, a "not installed" line for a missing shell instead of silent omission, de-duplication of two labels that resolve to one binary, a separate key `as-sh:` for a binary invoked under the name `sh`, and a per-suite kill timer (`LAB_SUITE_TIMEOUT`, default 600 seconds) plus `BATS_TEST_TIMEOUT` 60 seconds per test (bats-core `docs/source/writing-tests.md`).
+The vault's real runner is `19-Shell-and-Unix-Engineering/labs/run-matrix.sh`, written for bash 3.2, which embodies the same ideas at scale: an ordered `CANDIDATES` list of `label|family|command` rows, a "not installed" line for a missing shell instead of silent omission, de-duplication of two labels that resolve to one binary, a separate key `as-sh:` for a binary invoked under the name `sh`, and a per-lab kill timer (`LAB_SUITE_TIMEOUT`, default 600 seconds, with `LAB_JOBS` labs running in parallel, default half the CPUs) plus `BATS_TEST_TIMEOUT` 60 seconds per test (bats-core `docs/source/writing-tests.md`).
 
 The lab driver's decisions, each with its reason:
 
@@ -180,9 +180,8 @@ Neither README lists zsh, ksh, mksh, yash, posh, or BusyBox among the installed 
 The `-latest` labels move: the runner-images README says they point at the newest stable OS and migrate gradually over one to two months, and today `ubuntu-latest` is `ubuntu-26.04` while `macos-latest` is `macos-26` (as of 2026-11).
 This repository's workflow records a real instance of that drift in a comment: its host-lab job is pinned to `ubuntu-24.04` because `ubuntu-latest` moved to 26.04, "whose coreutils print different diagnostics and layouts".
 
-The alternative to one job per cell is one job that runs every cell itself.
-This repository's `shell-matrix` job runs `labs/run-matrix.sh --containers` on one runner, which builds the Alpine and Debian images from `labs/matrix/*.Dockerfile` and runs the driver inside each as an unprivileged user.
-You give up a status check per cell and the scheduler's parallelism, and you gain a single command that behaves the same on a laptop and in CI.
+The alternative to one job per cell is one job that runs every cell itself: you give up a status check per cell and the scheduler's parallelism, and you gain a single command (`labs/run-matrix.sh --containers`) that behaves the same on a laptop and in CI.
+This repository's `shell-matrix` workflow originally did that, then sharded into 22 matrix jobs (one per image and shell, `fail-fast: false`) calling `labs/run-matrix.sh --containers --image "${{ matrix.image }}" --shell "${{ matrix.shell }}"` once running a whole image exceeded GitHub Actions' 6-hour job limit.
 
 ### Choosing the cells: additive, not multiplicative
 
@@ -220,7 +219,7 @@ It sees one kernel per image: a container shares the host kernel, so signal numb
 | Status of a `SIGKILL`ed child | 137 bash, dash, zsh; 265 ksh93u+ 2012; 393 yash (384 + 9) | lab probe on this host for 137 and 265; shell matrix for yash |
 | `IFS` bytes at startup | `20090a`; native zsh `20090a00` | lab probe on this host, `zsh.h` |
 | Cells for S shells and U userlands | S + (U - 1) additive, S x U full product | arithmetic; 11 and 4 give 14 and 44 |
-| Vault runner timers | 600 s per shell suite, 60 s per test | `labs/run-matrix.sh` defaults |
+| Vault runner timers | 600 s per lab suite (`LAB_JOBS` labs in parallel, default half the CPUs), 60 s per test | `labs/run-matrix.sh` defaults |
 | Lab suite | 21 tests, all passing under the default `sh` (bash 5.3.15) on this host | lab run, 2026-11-26 |
 
 ## Portability

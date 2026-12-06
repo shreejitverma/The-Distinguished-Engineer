@@ -72,7 +72,7 @@ python3 tools/check_shell_labs.py                         # the gate: structure,
 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers --image debian --shell posh   # one image, one shell (a CI shard)
 ```
 
-Toolchain on macOS: `brew install shellcheck shfmt bats-core oils-for-unix socat xmlstarlet wireshark duckdb yq fish jq miller direnv` (labs that study a tool fail without it, on purpose; CI builds Oils 0.38.0 from source, installs the pinned direnv 2.38.2, DuckDB 2.0.1, and yq 4.54.3 releases, builds fish 4.0.2 from its source tarball (the static binary has no data files), and installs the rest with apt), plus Docker or OrbStack for `--containers` (`orb start`).
+Toolchain on macOS: `brew install shellcheck shfmt bats-core oils-for-unix socat xmlstarlet wireshark duckdb yq fish jq miller direnv ripgrep fzf zoxide xz zstd` (labs that study a tool fail without it, on purpose; CI builds Oils 0.38.0 from source, installs the pinned direnv 2.38.2, DuckDB 2.0.1, and yq 4.54.3 releases, builds fish 4.0.2 from its source tarball (the static binary has no data files), and installs the rest with apt), plus Docker or OrbStack for `--containers` (`orb start`).
 The gate and CI pin ShellCheck 0.11.0, shfmt 3.14.1, and bats-core 1.14.0; use the same versions locally so warnings match.
 The gate reads files through `git ls-files`, so stage a new lab (`git add`) before running it.
 The gate and the matrix bound every test with `BATS_TEST_TIMEOUT` (default 60 seconds), so a lab that blocks fails instead of hanging; set the variable to override it, and `--containers` forwards it into the images.
@@ -102,9 +102,9 @@ The script prints the live versions on every run; this table records one run so 
 Both images also carry the tools the labs study: curl, dig, direnv, fish 4.0.2, fzf, git, iproute2, jq, lsof, make, Miller, the OpenSSH client and server, OpenSSL, ripgrep, socat, sqlite, strace, tcpdump, tshark, xmlstarlet, xz, zoxide, zstd, the Linux kernel headers for C probes, ShellCheck (the distro's 0.10.0, not the pinned linter), and shfmt 3.14.1 (the gate's pin), plus perl on Alpine and GNU parallel and OpenBSD netcat on Debian (Alpine's `nc` is the BusyBox applet).
 Neither distribution packages Oils, DuckDB 2.x, or mikefarah yq (Debian's `yq` is the Python jq wrapper), so each image builds Oils 0.38.0 from the pinned tarball in a separate stage and downloads the pinned DuckDB 2.0.1 (the musl build on Alpine) and yq 4.54.3 releases, checked by SHA-256, the same releases CI's host job installs.
 Debian's direnv is the pinned upstream 2.38.2 binary (trixie packages 2.32.1) and Alpine's is 2.36.0, so with the host's release the matrix covers three direnv versions.
-Alpine keeps a BusyBox userland, so a lab that studies a GNU-only tool (join, stdbuf) asserts its absence there instead of skipping.
+Alpine keeps a BusyBox userland: labs for GNU-only tools like `join` and `stdbuf` assert their absence without skipping, while the labs for GNU `parallel` (absent on Alpine), `fmt` (absent on Alpine), and `column` (absent on Alpine and Debian) skip their behavior tests on purpose and include a dedicated test asserting each tool's absence.
 Container runs use an unprivileged `lab` user, so permission behavior matches a normal account.
-A skipped test is counted and printed separately in every matrix row, never as a pass; with gcc in both images, a lab should not need to skip.
+A skipped test is counted and printed separately in every matrix row, never as a pass, so intentional skips (roughly 37 tests per shell on Alpine for GNU `parallel`, `fmt`, and `column`) stay visible.
 On a host where `sh` on PATH is not `/bin/sh` (a Nix or Homebrew setup), the matrix runs both, because they are different shells.
 
 ## Gotchas
