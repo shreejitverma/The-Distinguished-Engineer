@@ -8,6 +8,8 @@
 #   sshcfg.sh run CONFIG HOST [SSH_ARG...]       stderr of a real (failing) connect, same exit status
 #   sshcfg.sh implicit CONFIG HOST               the proxy command lines `ssh -v` reports
 set -u
+# The optional SSH_ARG list is expanded as ${1+"$@"}: under set -u, posh aborts on a bare "$@"
+# when there are no positional parameters ("@: parameter not set").
 
 # strip_cr TEXT: print TEXT without carriage returns (ssh ends its fatal and debug lines with CR LF).
 strip_cr() {
@@ -32,7 +34,7 @@ case $mode in
     shift
     host=$1
     shift
-    out=$(ssh -G -F "$config" "$@" "$host" 2>/dev/null) || exit "$?"
+    out=$(ssh -G -F "$config" ${1+"$@"} "$host" 2>/dev/null) || exit "$?"
     printf '%s\n' "$out" | awk -v k="$key" '
     $1 == k { sub(/^[^ ]+ ?/, ""); print; found = 1 }
     END { if (!found) print "<unset>" }'
@@ -40,7 +42,7 @@ case $mode in
   err)
     host=$1
     shift
-    err=$(ssh -G -F "$config" "$@" "$host" 2>&1 >/dev/null)
+    err=$(ssh -G -F "$config" ${1+"$@"} "$host" 2>&1 >/dev/null)
     rc=$?
     clean=$(strip_cr "$err")
     printf '%s\n' "$clean" | grep -v '^Pseudo-terminal'
@@ -49,7 +51,7 @@ case $mode in
   run)
     host=$1
     shift
-    err=$(ssh -F "$config" -o BatchMode=yes -o ConnectTimeout=10 "$@" "$host" true 2>&1 </dev/null)
+    err=$(ssh -F "$config" -o BatchMode=yes -o ConnectTimeout=10 ${1+"$@"} "$host" true 2>&1 </dev/null)
     rc=$?
     clean=$(strip_cr "$err")
     printf '%s\n' "$clean"

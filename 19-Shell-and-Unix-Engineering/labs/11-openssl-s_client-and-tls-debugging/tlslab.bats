@@ -247,10 +247,18 @@ lacks() {
   has '^ERROR$'
 }
 
-@test "-sess_out saves nothing when stdin ends at once in TLS 1.3, but does in TLS 1.2" {
+@test "-sess_out saves a TLS 1.3 session only from a ticket that arrives before s_client leaves, a TLS 1.2 one at once" {
   serve a -naccept 8 -www
+  # With stdin already at EOF, s_client's loop serves the socket before stdin only when the server's
+  # NewSessionTicket is already readable, so whether a TLS 1.3 session is saved is a race: the file
+  # exists exactly when the ticket was processed (macOS loses the race, the Linux images win it).
   probe -CAfile "$DIR/ca.pem" -tls1_3 -sess_out "$DIR/s13.pem"
-  [ ! -e "$DIR/s13.pem" ]
+  if has '^Post-Handshake New Session Ticket arrived:$'; then
+    grep -q 'BEGIN SSL SESSION PARAMETERS' "$DIR/s13.pem"
+  else
+    [ ! -e "$DIR/s13.pem" ]
+  fi
+  rm -f "$DIR/s13.pem"
   probe -CAfile "$DIR/ca.pem" -tls1_2 -sess_out "$DIR/s12.pem"
   grep -q 'BEGIN SSL SESSION PARAMETERS' "$DIR/s12.pem"
   probe -CAfile "$DIR/ca.pem" -tls1_2 -sess_in "$DIR/s12.pem"
@@ -260,8 +268,13 @@ lacks() {
   probe -CAfile "$DIR/ca.pem" -tls1_3 -sess_out "$DIR/s13.pem"
   grep -q 'BEGIN SSL SESSION PARAMETERS' "$DIR/s13.pem"
   probe -CAfile "$DIR/ca.pem" -tls1_3 -sess_in "$DIR/s13.pem"
-  unset HOLD
   has '^Reused, TLSv1\.3, Cipher is '
+  # A server that issues no tickets leaves nothing to save, however long stdin stays open.
+  serve b -naccept 1 -www -num_tickets 0
+  probe -CAfile "$DIR/ca.pem" -tls1_3 -sess_out "$DIR/none.pem"
+  unset HOLD
+  lacks 'New Session Ticket'
+  [ ! -e "$DIR/none.pem" ]
 }
 
 @test "-keylogfile writes the TLS 1.3 traffic secrets that Wireshark needs" {

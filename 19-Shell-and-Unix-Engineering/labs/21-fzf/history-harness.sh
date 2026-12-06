@@ -32,9 +32,24 @@ tr '\\000' '\\n' <"\$STUB_DIR/stdin" | head -n 1
 STUB
 chmod +x "$work/bin/fzf"
 
+# path_of TOOL: print the first executable file named TOOL on PATH.
+# `command -v` is not enough here: it prints a bare name for a builtin, and Alpine's mksh builds in cat.
+path_of() {
+  rest=$PATH:
+  while [ -n "$rest" ]; do
+    dir=${rest%%:*}
+    rest=${rest#*:}
+    if [ -f "${dir:-.}/$1" ] && [ -x "${dir:-.}/$1" ]; then
+      printf '%s\n' "${dir:-.}/$1"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Tools the widget needs when perl is absent; perl is deliberately not among them.
 for tool in awk sort mktemp rm cat tr head; do
-  tool_path=$(command -v "$tool") || {
+  tool_path=$(path_of "$tool") || {
     echo "history-harness: $tool not found" >&2
     exit 127
   }

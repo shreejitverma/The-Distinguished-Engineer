@@ -309,6 +309,9 @@ select1=abc
 exit0_status=1
 ```
 
+`accept_nth=2` needs fzf 0.68.0 or later.
+Releases from 0.60.0, which added `--accept-nth`, up to 0.67.x ignore it in filter mode and print the whole line, so the same probe prints `accept_nth=b:2` in the matrix images (fzf 0.62.0 on Alpine, 0.60 on Debian); the changelog lists "Fixed `--accept-nth` being ignored in filter mode (#4636)" under 0.68.0, and the lab asserts each side of that boundary.
+
 Captured output of the harness, in its four modes (same build):
 
 ```text
@@ -328,6 +331,7 @@ The history file lists `ls -l` twice, so a correct list has it once, as `3>ls -l
 The `history-perl` row is the bug described under Pitfalls: this build keeps the oldest entry's newline and tab, so `ls -l` appears a second time, as `1>ls -l/>`, and is not removed as a duplicate.
 The `awk` path of the same script does not have the bug, which is how the lab proves the perl path, and not the data, is at fault.
 The lab passed (15 of 15) under bash 5.3, dash, native zsh, `zsh --emulate sh`, macOS `/bin/sh` (bash 3.2.57 in POSIX mode), and ksh93u+ 2012 on this host.
+It also passed under every shell of the Alpine 3.22 (fzf 0.62.0) and Debian 13 (fzf 0.60) matrix images on 2026-12-05, after one harness fix: Alpine's mksh R59 2020 has `cat` built in, so `command -v cat` printed the bare word `cat` and the tool link for the awk-only `PATH` dangled; the harness now searches `PATH` for a file instead.
 
 ## Pitfalls
 

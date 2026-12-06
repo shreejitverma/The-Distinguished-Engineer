@@ -46,7 +46,9 @@ CONF
   while [ "$n" -lt 40 ]; do
     port=$((base + n))
     : >"$dir/sshd.log"
-    "$sshd" -D -e -f "$dir/sshd_config" -p "$port" >"$dir/sshd.log" 2>&1 </dev/null &
+    # exec makes the background job sshd itself, so $! is its pid; yash would otherwise keep a forked
+    # shell waiting for it with the caller's stdout still open, and `run` around "up" would never end.
+    { exec "$sshd" -D -e -f "$dir/sshd_config" -p "$port"; } >"$dir/sshd.log" 2>&1 </dev/null &
     pid=$!
     t=0
     while [ "$t" -lt 50 ]; do

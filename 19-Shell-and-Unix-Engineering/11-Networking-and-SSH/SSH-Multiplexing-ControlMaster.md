@@ -137,6 +137,7 @@ The protocol version in `clientloop.h` is `#define SSHMUX_VER 4`.
 
 Neither side waits for the other.
 The master sends its hello as soon as it accepts the connection: `channel_post_mux_listener` in `channels.c` creates the `mux-control` channel and immediately calls its read callback "to establish state", and the first call of `mux_master_read_cb` takes the branch `if (c->mux_ctx == NULL)`, which queues `MUX_MSG_HELLO`, version 4, and the extension pair `info`, `0`, then returns without reading client input (`openssh-portable channels.c, channel_post_mux_listener`; `mux.c, mux_master_read_cb`).
+The `info` pair is new in OpenSSH 10.3, with `-O conninfo` and `-O channels`; a 10.2 or older master sends a bare hello with no extensions (`/* no extensions */` in `mux.c` at V_10_2_P1), which the lab's client prints as `extension=none` against the 10.0p2 master of the matrix images.
 A probe that connected to a real OpenSSH 10.6p2 master and sent nothing received those 25 bytes (length 21, type `0x00000001`, version 4, `info`, `0`) within the first read, measured 2026-11-28 on macOS arm64.
 This matches `PROTOCOL.mux`, which says "the first action of each is send a hello", so a client may send its own hello first, as the lab's hand-written client does, or read the master's first; the order on the wire does not matter.
 A version mismatch makes the master log `unsupported multiplexing protocol version` and close the connection (`mux_master_process_hello` returns -1); the lab's `badver` probe sees EOF and the master keeps running.
@@ -249,17 +250,18 @@ I did not measure that and do not state a number for it.
 | --- | --- | --- |
 | OpenSSH 10.6p2 (Homebrew, macOS arm64) | Every lab test passes: socket mode, `-O` commands, persist timers, protocol version 4, `%C` | lab run 2026-11-29, 25 of 25 in one full run |
 | Apple `/usr/bin/ssh` | `OpenSSH_10.5p1, LibreSSL 3.3.6`; same upstream mux code, lab not run against it | `ssh -V` measured |
-| OpenSSH on Linux | `sun_path` is 108, so the master limit is 90 | `unix(7)` and `sunpath.c` measured 108 on Debian 13 and Alpine 3.22; the limit is arithmetic from `mux.c`, the lab's `ssh` tests were not run on Linux |
+| OpenSSH on Linux | `sun_path` is 108, so the master limit is 90 | `unix(7)` and `sunpath.c` measured 108 on Debian 13 and Alpine 3.22; the limit is arithmetic from `mux.c` |
+| OpenSSH 10.0p2 (Alpine 3.22 and Debian 13 matrix images) | every lab test passes; the master's hello carries no `info` extension | shell matrix, 2026-12-05, 25 of 25 under every shell of both images |
 | OpenSSH releases before 6.7 | no `%C`; sockets named with `%h-%p-%r` risk the path limit | release notes, "Changes since OpenSSH 6.6" |
 | OpenSSH before 5.9 | no `-O stop` | release notes, "Changes since OpenSSH 5.8" |
 | OpenSSH before 7.4 | no `-O proxy` | release notes, "Changes since OpenSSH 7.3" |
-| OpenSSH before 10.3 | no `-O conninfo` or `-O channels` | release notes, "Changes since OpenSSH 10.2" |
+| OpenSSH before 10.3 | no `-O conninfo` or `-O channels`, and the master's hello carries no `info` extension | release notes, "Changes since OpenSSH 10.2"; `mux.c` at V_10_2_P1; lab, 10.0p2 in the matrix images |
 | Dropbear `dbclient` | its manual page lists no connection-sharing or control-socket option | fetched page, no match for "multiplex", "share" or "control" |
 | Ansible `ssh` connection plugin | default `ssh_args` is `-C -o ControlMaster=auto -o ControlPersist=60s`; `control_path_dir` defaults to `~/.ansible/cp` and `control_path` is a generated hash | Ansible documentation, fetched 2026-11-28 |
 | POSIX | specifies the socket pathname size only as at least 92 bytes; `ssh` and its protocol are not in POSIX | POSIX.1-2024 `<sys/un.h>` |
 | POSIX sh, macOS `/bin/sh` (bash 3.2.57 in POSIX mode) | the lab scripts and `.bats` files pass | lab run 2026-11-28 |
-| dash, bash 3.2 to 5.3, zsh native and `--emulate sh`, ksh93, mksh, yash, posh, BusyBox ash | not run; `ssh` behavior does not depend on the shell, the lab scripts use only POSIX `sh` | not run in the shell matrix (as of 2026-11); the Debian matrix image ships no `ssh` or `sshd` |
-| GNU, BSD, BusyBox, uutils utilities | lab uses `ls -l` mode characters, `awk`, `sed`, `grep -c`, `sha1sum` or `shasum -a 1`, `pkill -f` | not run beyond macOS (as of 2026-11) |
+| dash, bash 3.2 to 5.3, zsh native and `--emulate sh`, ksh93, mksh, yash, posh, BusyBox ash | `ssh` behavior does not depend on the shell, but launching it in the background does: yash keeps a forked shell waiting for `"$sshd" -D ... >log &` with a saved copy of its own stdout, and the background subshell of yash and Debian's mksh keeps one too, so a bats `run` that reads the launching shell's output waited for the whole job (the suite was killed after 600 s, or the polls timed out); `mux-lab.sh` now starts sshd as `{ exec "$sshd" ...; } >log &`, and the tests launch background clients without `run` | shell matrix, 2026-12-05: 25 of 25 under every shell of both images after those changes |
+| GNU, BSD, BusyBox, uutils utilities | lab uses `ls -l` mode characters, `awk`, `sed`, `grep -c`, `sha1sum` or `shasum -a 1`, `pkill -f` | BSD on macOS, GNU on Debian, BusyBox on Alpine all ran the lab (2026-12-05); uutils not run |
 
 ## Worked example
 

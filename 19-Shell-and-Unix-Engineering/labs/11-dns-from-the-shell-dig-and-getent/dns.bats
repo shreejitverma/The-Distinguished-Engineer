@@ -41,6 +41,32 @@ gai() {
   run_lab_c '"$1" "$2" "$3" "$4"' sh "$BIN/gai" "$@"
 }
 
+# dig_at_least MAJOR MINOR PATCH: succeed when `dig -v` reports BIND MAJOR.MINOR.PATCH or later.
+dig_at_least() {
+  local v major minor patch
+  v=$(dig -v 2>&1)
+  v=${v#DiG }
+  v=${v%%[!0-9.]*}
+  IFS=. read -r major minor patch <<<"$v"
+  [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && { [ "$minor" -gt "$2" ] || { [ "$minor" -eq "$2" ] && [ "${patch:-0}" -ge "$3" ]; }; }; }
+}
+
+# localhost_v4_count: how many IPv4 answers getaddrinfo gives for localhost, computed from /etc/hosts.
+# Every libc returns each "127.0.0.1 ... localhost" line; glibc's files backend also maps an
+# "::1 ... localhost" line to 127.0.0.1 for an AF_INET lookup (nss/nss_files/files-hosts.c), so Docker's
+# /etc/hosts, which lists localhost on both, yields 127.0.0.1 twice there and once on musl and macOS.
+localhost_v4_count() {
+  local addrs='127.0.0.1'
+  if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
+    addrs='127.0.0.1 ::1'
+  fi
+  awk -v addrs="$addrs" '
+    BEGIN { split(addrs, a, " "); for (k in a) want[a[k]] = 1 }
+    { sub(/#.*/, "") }
+    $1 in want { for (i = 2; i <= NF; i++) if ($i == "localhost") { n++; break } }
+    END { print n + 0 }' /etc/hosts
+}
+
 # squash: set SQ to $output with runs of blanks collapsed, so a tab-separated dig record compares equal to a space-separated one.
 squash() {
   SQ=$(printf '%s\n' "$output" | tr -s '[:blank:]' ' ')
@@ -117,7 +143,14 @@ squash() {
   run_lab_c 'HOME="$1" dig @127.0.0.1 -p "$2" +short +tries=1 +timeout=1 drop.lab.test >"$1/out" 2>"$1/err"; echo "$?"' sh "$DIR" "$PORT"
   [ "$status" -eq 0 ]
   [ "$output" = "9" ]
-  grep -q '^;; connection timed out; no servers could be reached$' "$DIR/out"
+  # BIND 9.18.6 (change 5930, GL #3407) split the one-line message into a per-server warning and a final error
+  if dig_at_least 9 18 6; then
+    expected=";; communications error to 127.0.0.1#$PORT: timed out
+;; no servers could be reached"
+    [ "$(<"$DIR/out")" = "$expected" ]
+  else
+    grep -q '^;; connection timed out; no servers could be reached$' "$DIR/out"
+  fi
   [ ! -s "$DIR/err" ]
   # the server saw the query, so this was a lost answer and not a lost query
   logged qname
@@ -314,7 +347,13 @@ squash() {
   [ "$status" -eq 0 ]
   gai localhost 4 -
   [ "$status" -eq 0 ]
-  [ "$output" = "inet 127.0.0.1" ]
+  expected=$(localhost_v4_count)
+  [ "$expected" -ge 1 ]
+  [ "${#lines[@]}" -eq "$expected" ]
+  local line
+  for line in "${lines[@]}"; do
+    [ "$line" = "inet 127.0.0.1" ]
+  done
   lab_dig +short localhost A
   [ "$output" = "" ]
   logged qname
@@ -409,7 +448,14 @@ squash() {
         run_lab_c 'getent ahostsv4 localhost'
         [ "$status" -eq 0 ]
         socktypes=$(awk '{ printf "%s ", $2 }' <<<"$output")
-        [ "$socktypes" = "STREAM DGRAM RAW " ]
+        # one STREAM, DGRAM, RAW triple per answer, and glibc answers once per localhost line, ::1 included
+        expected=
+        n=$(localhost_v4_count)
+        while [ "$n" -gt 0 ]; do
+          expected="${expected}STREAM DGRAM RAW "
+          n=$((n - 1))
+        done
+        [ "$socktypes" = "$expected" ]
       else
         [ "$output" = "1" ]
       fi

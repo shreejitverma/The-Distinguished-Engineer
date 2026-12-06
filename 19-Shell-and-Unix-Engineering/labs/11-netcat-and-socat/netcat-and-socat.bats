@@ -1,7 +1,10 @@
 #!/usr/bin/env bats
 # Lab 11: netcat and socat. Half-close, EOF, listeners, and /dev/tcp, proved on loopback.
 # shellcheck disable=SC2016,SC2030,SC2031 # code strings belong to the shell under test; bats runs @test bodies as functions
-# NC and SOCAT name the commands under test (defaults nc and socat); a missing tool fails the test.
+# NC and SOCAT name the commands under test (defaults nc and socat); a missing socat fails the test.
+# The Debian matrix image ships no netcat at all, so there each nc test asserts how ncx.sh reports the absence.
+
+bats_require_minimum_version 1.5.0
 
 setup() {
   load ../lib/lab
@@ -22,11 +25,24 @@ teardown() {
   done
 }
 
-need_nc() {
-  command -v "${NC:-nc}" >/dev/null 2>&1 || {
-    echo "nc is not installed" >&2
-    return 1
-  }
+have_nc() {
+  command -v "${NC:-nc}" >/dev/null 2>&1
+}
+
+# assert_nc_absent: with no nc installed, flavor says none and every mode that drives nc exits 127.
+assert_nc_absent() {
+  run_lab "$NCX" flavor
+  [ "$status" -eq 0 ]
+  [ "$output" = none ]
+  local mode
+  # run_lab without bats's warning about 127: "-127" tells run that this status is the expected one
+  lab_shell_words
+  for mode in "send 1 1" "send-plain 1 1" "listen 1"; do
+    # shellcheck disable=SC2086 # the mode string is split into its words on purpose
+    run -127 "${LAB_SHELL_WORDS[@]}" "$NCX" $mode
+    [ "$output" = "ncx.sh: ${NC:-nc} not found" ]
+  done
+  run -127 "${LAB_SHELL_WORDS[@]}" -c '"${NC:-nc}" -z 127.0.0.1 1'
 }
 
 need_socat() {
@@ -95,7 +111,10 @@ client_when_ready() {
 }
 
 @test "ncx.sh flavor names one of the known netcat implementations" {
-  need_nc
+  if ! have_nc; then
+    assert_nc_absent
+    return
+  fi
   run_lab "$NCX" flavor
   [ "$status" -eq 0 ]
   case $output in
@@ -111,7 +130,10 @@ client_when_ready() {
 }
 
 @test "nc send: stdin EOF reaches the peer as a FIN and the reply comes back" {
-  need_nc
+  if ! have_nc; then
+    assert_nc_absent
+    return
+  fi
   start_peer serve-eof 2500
   run_lab "$NCX" send "$PORT" 3 <"$PAYLOAD"
   [ "$status" -eq 0 ]
@@ -121,7 +143,10 @@ client_when_ready() {
 }
 
 @test "nc send-plain: whether stdin EOF half-closes by default depends on the flavor" {
-  need_nc
+  if ! have_nc; then
+    assert_nc_absent
+    return
+  fi
   start_peer serve-eof 2000
   run_lab "$NCX" send-plain "$PORT" 4 <"$PAYLOAD"
   local send_output=$output
@@ -141,7 +166,10 @@ client_when_ready() {
 }
 
 @test "nc -z: an open port succeeds and a closed port fails" {
-  need_nc
+  if ! have_nc; then
+    assert_nc_absent
+    return
+  fi
   start_peer serve-banner
   run_lab_c '"${NC:-nc}" -z 127.0.0.1 "$1"' sh "$PORT"
   [ "$status" -eq 0 ]
@@ -151,7 +179,10 @@ client_when_ready() {
 }
 
 @test "nc listen: one connection is copied to stdout and the listener then exits" {
-  need_nc
+  if ! have_nc; then
+    assert_nc_absent
+    return
+  fi
   PORT=$("$SP" free-port)
   bg_lab "$NCX" listen "$PORT"
   client_when_ready "$PORT" abcde

@@ -171,7 +171,7 @@ The default with no `-V` is "valid from the Unix Epoch to the distant future" (`
 On the wire the certificate replaces the plain key in `SSH_MSG_USERAUTH_REQUEST` (draft Section 3.4), with the certificate algorithm name as the key algorithm.
 `userauth_pubkey` in `auth2-pubkey.c` runs twice per attempted key: first a query without a signature (logged as "Postponed publickey" by `auth_log` in `auth.c`, which is why `Accepted certificate` appears twice), then the signed request.
 The signed data is the session identifier plus the reconstructed request including the certificate blob, so the signature binds the session, the user name, and the exact certificate.
-Before policy, `sshkey_fromb_allowlist` applies `PubkeyAcceptedAlgorithms` and `CASignatureAlgorithms` (the lab's refusal is logged as "certificate signature algorithm not in CASignatureAlgorithm"), and `sshkey_check_rsa_length` applies `RequiredRSASize`.
+Before policy, `sshkey_fromb_allowlist` applies `PubkeyAcceptedAlgorithms` and `CASignatureAlgorithms` (sshd 10.6 logs the lab's refusal as "certificate signature algorithm not in CASignatureAlgorithm"; 10.0 to 10.5 log `userauth_pubkey: certificate signature algorithm rsa-sha2-512: signature algorithm not supported`, measured with 10.0p2 in the matrix images, and the lab asserts each by the `sshd` version), and `sshkey_check_rsa_length` applies `RequiredRSASize`.
 
 `user_key_allowed` then does the following, in this order:
 
@@ -187,9 +187,10 @@ Inside `user_cert_trusted_ca` the order is: CA in file; then, if `AuthorizedPrin
 - `verify_time < valid_after` is "not yet valid" and `verify_time >= valid_before` is "expired", so the interval is half-open: `valid_after <= t < valid_before`;
 - `nprincipals == 0` is "Certificate lacks principal list", for every caller, whatever the principal name asked for;
 - if a name is given, the caller's `wildcard_pattern` flag picks the comparison: `user_cert_trusted_ca` passes it off, so user certificates compare with `strcmp` (no wildcards), and `sshkey_cert_check_host` passes it on, so host certificates compare with `match_pattern` (wildcards `*` and `?`).
+  Before OpenSSH 10.3 the call passed the principal as the string and the host name as the pattern (`match_pattern(k->cert->principals[i], name)` at V_10_2_P1), so a wildcard principal such as `*.example` never matched; 10.3 swapped the arguments ("fixes interpretation of wildcard characters in certificate principals", release notes), and the lab asserts the refusal on 10.0p2 in the matrix images and the match on 10.6p2.
 
 There is no clock-skew tolerance on the verifier; the only allowance is the signer's one-minute backdating and, for agents, the five-minute grace that `ssh-add` adds to the expiry when it loads a certificate (OpenSSH 10.1 release notes).
-`sshd` logs the outcome with the identity fields: `Accepted certificate ID "lab-id" (serial 42) signed by ED25519 CA SHA256:... via <file>` (a `verbose` call, so only at `LogLevel VERBOSE`) and `Refusing certificate ID "lab-id" serial=0 signed by ED25519 CA SHA256:...: <reason>` (an `error` call), both in `user_cert_trusted_ca`, and the final `Accepted publickey ... ID lab-id (serial 42) CA ED25519 SHA256:...` line, which `auth_log` raises to `INFO` for a successful login and `format_method_key` in `auth.c` fills with the certificate fields.
+`sshd` logs the outcome with the identity fields: `Accepted certificate ID "lab-id" (serial 42) signed by ED25519 CA SHA256:... via <file>` (a `verbose` call, so only at `LogLevel VERBOSE`) and `Refusing certificate ID "lab-id" serial=0 signed by ED25519 CA SHA256:...: <reason>` (an `error` call, added in 10.1: "when refusing a certificate for user authentication, log enough information to identify the certificate"), both in `user_cert_trusted_ca`, and the final `Accepted publickey ... ID lab-id (serial 42) CA ED25519 SHA256:...` line, which `auth_log` raises to `INFO` for a successful login and `format_method_key` in `auth.c` fills with the certificate fields.
 
 Principals deserve their own paragraph because they are the authorization model.
 With only `TrustedUserCAKeys`, the account name must appear verbatim in the certificate's principals, so a certificate for `alice` logs in as `alice` on every host that trusts the CA.
@@ -263,16 +264,17 @@ This table separates what was observed from what is only cited.
 | OpenSSH before 8.1 (CA signing) | RSA CAs sign with `ssh-rsa` (SHA-1) unless told otherwise | 8.1 release notes: default becomes `rsa-sha2-512`, incompatible with servers before 7.2 |
 | OpenSSH before 8.2 (verification) | `ssh-rsa` CA signatures accepted by default | 8.2 release notes remove it from `CASignatureAlgorithms` and cite SHA-1 chosen-prefix collisions |
 | OpenSSH before 10.3 | An `authorized_keys` `principals=""` matched a certificate with an empty principal list as a wildcard; a comma inside a certificate principal could match inappropriately against a multi-principal `principals=` list; wildcard handling was inconsistent | 10.3 release notes (2026-04-02); `TrustedUserCAKeys` was not affected |
-| OpenSSH before 10.6 | `ssh-keygen` date conversion could be off by one hour around DST, producing wrong expiry | 10.6 release notes (2026-10-06) |
+| OpenSSH before 10.6 | `ssh-keygen` date conversion could be off by one hour around DST, producing wrong expiry; `sshd` logs a `CASignatureAlgorithms` refusal as `certificate signature algorithm rsa-sha2-512: signature algorithm not supported` | 10.6 release notes (2026-10-06); `auth2-pubkey.c` at V_10_5_P1 and V_10_6_P1 |
+| OpenSSH 10.0p2 (Alpine 3.22 and Debian 13 matrix images) | No `Refusing certificate` line (10.1 added it), so the refusal is identified by `Failed publickey for ME ... ID lab-id (serial 0) CA ED25519 ...`; a wildcard host principal does not match (10.3 fixed it); Alpine's `sshd` is built without PAM and logs `Unsupported option UsePAM`, which is harmless | lab run in the shell matrix, 2026-12-05 |
 | `PROTOCOL.certkeys` | Present at V_10_0_P1 (HTTP 200), absent at V_10_1_P1 and master (HTTP 404) | fetched 2026-11-28; the draft replaces it |
 | PuTTY | OpenSSH certificates for user and host keys from 0.78 | PuTTY changes page, 0.78 section |
 | Go `golang.org/x/crypto/ssh` | `CertChecker` with callbacks: `IsUserAuthority`, `IsHostAuthority`, `IsRevoked` (no KRL reader), explicit `SupportedCriticalOptions`, rejects a certificate with an empty `ValidPrincipals` | `ssh/certs.go` on master |
 | Dropbear | No OpenSSH certificate support: no certificate entry in `CHANGES` and no `-cert-v01@openssh.com` key type anywhere in the source | `CHANGES` on master and a GitHub code search of `mkj/dropbear` for `cert-v01` (0 hits), both 2026-11-28 |
 | bash 5.3.15 as `sh` | Lab scripts and tests pass | lab run, 2026-11-28 |
 | awk: one true awk 20200816 and gawk 5.4.2 | `cert-decode.awk` prints the same fields | lab loop over `lab_awks`, plus an ad hoc `diff` of full output |
-| POSIX sh, macOS bash 3.2, zsh native and `--emulate sh`, dash, ksh93, mksh, yash, posh, BusyBox ash | Not run in this draft; the scripts use no arrays, double-bracket tests, `local`, dollar-quoting, or unquoted parameter splitting (the one list is a literal word list), and pass `shellcheck -s sh` | static check only; the integrator's matrix decides |
-| `sed`, `grep -Fx`, `cut`, `date +%s`, `tr` | POSIX options only; BSD (macOS) versions ran in the lab; GNU, BusyBox, and uutils versions not run here | lab run on macOS; static review only for the rest |
-| mawk, BusyBox awk | Not run here; `cert-decode.awk` avoids bitwise functions, `strtonum`, and `gensub` | static review only |
+| POSIX sh, macOS bash 3.2, zsh native and `--emulate sh`, dash, ksh93, mksh, yash, posh, BusyBox ash | All 24 tests pass under every shell of the Alpine 3.22 and Debian 13 matrix images (OpenSSH 10.0p2) and under every shell `run-matrix.sh` finds on the macOS host; the scripts use no arrays, double-bracket tests, `local`, dollar-quoting, or unquoted parameter splitting | shell matrix and host matrix, 2026-12-05 |
+| `sed`, `grep -Fx`, `cut`, `date +%s`, `tr` | POSIX options only; BSD (macOS), GNU (Debian), and BusyBox (Alpine) versions ran in the lab; uutils not run | lab runs on macOS and in the matrix images |
+| mawk, BusyBox awk | `cert-decode.awk` avoids bitwise functions, `strtonum`, and `gensub`, and the decoder test, which loops over every awk `lab_awks` finds, passed in both images (Debian: mawk, gawk, original-awk; Alpine: BusyBox awk) | shell matrix, 2026-12-05 |
 
 Native zsh does not field split unquoted parameter expansions and `zsh --emulate sh` does (measured in the shell matrix), which is why every expansion in the lab scripts is quoted and why `AWK="busybox awk"` is handled with an explicit comparison rather than an unquoted `${AWK}`.
 
@@ -314,7 +316,7 @@ else
 fi
 ```
 
-Simplified excerpt of the test helpers, showing the pattern every refusal test uses (the real helper also asserts the exact `Refusing certificate` line):
+Simplified excerpt of the test helpers, showing the pattern every refusal test uses (the real helper also asserts the exact `Refusing certificate` line on `sshd` 10.1 and later, and the certificate fields of the `Failed publickey` line before that):
 
 ```bash
 sign() {

@@ -28,6 +28,33 @@ login() {
   run_lab "$LAB/sshd-login.sh" "$DIR" "$HOST" "$@"
 }
 
+# version_at_least VERSION MAJOR MINOR: VERSION (MAJOR.MINOR or OpenSSH_MAJOR.MINORpN...) is MAJOR.MINOR or later.
+version_at_least() {
+  local v=${1#OpenSSH_} major minor
+  major=${v%%.*}
+  minor=${v#*.}
+  minor=${minor%%[!0-9]*}
+  [ "$major" -gt "$2" ] || { [ "$major" -eq "$2" ] && [ "$minor" -ge "$3" ]; }
+}
+
+# sshd_at_least MAJOR MINOR: the sshd that sshd-login.sh runs is OpenSSH MAJOR.MINOR or later.
+sshd_at_least() {
+  local v
+  v=$("$LAB/sshd-login.sh" --version)
+  [ -n "$v" ] || {
+    echo "cannot read the sshd version" >&2
+    return 2
+  }
+  version_at_least "$v" "$1" "$2"
+}
+
+# ssh_at_least MAJOR MINOR: the ssh client on PATH is OpenSSH MAJOR.MINOR or later.
+ssh_at_least() {
+  local v
+  v=$(ssh -V 2>&1)
+  version_at_least "$v" "$1" "$2"
+}
+
 # log_has TEXT: DIR/sshd.log contains TEXT (fixed string).
 log_has() {
   grep -F -- "$1" "$DIR/sshd.log" >/dev/null || {
@@ -81,7 +108,13 @@ refuse() {
     return 1
   }
   [ "$output" != reached ]
-  log_has 'Refusing certificate ID "lab-id" serial=0'
+  # sshd 10.1 added a line naming the refused certificate; before it only the failure line identifies it
+  if sshd_at_least 10 1; then
+    log_has 'Refusing certificate ID "lab-id" serial=0'
+  else
+    log_has "Failed publickey for $ME from"
+    log_has 'ID lab-id (serial 0) CA ED25519'
+  fi
   log_has "$want"
 }
 
@@ -315,7 +348,12 @@ AuthorizedKeysFile $DIR/ak" login echo reached
 CASignatureAlgorithms ssh-ed25519" login echo reached
   [ "$status" -eq 255 ]
   [ "$output" != reached ]
-  log_has 'certificate signature algorithm not in CASignatureAlgorithm'
+  # sshd 10.6 names the option; earlier releases print the algorithm and the generic library error
+  if sshd_at_least 10 6; then
+    log_has 'certificate signature algorithm not in CASignatureAlgorithm'
+  else
+    log_has 'certificate signature algorithm rsa-sha2-512: signature algorithm not supported'
+  fi
 }
 
 @test "a KRL serial range revokes the certificate in ssh-keygen -Q and in sshd, and spares serials outside it" {
@@ -410,8 +448,16 @@ CASignatureAlgorithms ssh-ed25519" login echo reached
   grep -F 'Host key verification failed.' "$DIR/ssh.err"
   sign -s "$DIR/hostca" -I host-id -h -n '*.example' "$DIR/host.pub"
   LAB_STRICT=yes LAB_SSHD_EXTRA="HostCertificate $DIR/host-cert.pub" login echo ok
-  [ "$status" -eq 0 ]
-  [ "$output" = ok ]
+  # Before OpenSSH 10.3 the client called match_pattern with the principal as the string and the
+  # host name as the pattern, so a wildcard principal never matched; 10.3 swapped them
+  if ssh_at_least 10 3; then
+    [ "$status" -eq 0 ]
+    [ "$output" = ok ]
+  else
+    [ "$status" -eq 255 ]
+    [ "$output" != ok ]
+    grep -F 'Certificate invalid: name is not a listed principal' "$DIR/ssh.err"
+  fi
 }
 
 @test "a host certificate signed by a CA the client does not list is refused under strict checking" {

@@ -27,12 +27,13 @@ find_openssl() {
   else
     set -- openssl /opt/homebrew/opt/openssl@4/bin/openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl
   fi
+  # The variable is bin, not path: in zsh, path is the array tied to PATH, so assigning it rewrites PATH.
   for cand in "$@"; do
-    path=$(command -v "$cand") || continue
-    ver=$("$path" version 2>/dev/null) || continue
+    bin=$(command -v "$cand") || continue
+    ver=$("$bin" version 2>/dev/null) || continue
     case $ver in
       "OpenSSL 3."* | "OpenSSL 4."*)
-        printf '%s\n' "$path"
+        printf '%s\n' "$bin"
         return 0
         ;;
       *) ;;
@@ -120,7 +121,10 @@ cmd_serve() {
   cert=${CERT:-leaf}
   : >"$dir/$name.log"
   # Only modes that do not read stdin work here: s_server's default mode exits on stdin EOF.
-  "$OSSL" s_server -accept 127.0.0.1:0 -cert "$dir/$cert.pem" -key "$dir/$cert.key" "$@" >"$dir/$name.log" 2>&1 </dev/null &
+  # exec makes the background job the server itself: without it yash forks a shell that waits for the
+  # server while holding the caller's stdout (saved to restore after the redirection), so a $(...)
+  # around `tlslab.sh serve`, which is how bats `run` reads it, never sees end of file.
+  { exec "$OSSL" s_server -accept 127.0.0.1:0 -cert "$dir/$cert.pem" -key "$dir/$cert.key" "$@"; } >"$dir/$name.log" 2>&1 </dev/null &
   pid=$!
   printf '%s\n' "$pid" >"$dir/$name.pid"
   wait_port "$dir" "$name" "$pid"
@@ -129,7 +133,7 @@ cmd_serve() {
 cmd_serve_tcp() {
   dir=$1 name=$2 mode=$3
   : >"$dir/$name.log"
-  "$dir/labtool" banner "$mode" "$dir/$name.port" "$dir/$name.log" >"$dir/$name.out" 2>&1 </dev/null &
+  { exec "$dir/labtool" banner "$mode" "$dir/$name.port" "$dir/$name.log"; } >"$dir/$name.out" 2>&1 </dev/null &
   pid=$!
   printf '%s\n' "$pid" >"$dir/$name.pid"
   wait_port "$dir" "$name" "$pid"

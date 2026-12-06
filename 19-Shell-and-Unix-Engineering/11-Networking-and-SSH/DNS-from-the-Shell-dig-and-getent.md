@@ -99,6 +99,7 @@ glibc differs on purpose: a null `hints` is treated as `AI_V4MAPPED | AI_ADDRCON
 It builds the question itself, sets the header flags you ask for (`+norecurse`, `+cd`, `+dnssec`), adds an OPT record unless told `+noedns`, and sends it to the server list it was given.
 When no `@server` is given it uses the servers in `/etc/resolv.conf`, and if it finds none it queries the local host (dig(1), Simple Usage).
 The names it resolves for `@hostname` and for the query itself are not looked up in `/etc/hosts`: the lab queries `localhost` through `dig` and the toy server logs a real `localhost.` query, while `getaddrinfo("localhost")` answers `127.0.0.1` without any packet.
+On glibc that answer can repeat: for an `AF_INET` lookup the files backend rewrites an `::1` line to `127.0.0.1` (`nss/nss_files/files-hosts.c`), so a `/etc/hosts` that names `localhost` on both `127.0.0.1` and `::1`, as Docker writes it, yields `127.0.0.1` twice, while musl and macOS skip the `::1` line and answer once (measured in the matrix images and on macOS; the lab computes the expected count from `/etc/hosts`).
 
 ### The name-service switch (glibc)
 
@@ -184,6 +185,7 @@ Option semantics worth knowing, all from the BIND 9 documentation (as of 2026-11
 - `${HOME}/.digrc` is read before the arguments; `-r` disables it (dig(1)), but `-r` is "Invalid option" in dig 9.10.6 (measured), so the lab sets `HOME` to its own directory instead.
 - Return codes: 0 "DNS response received, including NXDOMAIN status", 1 usage error, 8 batch file, 9 no reply, 10 internal error (dig(1) Return Codes); dig 9.10.6 exited 10 for a missing batch file (measured, the lab accepts 8 or 10).
 - `dig_error` in `bin/dig/dig.c` writes `;; ...` messages with `printf`, so "no servers could be reached" appears on standard output and not on standard error, and `+short` does not suppress it.
+  The wording changed in BIND 9.18.6 (CHANGES entry 5930, GL #3407, which rewrote the UDP retry logic): before it a UDP timeout prints one line, `;; connection timed out; no servers could be reached`, and from it on two, `;; communications error to 127.0.0.1#PORT: timed out` and then `;; no servers could be reached`, both still on standard output (measured with dig 9.10.6 on macOS and 9.20.30 in both matrix images; the lab asserts each form by the version `dig -v` reports).
 
 ### Negative answers and caching
 
@@ -241,8 +243,9 @@ The tool-side differences, each either measured in the lab or taken from the cit
 |---|---|---|
 | dig 9.10.6 (macOS) | no `-r`; default EDNS size 4096; missing batch file exits 10; `+search`, `+domain`, `+ndots`, `+short`, `+nsid`, `+bufsize`, `+ignore`, `+tcp` behave as the lab asserts | measured here |
 | current BIND dig | `-r`; batch file exit 8; default EDNS size 1232; ANY over TCP by default; `+tls`, `+https`, `+yaml` | BIND 9 dig(1) and `dighost.h` `(as of 2026-11)` |
-| getent on glibc | `-s`, `-i`, `--no-addrconfig`; `hosts` asks IPv6 first | glibc-2.42 `getent.c`; Linux arm of the lab not run here |
-| getent on musl (Alpine) | no `-s` (`-s` is taken as an unknown database, exit 1); stops at the first failing key; databases `ethers group hosts ahosts ahostsv4 ahostsv6 networks passwd protocols services shadow shells` | Alpine aports `main/musl/getent.c` (`main`, `RV_USAGE` 1); Linux arm not run here |
+| dig 9.20.30 (Alpine 3.22 and Debian 13 images) | a UDP timeout prints `;; communications error to ADDR#PORT: timed out` and `;; no servers could be reached` on standard output, exit 9 | measured in the matrix |
+| getent on glibc | `-s`, `-i`, `--no-addrconfig`; `hosts` asks IPv6 first | glibc-2.42 `getent.c`; the lab's Linux arm passed in the Debian 13 image (glibc 2.41) |
+| getent on musl (Alpine) | no `-s` (`-s` is taken as an unknown database, exit 1); stops at the first failing key; databases `ethers group hosts ahosts ahostsv4 ahostsv6 networks passwd protocols services shadow shells` | Alpine aports `main/musl/getent.c` (`main`, `RV_USAGE` 1); the lab's Linux arm passed in the Alpine 3.22 image |
 | getent on FreeBSD | `shells`, `utmpx`; exit codes 0 to 3 | FreeBSD getent(1) |
 | getent on macOS | absent; use `dscacheutil -q host -a name NAME` and `scutil --dns` | measured here (`command -v getent` fails) |
 
@@ -282,7 +285,14 @@ Simplified excerpt of two tests in `dns.bats` (assertions as in the file, helper
   start_server
   run_lab_c 'HOME="$1" dig @127.0.0.1 -p "$2" +short +tries=1 +timeout=1 drop.lab.test >"$1/out" 2>"$1/err"; echo "$?"' sh "$DIR" "$PORT"
   [ "$output" = "9" ]
-  grep -q '^;; connection timed out; no servers could be reached$' "$DIR/out"
+  # BIND 9.18.6 (change 5930, GL #3407) split the one-line message into a per-server warning and a final error
+  if dig_at_least 9 18 6; then
+    expected=";; communications error to 127.0.0.1#$PORT: timed out
+;; no servers could be reached"
+    [ "$(<"$DIR/out")" = "$expected" ]
+  else
+    grep -q '^;; connection timed out; no servers could be reached$' "$DIR/out"
+  fi
   [ ! -s "$DIR/err" ]
 }
 ```
@@ -324,7 +334,8 @@ ok 23 getent: macOS has none and offers dscacheutil; Linux getent reports a miss
 ok 24 getent hosts reads /etc/hosts through NSS; glibc -s files restricts the lookup to it, musl has no -s
 ```
 
-Tests 23 and 24 took their macOS arm here; their Linux arms (glibc and musl `getent`) were written from the sources above and not run on this machine, so the integrator's matrix is their first execution.
+Tests 23 and 24 took their macOS arm here.
+Their Linux arms (glibc and musl `getent`) ran in the matrix images on 2026-12-05, where all 24 tests passed under every shell of Alpine 3.22 (musl, dig 9.20.30) and Debian 13 (glibc 2.41, dig 9.20.30).
 
 ## Pitfalls
 
@@ -335,7 +346,7 @@ Tests 23 and 24 took their macOS arm here; their Linux arms (glibc and musl `get
 
 > [!warning] The timeout message is data
 > Trigger: `ip=$(dig +short @server NAME)` against a dead or filtered server.
-> Symptom: `ip` holds `;; connection timed out; no servers could be reached`, because `dig_error` prints with `printf` to standard output and `+short` does not suppress it (`bin/dig/dig.c`); the lab's test 5 shows standard error is empty and test 6 shows the capture, with `$?` equal to 9.
+> Symptom: `ip` holds `;; connection timed out; no servers could be reached` (dig before 9.18.6) or `;; communications error to ADDR#PORT: timed out` followed by `;; no servers could be reached` (9.18.6 and later), because `dig_error` prints with `printf` to standard output and `+short` does not suppress it (`bin/dig/dig.c`); the lab's test 5 shows standard error is empty and test 6 shows the capture, with `$?` equal to 9.
 > Fix: check the status first (`ip=$(dig ...) || return`) and validate the value as an address, or send dig's output to a file.
 
 > [!warning] The first line of +short is not the address

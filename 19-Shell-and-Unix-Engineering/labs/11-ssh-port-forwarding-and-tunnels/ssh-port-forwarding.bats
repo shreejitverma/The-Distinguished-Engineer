@@ -20,6 +20,17 @@ new_lab() {
   [ "$output" = "init=ok" ]
 }
 
+# ssh_at_least MAJOR MINOR: the ssh client on PATH is OpenSSH MAJOR.MINOR or later (`ssh -V` prints "OpenSSH_10.0p2 ...").
+ssh_at_least() {
+  local v major minor
+  v=$(ssh -V 2>&1)
+  v=${v#OpenSSH_}
+  major=${v%%.*}
+  minor=${v#*.}
+  minor=${minor%%[!0-9]*}
+  [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
+}
+
 # has_line TEXT: $output has a line equal to TEXT. Returns non-zero (failing the test) if not.
 has_line() {
   printf '%s\n' "$output" | grep -Fxq -e "$1"
@@ -235,10 +246,16 @@ absent() {
   [ "$status" -eq 0 ]
   field target-port-hex
   hex=$value
+  # The SOCKS5 reply's BND.PORT is the destination port from OpenSSH 10.3 (the SOCKS parser rewrite); earlier
+  # releases always send port 0, which RFC 1928 clients ignore for CONNECT anyway
+  bnd=0000
+  if ssh_at_least 10 3; then
+    bnd=$hex
+  fi
   expected="target-port-hex=$hex
 socks5-domain:
 method=0500
-reply=0500000100000000$hex
+reply=0500000100000000$bnd
 echo:hello
 socks4a:
 reply=005a000000000000
@@ -353,13 +370,13 @@ killed-message=no' ]
 
 @test "TCPKeepAlive all is accepted by new ssh and rejected by old ssh" {
   run_lab_c 'ssh -G -F /dev/null -o TCPKeepAlive=all example.invalid'
-  if [ "$status" -eq 0 ]; then
+  # OpenSSH 10.6 added "all" (keepalives on forwarding sockets too, bz3921); older clients know only yes and no
+  if ssh_at_least 10 6; then
+    [ "$status" -eq 0 ]
     has_line 'tcpkeepalive all'
   else
     [ "$status" -eq 255 ]
-    case $output in
-      *[Tt][Cc][Pp][Kk]eep[Aa]live*) ;;
-      *) false ;;
-    esac
+    # ssh ends the message with CR LF, so compare without the carriage return
+    [ "${output%$'\r'}" = 'command-line line 0: unsupported option "all".' ]
   fi
 }

@@ -10,6 +10,17 @@ setup() {
   unset SHELL
 }
 
+# ssh_at_least MAJOR MINOR: the ssh client on PATH is OpenSSH MAJOR.MINOR or later (`ssh -V` prints "OpenSSH_10.0p2 ...").
+ssh_at_least() {
+  local v major minor
+  v=$(ssh -V 2>&1)
+  v=${v#OpenSSH_}
+  major=${v%%.*}
+  minor=${v#*.}
+  minor=${minor%%[!0-9]*}
+  [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
+}
+
 # get CONFIG KEY HOST [SSH_ARG...]
 get() {
   run_lab "$PROBE" get "$@"
@@ -287,9 +298,19 @@ chain() {
   get /dev/null proxyjump tgt -J 'u@[::1]:2222,[fe80::1]'
   [ "$output" = 'u@[::1]:2222,[fe80::1]' ]
   run_lab "$PROBE" err /dev/null tgt -J 'a;b'
-  [ "$status" -eq 255 ]
-  [[ $output == *'invalid hostname "a;b"'* ]]
-  [[ $output == *"Invalid -J argument"* ]]
+  # OpenSSH 10.3 added the check; before it the metacharacter is stored and handed to the jump host's ssh.
+  # Distributions backport it: Debian's 10.0p1-7+deb13u3 refuses, Alpine's 10.0p2 accepts, so below 10.3
+  # either outcome is allowed, but each must be the whole documented behavior.
+  if ssh_at_least 10 3 || [ "$status" -ne 0 ]; then
+    [ "$status" -eq 255 ]
+    [[ $output == *'invalid hostname "a;b"'* ]]
+    [[ $output == *"Invalid -J argument"* ]]
+  else
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    get /dev/null proxyjump tgt -J 'a;b'
+    [ "$output" = 'a;b' ]
+  fi
 }
 
 @test "the jump list is stored last hop first: the nearest hop is run with -J for the earlier ones" {

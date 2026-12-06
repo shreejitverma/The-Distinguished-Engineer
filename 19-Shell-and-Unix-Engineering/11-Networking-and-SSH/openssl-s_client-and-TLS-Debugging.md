@@ -221,7 +221,10 @@ In TLS 1.3 the client's Finished completes the handshake from the client's point
 RFC 8446 section 4.4.2.4 allows a server to "continue the handshake without client authentication or abort the handshake with a `certificate_required` alert", and that alert arrives after the client believes it is connected.
 The lab shows both consequences:
 
-- `-sess_out FILE` with `</dev/null` and `-tls1_3` writes no file (40 of 40 runs on both 3.5.9 and 4.1.0, hand run), because the ticket arrives after the client has left; with stdin held open for 2 seconds the file is written and `-sess_in FILE` prints `Reused, TLSv1.3`; in TLS 1.2 the session exists at the end of the handshake and the file is written even with `</dev/null`.
+- `-sess_out FILE` with `</dev/null` and `-tls1_3` is a race: the session exists only once a `NewSessionTicket` has been processed, and `s_client`'s loop reads the socket before stdin only when the ticket is already readable at that `select` (the `read_ssl` branch precedes the stdin branch in openssl-3.5 `apps/s_client.c`).
+  On macOS it wrote no file in 40 of 40 hand runs on 3.5.9 and 4.1.0, because stdin EOF won; in the Alpine and Debian matrix images (OpenSSL 3.5.10, Linux loopback) the tickets were already there, `Post-Handshake New Session Ticket arrived` was printed, and the file was written.
+  So the lab asserts the invariant rather than a winner: the file exists exactly when that line appears.
+  With stdin held open for 2 seconds the file is always written and `-sess_in FILE` prints `Reused, TLSv1.3`; against `s_server -num_tickets 0` no ticket arrives and no file is written however long stdin stays open; in TLS 1.2 the session exists at the end of the handshake and the file is written even with `</dev/null`.
 - Against `s_server -Verify 1`, a client with no certificate and stdin held open for 2 seconds gets `tlsv13 alert certificate required` (alert 116) and exit status 1 every time; with `</dev/null` it usually exits 0 and prints nothing about the alert, but in 3 of 25 hand runs the alert was reported and the status was 1.
 
 That second bullet is the single most misleading `s_client` result in daily use: the handshake "succeeded", `Verification: OK` is on the screen, and the server has already decided to reject you.
@@ -294,7 +297,7 @@ The lab's `expires-within` fetches the certificate into a file, checks that a PE
 | ClientHello with `-groups X25519` | 285 bytes of handshake, 370 bytes written by the client in the whole handshake | hand run through the lab's `probe`, `-msg`, 2026-11-28 |
 | Server key share, default groups | 1124 bytes in the extension | hand run, `-tlsextdebug`, 3.5.9 |
 | Short mTLS run exits 1 | 3 of 25 hand runs (22 exited 0) | hand run, 3.5.9, macOS, 2026-11-28 |
-| TLS 1.3 `-sess_out` with closed stdin | no file in 40 of 40 runs | hand run, 3.5.9 and 4.1.0, 2026-11-28 |
+| TLS 1.3 `-sess_out` with closed stdin | no file in 40 of 40 runs on macOS; a file in the Linux matrix images, where the ticket wins the race | hand run, 3.5.9 and 4.1.0, 2026-11-28; matrix, 3.5.10, 2026-12-05 |
 | Alarm-killed `s_client` status | 142 (128 + 14) in most shells | measured in the lab's `sh`; formula from the shell matrix |
 | Lab suite, first 21 tests, one shell | about 34 s wall clock | hand run with `time`, Apple silicon, 2026-11-28 |
 | Public TLS certificate maximum validity, by issuance date | 398 days before 2026-03-15, 200 days from 2026-03-15, 100 days from 2027-03-15, 47 days from 2029-03-15 | CA/Browser Forum Baseline Requirements v2.3.1, section 6.3.2 |
@@ -313,7 +316,8 @@ Shells, for the lab's `tlslab.sh` and for the way a script wraps `s_client`:
 | zsh 5.9.2 native and `--emulate sh` | zsh predefines `HOST` (the hostname), so `${HOST:-127.0.0.1}` never falls back; the first version of `tlslab.sh` used `HOST` and every probe hung until the 20 s alarm (status 142); renamed to `TLS_PROBE_HOST` | lab test "zsh predefines HOST", hand smoke |
 | dash (Homebrew 0.5.13.5) | `tlslab.sh` smoke passed | hand run 2026-11-28 |
 | ksh93 (macOS `/bin/ksh`, 93u+ 2012-08-01) | smoke passed; a signal-killed child reports 256 + N, so an alarm-killed `s_client` is 270 | hand run; status rule from the shell matrix |
-| mksh, yash, posh, BusyBox ash | `tlslab.sh` was not run under these shells (the full-suite result above covers only bash 3.2.57 as `sh`); yash reports 384 + N for a signal death (398 for the alarm), the others 128 + N | signal-status rule as measured in the shell matrix (Debian and Alpine images); the lab was not run under these four |
+| mksh, yash, posh, BusyBox ash | the full suite passed under every shell of the Alpine 3.22 and Debian 13 matrix images (OpenSSL 3.5.10) on 2026-12-05; yash reports 384 + N for a signal death (398 for the alarm), the others 128 + N | lab run in the shell matrix; signal-status rule from the shell matrix |
+| yash 2.58.1 | `cmd >log 2>&1 &` forks a shell that waits for `cmd` while holding a saved copy of its own stdout, so `$(tlslab.sh serve ...)`, which is how bats `run` reads the port, never saw end of file and the suite was killed after 600 s; `tlslab.sh` now starts its servers as `{ exec cmd; } >log 2>&1 &`, which makes the background job the server itself | lab run in the Alpine image; `/proc/PID/fd` of the waiting yash showed the pipe |
 | GNU, BSD and macOS, BusyBox, uutils utilities | the lab uses only `sed`, `awk`, `od`, `tr`, `grep`, `kill`, `sleep 0.1` with basic options; `sleep 0.1` is also what the shared harness `lab_poll` assumes; this macOS 27.3 has `/usr/bin/timeout` | `ls -la /usr/bin/timeout`, lab sources |
 
 TLS library and version, for `s_client` itself:
@@ -340,7 +344,8 @@ Simplified excerpt of the probe and port discovery (the real file adds argument 
 
 ```sh
 # s_server announces "ACCEPT 127.0.0.1:PORT" on stdout; port 0 lets the kernel pick, so parallel jobs never collide.
-"$OSSL" s_server -accept 127.0.0.1:0 -cert "$dir/$cert.pem" -key "$dir/$cert.key" "$@" >"$dir/$name.log" 2>&1 </dev/null &
+# exec makes the background job the server itself (see the yash row under Portability).
+{ exec "$OSSL" s_server -accept 127.0.0.1:0 -cert "$dir/$cert.pem" -key "$dir/$cert.key" "$@"; } >"$dir/$name.log" 2>&1 </dev/null &
 pid=$!
 # ... poll the log for the ACCEPT line, fail if "kill -0 $pid" says the server died ...
 
@@ -416,7 +421,7 @@ ok 11 TLS 1.3 reports a missing client certificate after the handshake; a short 
 ok 12 TLS 1.2 rejects a missing client certificate during the handshake with alert 40
 ok 13 a leading Q on stdin is an s_client command and is not sent; -nocommands sends it
 ok 14 a leading R on stdin starts a renegotiation that TLS 1.3 refuses
-ok 15 -sess_out saves nothing when stdin ends at once in TLS 1.3, but does in TLS 1.2
+ok 15 -sess_out saves a TLS 1.3 session only from a ticket that arrives before s_client leaves, a TLS 1.2 one at once
 ok 16 -keylogfile writes the TLS 1.3 traffic secrets that Wireshark needs
 ok 17 the default ClientHello carries a hybrid post-quantum key share from OpenSSL 3.5 on
 ok 18 -starttls smtp speaks EHLO and STARTTLS in clear text before the ClientHello
@@ -444,7 +449,7 @@ After the last edits the full suite ran once, under `sh` and OpenSSL 3.5.9 (abov
 
 > [!warning] Closed stdin hides TLS 1.3 post-handshake events
 > Trigger: `s_client ... </dev/null` against a server that needs a client certificate, or `-sess_out FILE` in a script.
-> Symptom: exit status 0 and a clean `Verification: OK` while the server has sent `certificate_required` (exit 1 in 3 of 25 hand runs), or no session file at all; the manual's "Note on Non-Interactive Use" warns that the connection may close prematurely, "especially with TLS 1.3".
+> Symptom: exit status 0 and a clean `Verification: OK` while the server has sent `certificate_required` (exit 1 in 3 of 25 hand runs), or no session file at all on one machine and a session file on another, because whether the ticket arrives before `s_client` acts on stdin EOF is a race (macOS lost it in every hand run, the Linux matrix images won it); the manual's "Note on Non-Interactive Use" warns that the connection may close prematurely, "especially with TLS 1.3".
 > Fix: keep stdin open for a bounded time (`{ sleep 2; } | s_client ...`) or send a real request, and use `-ign_eof` only with an application-level close such as `QUIT` or `Connection: close`.
 
 > [!warning] `-ign_eof` and `-quiet` hang

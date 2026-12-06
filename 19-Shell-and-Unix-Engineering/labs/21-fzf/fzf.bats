@@ -20,6 +20,16 @@ has_line() {
   return 1
 }
 
+# fzf_at_least MINOR: succeed when the installed fzf is 0.MINOR or later (`fzf --version` prints "0.60 (devel)" or "0.74.4 (...)").
+fzf_at_least() {
+  local version minor
+  version=$(fzf --version)
+  version=${version%% *}
+  minor=${version#0.}
+  minor=${minor%%.*}
+  [ "${version%%.*}" -gt 0 ] || [ "${minor}" -ge "$1" ]
+}
+
 # fixed_history_script: succeed when the generated bash script carries the oldest-entry fix
 # (the perl program strips the trailing newline of every record with s/\n\z//).
 fixed_history_script() {
@@ -67,7 +77,12 @@ fixed_history_script() {
   run_lab "${PROBE}"
   has_line 'nth_hit=bob 25'
   has_line 'nth_miss_status=1'
-  has_line 'accept_nth=2'
+  # --accept-nth arrived in 0.60.0, but filter mode ignored it (printing the whole line) until 0.68.0 (#4636).
+  if fzf_at_least 68; then
+    has_line 'accept_nth=2'
+  else
+    has_line 'accept_nth=b:2'
+  fi
 }
 
 @test "read0 and print0 keep a newline inside one record" {

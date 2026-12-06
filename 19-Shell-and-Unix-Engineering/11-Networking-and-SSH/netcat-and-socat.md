@@ -247,7 +247,7 @@ Simplified excerpt of the socat test that proves `shut-none` loses the reply:
 }
 ```
 
-Run it (set `NC` or `SOCAT` to test a specific binary; a missing `nc` or `socat` fails the test):
+Run it (set `NC` or `SOCAT` to test a specific binary; a missing `socat` fails the test, while with no `nc` at all `ncx.sh flavor` prints `none`, every mode that drives `nc` exits 127 with `ncx.sh: nc not found`, and the `nc` tests assert exactly that):
 
 ```sh
 bats --tap labs/11-netcat-and-socat/netcat-and-socat.bats
@@ -286,7 +286,9 @@ socat, default:         got 5            peer: EOF after 5 bytes
 socat -t 4 ...,shut-none: (no reply)     peer: no EOF after 5 bytes
 ```
 
-The OpenBSD, BusyBox, and traditional arms of tests 3, 5, 6, 7, and 8 were not run; their expectations rest on the source code cited above (OpenBSD `netcat.c`, BusyBox `nc.c`, and Debian's netcat-traditional `netcat.c`).
+The BusyBox arm of tests 3, 5, 6, 7, and 8 ran in the Alpine 3.22 matrix image (BusyBox 1.37.0 `nc`), where all 17 tests passed under every shell on 2026-12-05.
+The Debian 13 image installs no netcat package, so there the `nc` tests took the absence arm, and all 17 passed under every shell as well.
+The OpenBSD and traditional arms were not run here; their expectations rest on the source code cited above (OpenBSD `netcat.c` and Debian's netcat-traditional `netcat.c`).
 
 ## Pitfalls
 

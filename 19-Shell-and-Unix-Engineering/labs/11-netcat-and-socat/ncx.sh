@@ -1,7 +1,8 @@
 #!/bin/sh
 # ncx.sh: identify the netcat on PATH and drive it the way each flavor needs.
 #
-#   ncx.sh flavor              print apple, openbsd, ncat, busybox, traditional, or unknown
+#   ncx.sh flavor              print apple, openbsd, ncat, busybox, traditional, unknown, or none
+#                              (none: no such command, so every other mode exits 127)
 #   ncx.sh send PORT SECS      copy stdin to 127.0.0.1:PORT and the reply to stdout, asking the
 #                              flavor to half-close after stdin EOF (OpenBSD needs -N)
 #   ncx.sh send-plain PORT SECS  the same with no EOF option, the way most one-liners are written
@@ -13,6 +14,10 @@ set -u
 nc=${NC:-nc}
 
 flavor() {
+  command -v "${nc}" >/dev/null 2>&1 || {
+    echo none
+    return 0
+  }
   out=$(
     "${nc}" -h 2>&1 </dev/null
     "${nc}" --version 2>&1 </dev/null
@@ -27,10 +32,19 @@ flavor() {
   esac
 }
 
+# need_nc: exit 127, as the shell would for a missing command, when there is no nc to drive.
+need_nc() {
+  command -v "${nc}" >/dev/null 2>&1 || {
+    echo "ncx.sh: ${nc} not found" >&2
+    exit 127
+  }
+}
+
 case ${1-} in
   flavor) flavor ;;
   send)
     [ "$#" -eq 3 ] || exit 64
+    need_nc
     case $(flavor) in
       openbsd) exec "${nc}" -N -w "$3" 127.0.0.1 "$2" ;;
       apple | ncat | busybox | traditional) exec "${nc}" -w "$3" 127.0.0.1 "$2" ;;
@@ -39,10 +53,12 @@ case ${1-} in
     ;;
   send-plain)
     [ "$#" -eq 3 ] || exit 64
+    need_nc
     exec "${nc}" -w "$3" 127.0.0.1 "$2"
     ;;
   listen)
     [ "$#" -eq 2 ] || exit 64
+    need_nc
     case $(flavor) in
       apple | openbsd | ncat) exec "${nc}" -l 127.0.0.1 "$2" ;;
       busybox | traditional) exec "${nc}" -l -p "$2" ;;
