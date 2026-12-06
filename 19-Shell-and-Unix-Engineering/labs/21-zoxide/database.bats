@@ -120,18 +120,30 @@ real" ]
   [ "$output" = "keep" ]
 }
 
-@test "a query deletes entries that match _ZO_EXCLUDE_DIRS from the database for good" {
+@test "a query deletes entries that match _ZO_EXCLUDE_DIRS from the database for good (zoxide 0.9.5 and later)" {
   mkdir -p "$LAB_ROOT/keep" "$LAB_ROOT/skip-me"
   run_lab_c '"$1" "$2" "$3" 100 "$4/keep" "$3" 100 "$4/skip-me" && zoxide query -l -a | sed "s|^$4/||" | sort' zo "$MKDB" "$_ZO_DATA_DIR" "$R1" "$LAB_ROOT"
   [ "$output" = "keep
 skip-me" ]
   export _ZO_EXCLUDE_DIRS="$LAB_ROOT/skip-*"
-  run_lab_c 'zoxide query -l -a | sed "s|^$1/||"' zo "$LAB_ROOT"
-  [ "$output" = "keep" ]
+  run_lab_c 'zoxide query -l -a | sed "s|^$1/||" | sort' zo "$LAB_ROOT"
+  # 0.9.5 added "Lazily delete excluded directories from the database" (changelog); before it, the
+  # exclude list only stopped add, and a query still listed an excluded entry (0.9.3 measured).
+  if zo_at_least 0.9.5; then
+    [ "$output" = "keep" ]
+  else
+    [ "$output" = "keep
+skip-me" ]
+  fi
   # the exclude list is gone again, yet the entry stays gone: the earlier query rewrote the database
   unset _ZO_EXCLUDE_DIRS
-  run_lab_c 'zoxide query -l -a | sed "s|^$1/||"' zo "$LAB_ROOT"
-  [ "$output" = "keep" ]
+  run_lab_c 'zoxide query -l -a | sed "s|^$1/||" | sort' zo "$LAB_ROOT"
+  if zo_at_least 0.9.5; then
+    [ "$output" = "keep" ]
+  else
+    [ "$output" = "keep
+skip-me" ]
+  fi
 }
 
 @test "a path containing a newline is skipped silently so the one-entry-per-line output stays parseable" {

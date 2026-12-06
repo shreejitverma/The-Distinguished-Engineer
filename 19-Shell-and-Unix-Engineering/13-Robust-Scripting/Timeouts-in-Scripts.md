@@ -145,6 +145,7 @@ The status mapping at the end of `main` has one deliberate deviation from the PO
 If the child exited, its status passes through; if it died of a signal and `timed_out` is false, `timeout` disables core dumps (`prctl(PR_SET_DUMPABLE, 0)` or `RLIMIT_CORE` 0), resets the signal to default, and re-raises it, as POSIX requires.
 If the child died of a signal and `timed_out` is true, GNU sets `status = sig + 128`, so `timeout -p 1 sleep 5` exits with status 143 instead of dying of `SIGTERM` (measured with coreutils 9.12: `exit 143`, while macOS `/usr/bin/timeout` reports `signal 15`).
 `--foreground` also changes the `-k` result: since coreutils 9.1 a forcibly killed child under `--foreground` makes `timeout` exit 137, "consistent with the behavior when the --foreground option is not specified" (coreutils NEWS 9.1).
+Before 9.6 the short forms do not exist: coreutils 9.4 (Ubuntu 24.04, the CI host) rejects `timeout -p` and `timeout -f` with "invalid option" and status 125, so the lab probes `timeout --help` for `-p, --preserve-status` and uses `--preserve-status` and `--foreground` where the short forms are missing.
 
 The NEWS file is a record of how hard this is to get right even in C:
 
@@ -288,7 +289,7 @@ Shell features, by shell (lab means asserted by `timeouts.bats`; the lab ran loc
 | `wait` interrupted by a trapped signal | > 128 | `128+N` | `128+N` | `128+N` | `128+N` | `128+N` | 1 | `128+N` | `384+N` | `128+N` | `128+N` |
 
 The signal-status rows come from the shell matrix (`128+N` in most shells, `256+N` in ksh93, `384+N` in yash, and 1 for an interrupted `wait` in ksh93); they decide what a script sees when it inspects a killed job, and they are why POSIX makes `timeout` mirror the wait status instead of choosing a number.
-When `wait` reaps a background job killed by a signal, bash 3.2, dash, and ksh93u+ print a job notice such as `Terminated: 15` on standard error, while bash 5.3 and `zsh --emulate sh` did not (measured); `with-timeout.sh` redirects that `wait`'s standard error.
+When `wait` reaps a background job killed by a signal, bash 3.2, dash, and ksh93u+ print a job notice such as `Terminated: 15` on standard error, while bash 5.3 and `zsh --emulate sh` did not (measured); `with-timeout.sh` redirects the standard error of both of its `wait` calls, because under load the watchdog itself can be killed before its trap is installed (seen with upstream bash 3.2.57 in the Alpine image).
 
 ## Worked example
 
@@ -357,14 +358,24 @@ cmd=$!
   sleeper=
   # shellcheck disable=SC2317,SC2329 # runs when the main shell cancels the watchdog
   trap 'kill "$sleeper" 2>/dev/null; exit "$rc"' TERM
-  /bin/sleep "$secs" &
-  sleeper=$!
-  wait "$sleeper"
+  # nap N: sleep N seconds, one second at a time, and fail as soon as the command is gone.
+  # The check does not rely on the TERM trap alone: mksh and posh can miss a TERM that arrives
+  # just before their wait starts, and would then sleep out the whole deadline and report 124
+  # for a command that finished at once (measured in about 1 run in 5 under load).
+  nap() {
+    n=0
+    while [ "$n" -lt "$1" ]; do
+      /bin/sleep 1 &
+      sleeper=$!
+      wait "$sleeper" || return 1
+      kill -0 "$cmd" 2>/dev/null || return 1
+      n=$((n + 1))
+    done
+  }
+  nap "$secs" || exit "$rc"
   rc=124
   kill -TERM "$cmd" 2>/dev/null || exit "$rc"
-  /bin/sleep "$grace" &
-  sleeper=$!
-  wait "$sleeper"
+  nap "$grace" || exit "$rc"
   kill -KILL "$cmd" 2>/dev/null
   exit "$rc"
 ) &
@@ -374,8 +385,11 @@ watchdog=$!
 # wait reaps a job the watchdog killed. (Not "status": zsh reserves that name.)
 wait "$cmd" 2>/dev/null
 cmd_rc=$?
+# The same notice can name the watchdog itself: when the command ends at once, the
+# TERM may arrive before the watchdog has installed its trap, so it dies of the signal
+# (status 128+15, not 124, which is still the right answer here).
 kill -TERM "$watchdog" 2>/dev/null
-wait "$watchdog"
+wait "$watchdog" 2>/dev/null
 if [ "$?" -eq 124 ]; then
   exit 124
 fi
@@ -385,6 +399,8 @@ exit "$cmd_rc"
 Each design choice answers a failure mode.
 The watchdog sleeps with `/bin/sleep &` plus `wait`, because XCU 2.12 lets a trapped `SIGTERM` interrupt `wait` but not a foreground command; that is what lets the main shell cancel it in milliseconds instead of after `secs`.
 The trap kills the sleep before leaving, so no orphan lingers, and the watchdog's streams are `/dev/null`, so a sleep that escapes in the race window cannot keep the caller's `$(...)` open.
+The sleeps are one second each, with a `kill -0` check of the command between them, because the trap alone is not enough in mksh R59 and posh 0.14.1: a `SIGTERM` that arrives just before their `wait` starts does not interrupt it, so the watchdog slept out the whole deadline and then reported 124 for a command that had finished at once (11 and 12 of 60 runs in the Debian matrix image, 2026-12-06; 0 of 40 with the check).
+The check only ends the watchdog early, it never decides to send a signal, so it adds no new way to hit a recycled PID; it caps the cost of a lost `SIGTERM` at one second.
 The watchdog redirects its streams with `exec` inside the subshell rather than on the `( ... ) &` line, because yash 2.58.1 runs an asynchronous command that carries a redirection inside an extra yash subshell: `$!` then names a process without the trap, the cancelling `SIGTERM` kills that outer yash, and `wait` reports 143 instead of 124 (measured in the Alpine matrix image, 2026-12-04).
 The option `-k` is parsed by hand for a similar reason: posh's `getopts` is glibc `getopt(3)`, which permutes and would take the `-c` of a wrapped `sh -c` as an option of `with-timeout.sh` (measured in the Debian matrix image).
 The watchdog reports through its exit status instead of a variable or a file, because a subshell cannot assign in its parent, and `rc` is set to 124 before the kill so that cancelling it during the grace period still reports the timeout.

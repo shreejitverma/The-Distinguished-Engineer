@@ -31,6 +31,8 @@ esac
 
 shell=$(command -v "$1") || die "shell not found: $1"
 shift
+# ${1+"$@"} below, not a bare "$@": under set -u, posh 0.14.1 rejects "$@" with no parameters
+# ("@: parameter not set") although POSIX exempts @ and * from the nounset check.
 
 sandbox=$(mktemp -d "$TMPDIR/envprobe.XXXXXX") || die "mktemp failed"
 cleanup() {
@@ -62,28 +64,28 @@ case $mode in
   noninteractive)
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$bash_env" "ENV=$posix_env" \
-        "$shell" "$@" -c 'printf "body: %s\n" main_ran'
+        "$shell" ${1+"$@"} -c 'printf "body: %s\n" main_ran'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
   interactive)
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$bash_env" "ENV=$posix_env" \
-        "$shell" "$@" -i -c 'printf "body: %s\n" main_ran'
+        "$shell" ${1+"$@"} -i -c 'printf "body: %s\n" main_ran'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
   posix-interactive)
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$bash_env" "ENV=$posix_env" POSIXLY_CORRECT=1 \
-        "$shell" "$@" -i -c 'printf "body: %s\n" main_ran'
+        "$shell" ${1+"$@"} -i -c 'printf "body: %s\n" main_ran'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
   posix-noninteractive)
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$bash_env" "ENV=$posix_env" POSIXLY_CORRECT=1 \
-        "$shell" "$@" -c 'printf "body: %s\n" main_ran'
+        "$shell" ${1+"$@"} -c 'printf "body: %s\n" main_ran'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
@@ -92,7 +94,7 @@ case $mode in
     cmdsub_val='$(printf "CMDSUB\n" >> "'"$trace"'")'
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$cmdsub_val" "ENV=$posix_env" \
-        "$shell" "$@" -c 'printf "body: %s\n" main_ran'
+        "$shell" ${1+"$@"} -c 'printf "body: %s\n" main_ran'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
@@ -101,7 +103,7 @@ case $mode in
     cmdsub_val='$(printf "CMDSUB_ENV\n" >> "'"$trace"'")'
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$bash_env" "ENV=$cmdsub_val" \
-        "$shell" "$@" -i -c 'printf "body: %s\n" main_ran'
+        "$shell" ${1+"$@"} -i -c 'printf "body: %s\n" main_ran'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
@@ -112,7 +114,7 @@ printf 'ENV_SURVIVED\n' >> '$trace'
 EOF
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$bash_env" "ENV=$posix_env" \
-        "$shell" "$@" -e -c 'printf "body: before_false\n"; false; printf "body: after_false\n"'
+        "$shell" ${1+"$@"} -e -c 'printf "body: before_false\n"; false; printf "body: after_false\n"'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
@@ -126,14 +128,14 @@ EOF
     (
       cd "$workdir"
       env -i "PATH=$bindir:$PATH" "HOME=$home" "BASH_ENV=init.sh" "ENV=init.sh" \
-        "$shell" "$@" -c 'printf "body: %s\n" main_ran'
+        "$shell" ${1+"$@"} -c 'printf "body: %s\n" main_ran'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
   privileged)
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$bash_env" "ENV=$posix_env" \
-        "$shell" "$@" -p -c 'printf "body: %s\n" main_ran'
+        "$shell" ${1+"$@"} -p -c 'printf "body: %s\n" main_ran'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
@@ -143,7 +145,7 @@ EOF
 EOF
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$bash_env" "ENV=$posix_env" \
-        "$shell" "$@" -r -c 'printf "body: %s\n" main_ran'
+        "$shell" ${1+"$@"} -r -c 'printf "body: %s\n" main_ran'
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
 
@@ -157,22 +159,31 @@ EOF
     chmod +x "$sandbox/script.sh"
     (
       env -i "PATH=$PATH" "HOME=$home" "BASH_ENV=$bash_env" "ENV=$posix_env" \
-        "$shell" "$@" "$sandbox/script.sh" first second
+        "$shell" ${1+"$@"} "$sandbox/script.sh" first second
     ) >"$out" 2>"$err" || exit_code=$?
     ;;
   *) die "unknown mode '$mode'" ;;
 esac
 
-# Collect trace line
-if [ -s "$trace" ]; then
-  tracestr=$(tr '\n' ' ' <"$trace" | sed 's/ $//')
+# Collect the trace lines, joined with spaces (a last line without a newline counts too)
+tracestr=
+while IFS= read -r line || [ -n "$line" ]; do
+  tracestr="${tracestr:+$tracestr }$line"
+done <"$trace"
+if [ -n "$tracestr" ]; then
   printf 'trace: %s\n' "$tracestr"
 else
   printf 'trace: -\n'
 fi
 
-# Collect body output
-bodystr=$(grep '^body: ' "$out" 2>/dev/null | sed 's/^body: //' | tr '\n' ' ' | sed 's/ $//' || true)
+# Collect the body lines the same way
+bodystr=
+while IFS= read -r line || [ -n "$line" ]; do
+  case $line in
+    "body: "*) bodystr="${bodystr:+$bodystr }${line#body: }" ;;
+    *) ;;
+  esac
+done <"$out"
 if [ -n "$bodystr" ]; then
   printf 'body: %s\n' "$bodystr"
 else

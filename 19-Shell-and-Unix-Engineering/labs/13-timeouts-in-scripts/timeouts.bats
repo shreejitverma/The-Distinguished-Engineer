@@ -160,6 +160,31 @@ elapsed_since() {
   esac
 }
 
+# expect_wstat OUT WANT LOW HIGH: OUT, a line from wstat, is "WANT elapsed=S" with LOW <= S <= HIGH.
+# The lower bound is the claim (the deadline or grace period was honoured); the upper bound still
+# separates it from the command's own run time while letting a busy machine add one second of
+# scheduling delay to a whole-second reading.
+expect_wstat() {
+  local got=${1% elapsed=*} secs=${1##*elapsed=}
+  if [ "$got" = "$2" ] && [[ $secs =~ ^[0-9]+$ ]] && [ "$secs" -ge "$3" ] && [ "$secs" -le "$4" ]; then
+    return 0
+  fi
+  printf 'expected "%s elapsed=%s..%s", got "%s"\n' "$2" "$3" "$4" "$1" >&2
+  return 1
+}
+
+# timeout_short_pf CMD...: succeed when the timeout command takes the POSIX.1-2024 short options
+# -f and -p. GNU added them after coreutils 9.4 (Ubuntu 24.04), which knows only --foreground and
+# --preserve-status, so the help text is probed instead of the version being assumed.
+timeout_short_pf() {
+  local help
+  help=$("$@" --help 2>&1 </dev/null) || true
+  case $help in
+    *"-p, --preserve-status"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 @test "timeout(1): at least one implementation is installed" {
   run timeouts_installed
   [ "$status" -eq 0 ]
@@ -177,8 +202,8 @@ elapsed_since() {
     # shellcheck disable=SC2086 # "busybox timeout" is two words
     flavor=$(timeout_flavor $t)
     case $flavor in
-      gnu | bsd | uutils) [ "$out" = "exit 124 elapsed=1" ] ;;
-      busybox) [ "$out" = "signal 15 elapsed=1" ] ;;
+      gnu | bsd | uutils) expect_wstat "$out" "exit 124" 1 2 ;;
+      busybox) expect_wstat "$out" "signal 15" 1 2 ;;
       *) false ;;
     esac
   done <<<"$impls"
@@ -196,9 +221,19 @@ elapsed_since() {
     # shellcheck disable=SC2086 # "busybox timeout" is two words
     flavor=$(timeout_flavor $t)
     case $flavor in
-      gnu) [ "$out" = "exit 143 elapsed=1" ] ;;
-      bsd) [ "$out" = "signal 15 elapsed=1" ] ;;
-      busybox) [ "$out" = "exit 1 elapsed=0" ] ;; # no -p option: usage error
+      gnu)
+        # shellcheck disable=SC2086 # "busybox timeout" is two words
+        if timeout_short_pf $t; then
+          expect_wstat "$out" "exit 143" 1 2
+        else
+          expect_wstat "$out" "exit 125" 0 1 # coreutils 9.4: invalid option -- 'p'
+          # shellcheck disable=SC2086 # "busybox timeout" is two words
+          out=$("$WSTAT" $t --preserve-status 1 /bin/sleep 5 2>/dev/null)
+          expect_wstat "$out" "exit 143" 1 2
+        fi
+        ;;
+      bsd) expect_wstat "$out" "signal 15" 1 2 ;;
+      busybox) expect_wstat "$out" "exit 1" 0 1 ;; # no -p option: usage error
       *) false ;;
     esac
   done <<<"$impls"
@@ -216,7 +251,7 @@ elapsed_since() {
     # shellcheck disable=SC2086 # "busybox timeout" is two words
     flavor=$(timeout_flavor $t)
     case $flavor in
-      gnu | bsd | busybox) [ "$out" = "signal 15 elapsed=0" ] ;;
+      gnu | bsd | busybox) expect_wstat "$out" "signal 15" 0 1 ;;
       *) false ;;
     esac
   done <<<"$impls"
@@ -235,7 +270,7 @@ elapsed_since() {
     flavor=$(timeout_flavor $t)
     case $flavor in
       # GNU and BSD signal their own process group, so the KILL takes timeout too.
-      gnu | bsd | busybox) [ "$out" = "signal 9 elapsed=2" ] ;;
+      gnu | bsd | busybox) expect_wstat "$out" "signal 9" 2 3 ;;
       *) false ;;
     esac
   done <<<"$impls"
@@ -257,8 +292,11 @@ elapsed_since() {
     case $flavor in
       gnu | bsd)
         [ "$took" -lt 3 ] # the orphaned sleep died with its process group
+        fg=-f
+        # shellcheck disable=SC2086 # "busybox timeout" is two words
+        timeout_short_pf $t || fg=--foreground # coreutils 9.4 has only the long option
         start=$(date +%s)
-        out=$($t -f 1 /bin/sh -c '/bin/sleep 4; echo late') || true
+        out=$($t "$fg" 1 /bin/sh -c '/bin/sleep 4; echo late') || true
         took=$(elapsed_since "$start")
         [ "$out" = "" ]
         [ "$took" -ge 3 ] # with -f only the inner sh is signalled
@@ -281,7 +319,7 @@ elapsed_since() {
     # shellcheck disable=SC2086 # "busybox timeout" is two words
     flavor=$(timeout_flavor $t)
     case $flavor in
-      gnu | bsd) [ "$out" = "exit 0 elapsed=2" ] ;;
+      gnu | bsd) expect_wstat "$out" "exit 0" 2 3 ;;
       busybox)
         case $out in
           "signal 15 elapsed=0" | "signal 15 elapsed=1") true ;;
@@ -306,13 +344,13 @@ elapsed_since() {
     nx=$("$WSTAT" $t 1 "$BATS_TEST_DIRNAME/wstat.c" 2>/dev/null)
     # shellcheck disable=SC2086
     bad=$("$WSTAT" $t 1x /bin/true 2>/dev/null)
-    [ "$nf" = "exit 127 elapsed=0" ]
-    [ "$nx" = "exit 126 elapsed=0" ]
+    expect_wstat "$nf" "exit 127" 0 1
+    expect_wstat "$nx" "exit 126" 0 1
     # shellcheck disable=SC2086 # "busybox timeout" is two words
     flavor=$(timeout_flavor $t)
     case $flavor in
-      gnu | bsd) [ "$bad" = "exit 125 elapsed=0" ] ;;
-      busybox) [ "$bad" = "exit 1 elapsed=0" ] ;;
+      gnu | bsd) expect_wstat "$bad" "exit 125" 0 1 ;;
+      busybox) expect_wstat "$bad" "exit 1" 0 1 ;;
       *) false ;;
     esac
   done <<<"$impls"

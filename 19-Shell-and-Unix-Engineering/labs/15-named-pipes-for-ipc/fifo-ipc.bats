@@ -64,10 +64,18 @@ nl=$'\n'
   expect_keys "reader-saw-eof-while-held=no${nl}data-while-held=a,b${nl}reader-saw-eof-after-release=yes"
 }
 
-@test "leaked-descriptor: a child holding the read-write descriptor delays EOF until it exits" {
+@test "leaked-descriptor: a child holding the read-write descriptor delays EOF until it exits, unless the shell made it close-on-exec" {
   run_lab "$SCRIPT" leaked-descriptor
   [ "$status" -eq 0 ]
-  expect_keys "reader-saw-eof-after-parent-closed=no${nl}data=a${nl}reader-saw-eof-after-leaker-exited=yes"
+  case $(lab_shell_family) in
+    # ksh93 and mksh mark a descriptor above 2 opened by exec close-on-exec, so /bin/sleep never
+    # holds it and the reader sees EOF as soon as the shell closes its own copy.
+    ksh93 | mksh) expect_keys "reader-saw-eof-after-parent-closed=yes${nl}data=a${nl}reader-saw-eof-after-leaker-exited=yes" ;;
+    bash | zsh | zsh-sh | dash | busybox | posh | yash)
+      expect_keys "reader-saw-eof-after-parent-closed=no${nl}data=a${nl}reader-saw-eof-after-leaker-exited=yes"
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "competing-readers: two readers split one stream and never receive copies" {

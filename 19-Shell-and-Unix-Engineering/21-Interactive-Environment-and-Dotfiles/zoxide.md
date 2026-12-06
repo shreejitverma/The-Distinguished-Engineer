@@ -147,7 +147,7 @@ Sorting is `O(n log n)` per query and `sort_by_score` sets the dirty flag, which
 
 1. `filter_by_keywords`: lowercase the path (ASCII fast path, `str::to_lowercase` otherwise), then take the last keyword and `rfind` it; if any path separator follows that occurrence the path is rejected, otherwise the path is truncated before the occurrence; then each earlier keyword, last to first, must `rfind` inside what is left.
 2. `--base-dir`: `Path::starts_with` on the stored path.
-3. Exclusion: any path matching a glob in `_ZO_EXCLUDE_DIRS` (default: the escaped `$HOME` as a single glob) is deleted from the database on the spot, not just skipped.
+3. Exclusion: any path matching a glob in `_ZO_EXCLUDE_DIRS` (default: the escaped `$HOME` as a single glob) is deleted from the database on the spot, not just skipped; that lazy delete arrived in 0.9.5 (changelog: "Lazily delete excluded directories from the database"), and zoxide 0.9.3, Ubuntu 24.04's package, still lists an excluded entry (measured in the CI replica image, 2026-12-06).
 4. Existence, last because it costs a `stat`: unless `--all` is given, `metadata(path).is_dir()` must hold (`symlink_metadata` when `_ZO_RESOLVE_SYMLINKS=1`, the comment in the source calls this "reversed" on purpose); a missing path is deleted only if its `last_accessed` is older than `now - 3 * MONTH`, where `MONTH` is 30 days, so 90 days.
 
 Matching is on the whole path string, so a keyword can match a parent directory or even a mount point component, and `z src` can land in `/usr/src`.
@@ -235,7 +235,9 @@ Treat the absolute values as load-dependent: an earlier unloaded run of the same
 | POSIX.1-2024 | `cd`, `pwd -L` and `command` are specified, `cd` sets `OLDPWD`, and `cd -` writes the new directory to stdout; command substitution in `PS1` is unspecified | XCU `cd`, `pwd`, `command`, 2.5.3 |
 | macOS bash 3.2.57 (`/bin/bash`) | `init bash` works: jump, rotate, `z -`, echo, hook; Space-Tab completion needs bash 4.4+ so it is not installed | lab run here; template condition on `BASH_VERSINFO` |
 | bash 5.3.15 | same results as 3.2 in every lab test | lab run here |
+| macOS `/bin/sh` (bash 3.2.57 in POSIX mode) | `eval "$(zoxide init bash)"` prints a syntax error at the completion block's `< <(...)`, because bash 3.2 disables process substitution in POSIX mode; the lab gives bash run as `sh` the POSIX template, as an `sh` startup file would use | host shell matrix, 2026-12-06 |
 | bash 3.2.57 and 5.3.15 in a script | the hook does nothing: `[[ -o history ]]` is false, so `alpha_listed=no` | lab test "bash skips the hook" |
+| bash in a script with zoxide 0.9.7 (Alpine 3.22 and Debian 13 packages) | the hook adds the directory: the 0.9.7 template has no `[[ -o history ]]` check, so `alpha_listed=yes`; the lab picks the expectation from `zoxide --version` | lab test "bash skips the hook", matrix images, 2026-12-06 |
 | zsh 5.9 native with `init zsh` | all jump tests pass; a plain `cd` already records the directory because `chpwd` fires in scripts; the hook returns the status of `zoxide add`, not of the previous command | lab tests on `zsh` family |
 | zsh 5.9 native with `init posix` | `z DIR` never changes directory: zsh's `command` skips builtins unless `POSIX_BUILTINS` is set; on macOS it runs `/usr/bin/cd` and returns 0, on Linux `\command cd` fails with "command not found: cd" (status 127) | lab test (macOS); zsh 5.9 in the Debian and Alpine matrix images (Linux); zsh docs (Shell-Grammar `command`, Options `POSIX_BUILTINS <K> <S>`) |
 | `zsh --emulate sh` with `init posix --hook prompt` | works, because `<S>` turns `POSIX_BUILTINS` on | lab run here |
@@ -243,7 +245,7 @@ Treat the absolute values as load-dependent: an earlier unloaded run of the same
 | ksh93u+ 2012 (`/bin/ksh`) | POSIX template works, but `${PS1#*\$(__zoxide_hook)}` does not strip, so a second init appends the hook again (2 registrations) | lab run here |
 | ksh93u+m, mksh, yash, posh, BusyBox ash | the template's `PS1` guard registers the hook once in ksh93u+m 1.0.10, yash, posh and BusyBox ash, but twice in mksh R59, where `${PS1#*\$(__zoxide_hook)}` does not strip either; the other lab arms assert the dash results and are not yet run with zoxide installed | guard code run in the Debian and Alpine matrix images; lab arms; posh has no `alias` or `unalias` and the template tolerates that with an or-true guard (shell matrix, template source) |
 | zoxide 0.10.0 versus `main` | `db.zo` bincode versus `db.txt` text; `main` keeps file mode and handles `z -- dir` and names starting with `-` in POSIX | source diff, `CHANGELOG.md` Unreleased |
-| `sed`, `sort`, `grep -cxF`, `wc`, `find`, `ls -i`, `awk`, `date +%s` in the lab | every call uses POSIX options; `date +%s` is POSIX only since POSIX.1-2024, where `date` formats as if by `strftime()` and `strftime()` has `%s` (CX), so an older `date` may lack it; only macOS (BSD) utilities were run here | lab source; XCU `date`, XSH `strftime()`; GNU, BusyBox and uutils decided by the matrix |
+| `sed`, `sort`, `grep -c`, `grep -qxF`, `wc`, `find`, `ls -i`, `awk`, `date +%s` in the lab | every call uses POSIX options; `date +%s` is POSIX only since POSIX.1-2024, where `date` formats as if by `strftime()` and `strftime()` has `%s` (CX), so an older `date` may lack it; only macOS (BSD) utilities were run here | lab source; XCU `date`, XSH `strftime()`; GNU, BusyBox and uutils decided by the matrix |
 
 ## Worked example
 

@@ -156,7 +156,7 @@ A zombie process is "the remains of a live process after it terminates and befor
 Linux `wait(2)` adds the cost: the zombie keeps a process-table slot, and if the table fills no further processes can be created.
 An orphan process is a still-running process whose parent has exited; it is re-parented to `init` or to the nearest subreaper set with `prctl` `PR_SET_CHILD_SUBREAPER` (`wait(2)`), which then reaps it.
 An orphaned process group is a different, POSIX-defined thing: a process group in which every member's parent is either in the group or outside the group's session (XBD 3.247).
-The lab's `zombie` probe starts a child that exits at once under a parent that execs `sleep` and never waits, and reads the state letter `Z` for the child; the `orphan` probe records the child's parent pid, lets the parent exit, and sees a different parent pid.
+The lab's `zombie` probe starts a child under a parent that then execs `sleep` and never waits, kills the child only after the exec (a shell still running there would reap it), and reads the state letter `Z` for the child; the `orphan` probe records the child's parent pid from inside an asynchronous subshell, lets that subshell exit, and sees a different parent pid.
 
 ### Interactive, login, and "terminal"
 
@@ -519,11 +519,17 @@ probe_fd() {
 
 probe_zombie() {
   (
-    /bin/sh -c 'exit 0' &
+    /bin/sleep 30 &
     echo $! >"$d/pid"
-    exec /bin/sleep 3
+    exec /bin/sleep 30
   ) &
-  # then poll stat_of "$pid" until it reads Z, and wait for the parent to end
+  holder=$!
+  # poll until "$d/pid" is written and is_sleep "$holder" (the parent has exec'd sleep), then:
+  read -r pid <"$d/pid"
+  kill "$pid"
+  # poll stat_of "$pid" until it reads Z, then end the parent and poll until the zombie is gone
+  kill "$holder"
+  wait "$holder" 2>/dev/null
 }
 ```
 
@@ -620,7 +626,7 @@ All 16 tests of `glossary.bats` passed in each of seven configurations (bash 5.3
 - The first line of defence for each is the same: quote every expansion, end options with `--`, and build `argv` as an array or with `"$@"` rather than as one string handed to `eval` or `sh -c`.
 - A reserved word is not a command, so a variable that holds `if` or `!` cannot be run as one; a variable holding a command name runs it, which is why `$cmd` from input is a command-injection route (see the linked notes under "Related").
 - A zombie costs a process-table slot (man `wait(2)`), so a service that starts children without waiting is a slow denial of service on its own host, and a good reason to run an init as PID 1 in a container.
-- The probes in this lab create scratch directories with `mktemp -d`, remove only those directories, bound every wait loop, and leave no background process after a normal run; a zombie probe holds a three-second `sleep` and is the only place where a process outlives its starter, and the starter waits for it.
+- The probes in this lab create scratch directories with `mktemp -d`, remove only those directories, bound every wait loop, and leave no background process after a normal run; the zombie probe kills both of its `sleep` processes and waits for the parent, and the orphan probe kills its re-parented `sleep`.
 - Fake credentials: none are used here; any example secret in the linked notes must carry an obviously invalid placeholder.
 
 ## The principal's view

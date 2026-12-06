@@ -6,6 +6,11 @@
  *   cost_harness spawn MODE N BALLAST_MIB time N process creations from a parent
  *                                         that holds BALLAST_MIB MiB of touched memory
  *                                         MODE: fork | forkexec | vforkexec | spawn
+ *                                         per_op_us is the mean, min_op_us the fastest one:
+ *                                         load only ever adds time, so the fastest of N
+ *                                         creations is the cost with the least interference
+ *   cost_harness race MODE_A MODE_B N     alternate N creations of each mode and print the
+ *                                         fastest of each (min_a_us, min_b_us)
  *   cost_harness pipe CHUNK TOTAL         push TOTAL bytes through a pipe in CHUNK-byte writes
  *
  * Output is one line of key=value pairs.
@@ -63,51 +68,90 @@ static void reap(pid_t pid) {
   }
 }
 
-static int do_spawn(const char *self, const char *mode, long n, long mib) {
+/* create: start one child with MODE and return its pid, or -1 (with errno set) on failure, or -2
+ * for an unknown mode. A vfork child never returns from here: it execs or calls _exit. */
+static pid_t create(const char *self, const char *mode) {
   char *const child_argv[] = {(char *)self, (char *)"nop", NULL};
-  long long t0, t1;
-  long i;
   pid_t pid;
+  if (strcmp(mode, "fork") == 0) {
+    pid = fork();
+    if (pid == 0) {
+      _exit(0);
+    }
+  } else if (strcmp(mode, "forkexec") == 0) {
+    pid = fork();
+    if (pid == 0) {
+      execv(self, child_argv);
+      _exit(127);
+    }
+  } else if (strcmp(mode, "vforkexec") == 0) {
+    pid = vfork();
+    if (pid == 0) {
+      execv(self, child_argv);
+      _exit(127);
+    }
+  } else if (strcmp(mode, "spawn") == 0) {
+    int rc = posix_spawn(&pid, self, NULL, NULL, child_argv, environ);
+    if (rc != 0) {
+      errno = rc;
+      return -1;
+    }
+  } else {
+    return -2;
+  }
+  return pid;
+}
+
+/* timed_create: create and reap one child with MODE; return the microseconds it took, or exit. */
+static long long timed_create(const char *self, const char *mode) {
+  long long op0 = now_us();
+  pid_t pid = create(self, mode);
+  if (pid == -2) {
+    fprintf(stderr, "cost_harness: unknown spawn mode %s\n", mode);
+    exit(2);
+  }
+  if (pid < 0) {
+    perror(mode);
+    exit(2);
+  }
+  reap(pid);
+  return now_us() - op0;
+}
+
+static int do_spawn(const char *self, const char *mode, long n, long mib) {
+  long long t0, t1, op, min_op = -1;
+  long i;
   hold_ballast(mib);
   t0 = now_us();
   for (i = 0; i < n; i++) {
-    if (strcmp(mode, "fork") == 0) {
-      pid = fork();
-      if (pid == 0) {
-        _exit(0);
-      }
-    } else if (strcmp(mode, "forkexec") == 0) {
-      pid = fork();
-      if (pid == 0) {
-        execv(self, child_argv);
-        _exit(127);
-      }
-    } else if (strcmp(mode, "vforkexec") == 0) {
-      pid = vfork();
-      if (pid == 0) {
-        execv(self, child_argv);
-        _exit(127);
-      }
-    } else if (strcmp(mode, "spawn") == 0) {
-      int rc = posix_spawn(&pid, self, NULL, NULL, child_argv, environ);
-      if (rc != 0) {
-        errno = rc;
-        perror("posix_spawn");
-        return 2;
-      }
-    } else {
-      fprintf(stderr, "cost_harness: unknown spawn mode %s\n", mode);
-      return 2;
+    op = timed_create(self, mode);
+    if (min_op < 0 || op < min_op) {
+      min_op = op;
     }
-    if (pid < 0) {
-      perror("fork");
-      return 2;
-    }
-    reap(pid);
   }
   t1 = now_us();
-  printf("mode=%s n=%ld ballast_mib=%ld total_us=%lld per_op_us=%.1f\n", mode, n, mib, t1 - t0,
-         (double)(t1 - t0) / (double)n);
+  printf("mode=%s n=%ld ballast_mib=%ld total_us=%lld per_op_us=%.1f min_op_us=%lld\n", mode, n,
+         mib, t1 - t0, (double)(t1 - t0) / (double)n, min_op);
+  return 0;
+}
+
+/* do_race: alternate one creation with MODE_A and one with MODE_B, N times, and print the fastest
+ * of each. Alternating inside one process makes both modes sample the same moments and the same
+ * CPU, so a machine with fast and slow cores cannot hand one mode all the fast samples. */
+static int do_race(const char *self, const char *mode_a, const char *mode_b, long n) {
+  long long a, b, min_a = -1, min_b = -1;
+  long i;
+  for (i = 0; i < n; i++) {
+    a = timed_create(self, mode_a);
+    b = timed_create(self, mode_b);
+    if (min_a < 0 || a < min_a) {
+      min_a = a;
+    }
+    if (min_b < 0 || b < min_b) {
+      min_b = b;
+    }
+  }
+  printf("race=%s,%s n=%ld min_a_us=%lld min_b_us=%lld\n", mode_a, mode_b, n, min_a, min_b);
   return 0;
 }
 
@@ -165,12 +209,15 @@ int main(int argc, char **argv) {
     printf("%lld\n", now_us() % 1000000000LL);
     return 0;
   }
+  if (argc == 5 && strcmp(argv[1], "race") == 0) {
+    return do_race(argv[0], argv[2], argv[3], atol(argv[4]));
+  }
   if (argc == 5 && strcmp(argv[1], "spawn") == 0) {
     return do_spawn(argv[0], argv[2], atol(argv[3]), atol(argv[4]));
   }
   if (argc == 4 && strcmp(argv[1], "pipe") == 0) {
     return do_pipe(atol(argv[2]), atol(argv[3]));
   }
-  fprintf(stderr, "usage: cost_harness nop | now | spawn MODE N BALLAST_MIB | pipe CHUNK TOTAL\n");
+  fprintf(stderr, "usage: cost_harness nop | now | spawn MODE N BALLAST_MIB | race MODE_A MODE_B N | pipe CHUNK TOTAL\n");
   return 2;
 }

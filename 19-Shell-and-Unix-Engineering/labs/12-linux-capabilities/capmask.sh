@@ -253,7 +253,7 @@ do_encode() {
   en_bits=
   en_i=0
   en_set=
-  for en_n in "$@"; do
+  for en_n in ${1+"$@"}; do
     index_of "$en_n"
     [ -n "$INDEX" ] || die "unknown capability: $en_n"
     en_set="$en_set $INDEX "
@@ -386,11 +386,17 @@ do_exec() {
 
 do_proc() {
   pid=${1:-self}
-  status=/proc/$pid/status
-  if [ ! -r "$status" ]; then
+  # Not "status": zsh reserves that name as a read-only alias of $?.
+  status_file=/proc/$pid/status
+  if [ ! -r "$status_file" ]; then
     printf 'procfs: unavailable\n'
     return 0
   fi
+  # Snapshot the file with one cat before parsing: the kernel regenerates it on every read, and a
+  # shell's read builtin re-reads from saved offsets (bash 3.2 seeks back after each line), so
+  # a field that changes width between reads (VmRSS, the context switch counts) can make it
+  # skip a line.
+  text=$(cat "$status_file") || return 1
   while read -r key value rest; do
     case $key in
       CapInh: | CapPrm: | CapEff: | CapBnd: | CapAmb:)
@@ -398,16 +404,20 @@ do_proc() {
         ;;
       *) ;;
     esac
-  done <"$status"
+  done <<EOF
+$text
+EOF
 }
 
 action=${1-help}
 [ "$#" -eq 0 ] || shift
 case $action in
-  decode) do_decode "$@" ;;
-  encode) do_encode "$@" ;;
-  exec) do_exec "$@" ;;
-  proc) do_proc "$@" ;;
+  # ${1+"$@"}, not a bare "$@": under set -u, posh 0.14.1 rejects "$@" with no parameters
+  # ("@: parameter not set") although POSIX exempts @ and * from the nounset check.
+  decode) do_decode ${1+"$@"} ;;
+  encode) do_encode ${1+"$@"} ;;
+  exec) do_exec ${1+"$@"} ;;
+  proc) do_proc ${1+"$@"} ;;
   *)
     printf 'usage: capmask.sh decode HEX | encode NAME... | exec [OPTIONS] | proc [PID]\n' >&2
     exit 2

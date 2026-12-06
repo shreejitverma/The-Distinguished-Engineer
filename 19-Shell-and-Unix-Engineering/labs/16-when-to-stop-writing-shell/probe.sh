@@ -18,12 +18,14 @@ mode=${1:?usage: probe.sh MODE}
 case $mode in
   nul)
     { x=$(printf 'a\0b'); } 2>/dev/null
-    pipe=$(printf 'a\0b' | wc -c | tr -d ' ')
+    pipe=$(printf 'a\0b' | wc -c)
+    pipe=${pipe#"${pipe%%[! ]*}"} # BSD wc pads the count with blanks
     echo "var=${#x} pipe=$pipe"
     ;;
   trailing)
     x=$(printf 'a\n\n\n')
-    pipe=$(printf 'a\n\n\n' | wc -c | tr -d ' ')
+    pipe=$(printf 'a\n\n\n' | wc -c)
+    pipe=${pipe#"${pipe%%[! ]*}"}
     echo "var=${#x} pipe=$pipe"
     ;;
   add32)
@@ -46,6 +48,7 @@ case $mode in
     if f; then echo if-true; fi
     false && true
     echo and-or-continued
+    # shellcheck disable=SC2312 # the masked status of false is what this line demonstrates
     false | cat
     echo pipe-continued
     (

@@ -303,6 +303,7 @@ server-exited=yes
 > **Symptom**: Each iteration performs a fresh `open(2)`, reads one line, and closes the read end.
 > When a single writer sends several lines in one open, the loop reads the first line and the rest is discarded when the reader closes, so the writer can die of `SIGPIPE`.
 > The loop then blocks forever in `open(2)` waiting for the next writer, and never finishes (measured in the lab: `reopen-loop-finished=no`, `reopen-loop-lines=a` against a writer sending `a`, `b`, `c`, while a single open for the whole loop yields `a,b,c`).
+> The loss needs the writer to have closed before the reader closes: a shell whose `read` takes one byte at a time leaves `b` and `c` in the FIFO, and if the writer still holds its end when the reader reopens (mksh and posh keep it open while they wait for their external `printf`), the next iteration gets them; the lab makes each iteration wait until the writer has closed before it reads, so every shell shows the loss.
 > **Fix**: Open the FIFO once across the entire compound loop:
 > `while read -r line; do process "$line"; done < "$fifo"`
 > For a server that must survive across multiple successive writer disconnections, hold a persistent descriptor open in read-write mode:
@@ -312,8 +313,10 @@ server-exited=yes
 > **Trigger**: Spawning background child processes or worker threads while holding a persistent read-write descriptor (`exec 3<>"$fifo"`), without closing descriptor 3 before fork/exec.
 > **Symptom**: When the parent script finishes and closes its descriptor (`exec 3>&-`), the reader process hangs indefinitely waiting for EOF because the background child inherited descriptor 3, keeping `pipe->writers > 0`.
 > **Incident / CVE**: In CVE-2002-0767, `simpleinit` leaked its open control FIFO descriptor to child processes upon system initialization, allowing unprivileged child processes to send commands back to the init daemon and escalate privileges to root.
-> **Fix**: Explicitly close non-standard descriptors before launching background jobs:
-> `{ child_command; } 3>&- &`
+> **Fix**: Explicitly close non-standard descriptors inside the background job's own shell:
+> `{ exec 3>&-; child_command; } &`
+> A redirection on the group, `{ child_command; } 3>&- &`, is not enough everywhere: mksh, posh, and yash 2.58.1 apply it by saving descriptor 3 to a high descriptor in the background shell, which then waits for the child while still holding the FIFO open (measured in the matrix images: the reader never sees EOF).
+> ksh93 and mksh mark a descriptor above 2 opened by `exec` close-on-exec, so an external child such as `/bin/sleep` never inherits it there and the lab's `leaked-descriptor` mode sees EOF as soon as the shell closes its copy; in bash, dash, zsh, BusyBox ash, posh, and yash the external child keeps it.
 > In C applications, always mark IPC file descriptors with `O_CLOEXEC` (`FD_CLOEXEC`).
 
 > [!warning] Pitfall 3: Deadlock on Opposing Open Order in Bidirectional IPC
@@ -326,6 +329,7 @@ server-exited=yes
 > [!warning] Pitfall 4: Unhandled `SIGPIPE` Abruptly Terminating Critical Services
 > **Trigger**: A background writer script emits logging or metrics data to a FIFO whose consumer service has crashed, restarted, or closed its read descriptor.
 > **Symptom**: The writer process vanishes silently with exit status 141 (or 269 under ksh93, 397 under yash), producing neither core dump nor standard error diagnostic unless explicit signal handlers are attached.
+> Which process dies depends on who writes: `printf` is an external program in mksh and posh, so there the `printf` child dies and the writing shell carries on (measured: `writer-status=0`, second write survived); the lab's `reader-dies` mode writes with the `echo` builtin so the shell itself is the writer everywhere.
 > **Fix**: In shell, trap `PIPE` explicitly if the writer must survive consumer outages:
 > `trap '' PIPE; printf '%s\n' "$data" > "$fifo" || handle_disconnect`
 > In C, set `signal(SIGPIPE, SIG_IGN)` and check for `errno == EPIPE` on return from `write()`.
@@ -446,7 +450,7 @@ The staff-plus decision matrix dictates:
 > > Although the parent script closed its own copy of descriptor 3 via `exec 3>&-`, the background child processes still retain open copies of descriptor 3 pointing to the same open file description.
 > > Because descriptor 3 was opened with read-write mode (`<>`), the kernel maintains `pipe->writers > 0` as long as any child process remains alive.
 > > The consumer daemon never receives EOF because EOF is delivered only when all write descriptors across all processes in the system are closed.
-> > The fix is to explicitly close descriptor 3 when spawning background jobs: `{ worker; } 3>&- &`.
+> > The fix is to close descriptor 3 inside each background job before it starts the worker: `{ exec 3>&-; worker; } &` (a `3>&-` on the group leaves a saved copy in the job's shell in mksh, posh, and yash).
 > >
 > > Follow-up: How would you prevent this issue programmatically in a C application creating worker processes?
 

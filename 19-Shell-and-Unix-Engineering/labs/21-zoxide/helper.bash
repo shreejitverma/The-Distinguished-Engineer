@@ -24,6 +24,21 @@ zo_version() {
   printf '%s\n' "${out##* }"
 }
 
+# zo_at_least X.Y.Z: succeed when the installed zoxide is version X.Y.Z or newer.
+zo_at_least() {
+  local have want i
+  have=$(zo_version) || return 1
+  IFS=. read -r -a have <<<"$have"
+  IFS=. read -r -a want <<<"$1"
+  for i in 0 1 2; do
+    if [ "${have[i]:-0}" -ne "${want[i]:-0}" ]; then
+      [ "${have[i]:-0}" -gt "${want[i]:-0}" ]
+      return
+    fi
+  done
+  return 0
+}
+
 # zo_dbfile: the database file zoxide keeps in the data directory (db.zo up to 0.10.0, db.txt after).
 zo_dbfile() {
   local f

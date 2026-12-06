@@ -5,6 +5,9 @@
 #   cost_probe.sh where CONSTRUCT      print "direct" if the external command run by CONSTRUCT is a
 #                                      child of this shell, "nested" if another process sits between
 #   cost_probe.sh loop KIND N HARNESS  time N iterations of KIND and print one key=value line
+#   cost_probe.sh count KIND N         run N iterations of an external KIND (external or
+#                                      comsub-external) and count the processes that ran the
+#                                      command and how many of them were direct children
 #
 # CONSTRUCT: plain, subshell-last, subshell-two, subshell-trap, comsub-last, comsub-two, comsub-trap,
 #            pipeline-stage, group-stage
@@ -20,6 +23,84 @@ die() {
   exit 2
 }
 
+# make_tick: create the stub command tick in a new directory first on PATH. It records its
+# parent's pid in $OUT; it is exec'd by whichever process the construct forks.
+make_tick() {
+  dir=$(mktemp -d) || die "mktemp failed"
+  cat >"$dir/tick" <<'STUB'
+#!/bin/sh
+echo "$PPID" >>"$OUT"
+STUB
+  chmod +x "$dir/tick"
+  OUT=$dir/out
+  export OUT
+  PATH=$dir:$PATH
+  : >"$OUT"
+}
+
+# timed KIND N H: run N iterations of KIND between two reads of the harness clock and set total
+# to the elapsed microseconds.
+timed() {
+  kind=$1 n=$2 h=$3
+  i=0
+  t0=$("$h" now)
+  case $kind in
+    empty)
+      while [ "$i" -lt "$n" ]; do i=$((i + 1)); done
+      ;;
+    builtin)
+      while [ "$i" -lt "$n" ]; do
+        :
+        i=$((i + 1))
+      done
+      ;;
+    function)
+      while [ "$i" -lt "$n" ]; do
+        noop
+        i=$((i + 1))
+      done
+      ;;
+    subshell)
+      while [ "$i" -lt "$n" ]; do
+        (:)
+        i=$((i + 1))
+      done
+      ;;
+    comsub-builtin)
+      while [ "$i" -lt "$n" ]; do
+        # shellcheck disable=SC2034 # the substitution itself is the cost being measured
+        x=$(:)
+        i=$((i + 1))
+      done
+      ;;
+    pipeline)
+      while [ "$i" -lt "$n" ]; do
+        # shellcheck disable=SC2312 # the two-process pipeline is the cost being measured
+        : | :
+        i=$((i + 1))
+      done
+      ;;
+    external)
+      while [ "$i" -lt "$n" ]; do
+        "$h" nop
+        i=$((i + 1))
+      done
+      ;;
+    comsub-external)
+      while [ "$i" -lt "$n" ]; do
+        # shellcheck disable=SC2034 # the substitution itself is the cost being measured
+        x=$("$h" nop)
+        i=$((i + 1))
+      done
+      ;;
+    *) die "unknown kind: $kind" ;;
+  esac
+  t1=$("$h" now)
+  total=$(((t1 - t0 + 1000000000) % 1000000000))
+}
+
+noop() { :; }
+
 mode=${1:-}
 [ "$#" -gt 0 ] && shift
 
@@ -31,17 +112,7 @@ case $mode in
     ;;
   where)
     [ "$#" -eq 1 ] || die "usage: where CONSTRUCT"
-    dir=$(mktemp -d) || die "mktemp failed"
-    # The stub records its parent's pid; it is exec'd by whichever process the construct forks.
-    cat >"$dir/tick" <<'STUB'
-#!/bin/sh
-echo "$PPID" >>"$OUT"
-STUB
-    chmod +x "$dir/tick"
-    OUT=$dir/out
-    export OUT
-    PATH=$dir:$PATH
-    : >"$OUT"
+    make_tick
     case $1 in
       plain) eval 'tick' ;;
       subshell-last) eval '( tick )' ;;
@@ -62,66 +133,40 @@ STUB
       echo nested
     fi
     ;;
-  loop)
-    [ "$#" -eq 3 ] || die "usage: loop KIND N HARNESS"
-    kind=$1 n=$2 h=$3
-    noop() { :; }
+  count)
+    [ "$#" -eq 2 ] || die "usage: count KIND N"
+    kind=$1 n=$2
+    make_tick
     i=0
-    t0=$("$h" now)
     case $kind in
-      empty)
-        while [ "$i" -lt "$n" ]; do i=$((i + 1)); done
-        ;;
-      builtin)
-        while [ "$i" -lt "$n" ]; do
-          :
-          i=$((i + 1))
-        done
-        ;;
-      function)
-        while [ "$i" -lt "$n" ]; do
-          noop
-          i=$((i + 1))
-        done
-        ;;
-      subshell)
-        while [ "$i" -lt "$n" ]; do
-          (:)
-          i=$((i + 1))
-        done
-        ;;
-      comsub-builtin)
-        while [ "$i" -lt "$n" ]; do
-          # shellcheck disable=SC2034 # the substitution itself is the cost being measured
-          x=$(:)
-          i=$((i + 1))
-        done
-        ;;
-      pipeline)
-        while [ "$i" -lt "$n" ]; do
-          : | :
-          i=$((i + 1))
-        done
-        ;;
       external)
         while [ "$i" -lt "$n" ]; do
-          "$h" nop
+          tick
           i=$((i + 1))
         done
         ;;
       comsub-external)
         while [ "$i" -lt "$n" ]; do
-          # shellcheck disable=SC2034 # the substitution itself is the cost being measured
-          x=$("$h" nop)
+          # shellcheck disable=SC2034 # the substitution itself is what is counted
+          x=$(tick)
           i=$((i + 1))
         done
         ;;
       *) die "unknown kind: $kind" ;;
     esac
-    t1=$("$h" now)
-    total=$(((t1 - t0 + 1000000000) % 1000000000))
+    processes=0 direct=0
+    while read -r parent; do
+      processes=$((processes + 1))
+      if [ "$parent" = "$$" ]; then direct=$((direct + 1)); fi
+    done <"$OUT"
+    rm -rf "$dir"
+    echo "kind=$kind n=$n processes=$processes direct=$direct"
+    ;;
+  loop)
+    [ "$#" -eq 3 ] || die "usage: loop KIND N HARNESS"
+    timed "$1" "$2" "$3"
     awk -v kind="$kind" -v n="$n" -v t="$total" \
-      'BEGIN { printf "kind=%s n=%d total_us=%d per_iter_us=%.2f\n", kind, n, t, t / n }'
+      'BEGIN { printf "kind=%s n=%d total_us=%d per_iter_us=%.2f\n", kind, n, t, (n > 0 ? t / n : 0) }'
     ;;
   *) die "unknown mode: $mode" ;;
 esac

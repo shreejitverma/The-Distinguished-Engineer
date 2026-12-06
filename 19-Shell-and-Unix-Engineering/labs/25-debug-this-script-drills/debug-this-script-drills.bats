@@ -87,9 +87,13 @@ setup() {
   run_lab_c '"$1"' x "$PWD/crlf.sh"
   case $fam in
     bash)
-      case $(uname -s) in
-        Darwin) [ "$status" -eq 126 ] ;; # bash 3.2.57 and 5.3.15: "bad interpreter"
-        *) [ "$status" -eq 127 ] ;;      # bash 5.2.37 on Linux: "cannot execute: required file not found"
+      # bash 5.2 reports ENOENT from execve as "cannot execute: required file not found" (127);
+      # the releases before and after it look for a #! line and report "bad interpreter" (126).
+      # Measured: 3.2.57, 4.4.23, 5.1.16, 5.3.20 on Linux and 3.2.57, 5.3.15 on macOS give 126;
+      # 5.2.37 on Linux gives 127.
+      case $(lab_shell_version) in
+        5.2.*) [ "$status" -eq 127 ] ;;
+        *) [ "$status" -eq 126 ] ;;
       esac
       ;;
     zsh | zsh-sh | dash | ksh93 | yash | busybox) [ "$status" -eq 127 ] ;;
@@ -306,7 +310,14 @@ got:b' ]
 }
 
 @test "drill 14: a pipeline reports its last stage unless pipefail is on and the shell has it" {
-  if run_lab_c '(set -o pipefail) 2>/dev/null'; then
+  # The expectation comes from what each shell is known to support, not from asking the shell.
+  case $(lab_shell_family) in
+    bash | zsh | zsh-sh | ksh93 | mksh | yash | busybox) pipefail=yes ;;
+    dash) pipefail=$(lab_dash_pipefail) ;; # Debian backported it; upstream has it from 0.5.13
+    posh) pipefail=no ;;
+    *) false ;;
+  esac
+  if [ "$pipefail" = yes ]; then
     expect='status=1 pipefail=yes'
   else
     expect='status=0 pipefail=no'
@@ -347,7 +358,15 @@ got:b' ]
   run_lab_c '[[ a = a ]]'
   case $fam in
     bash | zsh | zsh-sh | ksh93) [ "$status" -eq 0 ] ;;
-    dash) [ "$status" -eq 127 ] ;; # "[[: not found"
+    dash)
+      # dash has no [[, so it searches PATH: Alpine's BusyBox installs a [[ applet there
+      # (/usr/bin/[[), which succeeds, and elsewhere the search fails with "[[: not found".
+      if type -P '[[' >/dev/null; then
+        [ "$status" -eq 0 ]
+      else
+        [ "$status" -eq 127 ]
+      fi
+      ;;
     mksh | yash | busybox | posh) [ "$status" -eq 0 ] || [ "$status" -eq 127 ] ;;
     *) false ;;
   esac

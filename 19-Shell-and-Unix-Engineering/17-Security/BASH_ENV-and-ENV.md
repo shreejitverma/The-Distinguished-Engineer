@@ -245,6 +245,7 @@ If `BASH_ENV` executes a command that exits with a non-zero status (such as `fal
 Second, `$0` and positional parameter binding depends on the bash release.
 Beginning in GNU bash 5.0, positional parameters are initialized before startup files run ("so startup files can use $@"), and `$0` is temporarily assigned to `exec_argv0` if set, else to `shell_script_filename`, during `run_startup_files()` `(bash-5.3 CHANGES, bash-5.0-alpha item r; bash-5.3 shell.c, main)`.
 In GNU bash 3.2 and 4.4, startup files ran before argument binding: `$0` was bound to the bash binary (`/bin/bash`) and `$#` was 0.
+The two halves of the 5.0 change did not arrive together: bash 5.1.16 in the Alpine matrix image already binds `$#` to 2 but still reports `$0` as the bash binary, and bash 5.2.37 is the first measured release that reports the script name (measured 2026-12-06).
 The lab proves this exact divergence between current bash and macOS bash 3.2 (measured on the macOS host: bash 5.3.15 prints `0=.../script.sh #=2`, Apple bash 3.2.57 prints `0=/bin/bash #=0`); bash 4.4 was not measured.
 
 ### Delayed restriction arming in restricted shells
@@ -289,7 +290,7 @@ The execution of `BASH_ENV` and `ENV` is bounded by operating system system call
 | Total environment and argument size limit | 2 MiB default (Linux `_SC_ARG_MAX` = 2,097,152 bytes) | Linux kernel `fs/exec.c`, bounded by 1/4 of `RLIMIT_STACK`; `getconf ARG_MAX` prints 2097152 on Debian 13 with the default 8 MiB stack (as of 2026-11) |
 | `read(2)` chunk size for startup files | `st_size` bytes (single buffer) for a regular file; `zmapfd()` for other file types | `evalfile_internal()` allocates `file_size + 1` via `xmalloc()` (bash-5.3 builtins/evalfile.c) |
 | Binary file check on startup files | none: `FEVAL_CHECKBINARY` is not set, NUL bytes are silently deleted | the 80-byte `check_binary_file()` sample and the 256-NUL limit apply only to `source` (`FEVAL_BUILTIN`), not to `maybe_execute_file()` (bash-5.3 builtins/evalfile.c) |
-| Positional parameter binding point | Bash 5.0+ binds `$@` before startup; Bash 3.2/4.4 binds after | Verified in lab: bash 5.3 reports `$# = 2`, bash 3.2 reports `$# = 0` (bash-5.3 CHANGES) |
+| Positional parameter binding point | Bash 5.0+ binds `$@` before startup; Bash 3.2/4.4 binds after; `$0` is the script name from 5.2 | Verified in lab: bash 5.3 reports `$# = 2`, bash 3.2 reports `$# = 0`, bash 5.1.16 reports `$# = 2` with `$0` the bash binary (bash-5.3 CHANGES; Alpine matrix image) |
 | `errexit` status during startup files | 0 (`exit_immediately_on_error` disabled) | Explicitly forced to 0 in `shell.c` line 713; verified in lab (bash-5.3 shell.c) |
 | Restricted shell variable lock-in | 5 variables made read-only | `PATH`, `SHELL`, `ENV`, `BASH_ENV`, `HISTFILE` locked by `maybe_make_restricted()` (bash-5.3 shell.c) |
 | Parallels Desktop LPE disclosure | CVE-2024-6240 (versions earlier than 19.3.0 affected), published 2024-06-21 | CNA INCIBE record and INCIBE-CERT advisory, CVSS 3.1 base score 7.7 (CVE-2024-6240 record) |
@@ -320,6 +321,7 @@ The table below records the exact behavior verified by the shell matrix and prim
 The implementation source code explains the apparent contradictions:
 Apple's `/bin/bash` 3.2 source contains a vendor patch in `run_startup_files()` where a nested block introduces `int posixly_correct = 0; /* Solaris 10 sources /etc/profile and $HOME/profile in /usr/xpg4/bin/sh */` (Apple bash-3.2 shell.c, line 1120).
 This local variable shadows the global `posixly_correct` setting, causing `bash --posix -i` on macOS to bypass the `ENV` branch and execute `~/.bashrc` instead.
+Upstream GNU bash 3.2.57, built from the GNU tarball in the Alpine matrix image, has no such block and sources `ENV` in POSIX mode like every later release (measured 2026-12-06), so the lab keys the exception on Darwin, not on the version.
 In dash and BusyBox ash, the POSIX check ignoring `ENV` when real and effective IDs diverge sits behind `#ifndef linux` (dash src/main.c, `main`; BusyBox shell/ash.c, `ash_main`), meaning Linux builds of dash and ash still do not check user ID mismatches; only non-Linux builds do (as of 2026-11).
 posh 0.14.1 places the entire `ENV` sourcing block inside `#ifdef SILLY_FEATURES` (posh main.c, lines 326-342), which the build does not define, so `ENV` is never sourced (measured in the shell matrix on Debian posh 0.14.1).
 In the mksh row, `ENV` is taken literally because `main()` expands only the fixed word `"${ENV:-~/.mkshrc}"`, and with `-p` the `Flag(FPRIVILEGED)` branch includes `MKSH_SUID_PROFILE` in place of the `ENV` file (mksh main.c, `main`).
@@ -621,7 +623,7 @@ Passing argument arrays directly to `execve(2)` with a sanitized `envp` eliminat
 > [!question] L6: How do positional parameters (`$@`, `$*`) and `$0` behave inside `BASH_ENV` across different versions of GNU bash?
 >
 > > [!success]- Answer
-> > In GNU bash 5.0 and later, positional parameters are initialized before startup files run, and `$0` is temporarily set to the name of the script being invoked.
+> > In GNU bash 5.0 and later, positional parameters are initialized before startup files run, and from bash 5.2 `$0` is temporarily set to the name of the script being invoked (bash 5.1.16 still shows the bash binary there, measured).
 > > This allows `BASH_ENV` scripts to inspect `$0`, `$#`, and `$1` to customize initialization based on the invoking script.
 > > In GNU bash 4.4 and bash 3.2 (such as default macOS `/bin/bash`), startup files run before argument binding: `$0` is the path to the bash binary and `$#` is 0.
 > > Once startup files finish, bash restores the permanent `$0` binding for script execution.

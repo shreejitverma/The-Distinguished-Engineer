@@ -146,7 +146,7 @@ So 1-125 is yours, but even there 1 and 2 are crowded, as the next section shows
 A script's contract covers what the script decides; the shell running it can end the script first and choose the code itself.
 POSIX requires a non-interactive shell to exit on a syntax error, a special built-in error, a variable assignment error, or an expansion error `(POSIX.1-2024 XCU 2.8.1)`, and under `set -e` on any failing command "as if by executing the exit special built-in utility with no arguments" `(POSIX.1-2024 XCU 2.15 set)`, but it does not say with which status for most of them.
 
-- A syntax error (`sh -c 'if'`) exits 2 in bash and dash, 1 in zsh, and 3 in ksh93u+ 2012 (lab test 12, measured on the host); BusyBox ash sets `exitstatus = 2` in `ash_msg_and_raise_error()` `(BusyBox shell/ash.c)` and yash defines `Exit_SYNERROR` as `256 + Exit_ERROR`, which `_Exit()` reduces to 2 `(yash exec.h and yash.c, exit_shell_with_status)`.
+- A syntax error (`sh -c 'if'`) exits 2 in bash (1 in bash 4.4.23, measured in the Alpine matrix image) and dash, 1 in zsh, and 3 in ksh93u+ 2012 (lab test 12, measured on the host); BusyBox ash sets `exitstatus = 2` in `ash_msg_and_raise_error()` `(BusyBox shell/ash.c)` and yash defines `Exit_SYNERROR` as `256 + Exit_ERROR`, which `_Exit()` reduces to 2 `(yash exec.h and yash.c, exit_shell_with_status)`.
 - An unset variable under `set -u` ends a bash script file with status 1 but ends `bash -c` with 127, because `run_one_command()` maps every `FORCE_EOF` jump to `last_command_exit_value = 127` `(bash-5.3 shell.c, run_one_command)`; dash exits 2, zsh and ksh93 exit 1 (lab test 11, measured on the host for bash 3.2 and 5.3, dash, zsh, and ksh93u+).
   bats itself flags that run with warning `BW01`, "exited with code 127, indicating 'Command not found'", which is exactly the misreading a caller would make (captured in the lab run below).
 - bash builtins "return an exit status of 2 to indicate incorrect usage, generally invalid options or missing arguments" `(bash-5.3 doc/bashref.texi, Exit Status)`, which is `EX_BADUSAGE` in `shell.h`, and `test` returns ">1" for "An error occurred" `(POSIX.1-2024 XCU test)`.
@@ -217,7 +217,7 @@ It is the only form that preserves a signal death in every shell, and it costs n
 
 `"$@"; rc=$?; exit "$rc"` is the common form, and it launders the signal.
 In a 128 + N shell `rc` is 143, `exit 143` is an ordinary exit, and the caller sees `exited 143` (lab test 14, measured in bash 3.2 and 5.3, dash, and zsh).
-The two shells with large signal statuses split: yash's `exit_shell_with_status()` kills itself with signal `exitstatus - TERMSIGOFFSET` when the status exceeds 384, so `exit 399` really dies of `SIGTERM` `(yash yash.c)`; ksh93u+ 2012 does the same with `exit 271` (measured on macOS `/bin/ksh`), while ksh93u+m masks the operand with `n &= SH_EXITMASK` in `b_return()` `(ksh93u+m bltins/cflow.c)`, so `exit 271` exits with 15, a value that now looks like an ordinary application failure.
+The two shells with large signal statuses split: yash 2.58.1's `exit_shell_with_status()` passes the status straight to `_Exit()` `(yash yash.c)`, so `exit 399` exits 143 like a 128 + N shell (measured in the Alpine matrix image); ksh93u+ 2012 instead kills itself with the signal on `exit 271` (measured on macOS `/bin/ksh`), while ksh93u+m masks the operand with `n &= SH_EXITMASK` in `b_return()` `(ksh93u+m bltins/cflow.c)`, so `exit 271` exits with 15, a value that now looks like an ordinary application failure.
 The same wrapper therefore reports `exited 143`, `signaled 15`, or `exited 15` depending only on which shell runs it.
 
 Letting the child be the last command (no `exit` at all) gives the shell's choice: bash, dash, and zsh exit 143 from a script file (lab test 15, measured), ksh93u+ dies of the signal (measured), and ksh93u+m can skip the fork entirely because `exfile()` passes `SH_NOFORK` for the last command of a script read to its end `(ksh93u+m sh/main.c)`; when it does fork, `sh_done()` exits with `savxit & ~SH_EXITSIG | 0200`, "portable 8-bit status (128 + signum) if last child process exits due to signal" `(ksh93u+m sh/fault.c)`.
@@ -259,7 +259,7 @@ The non-zero status existed; the contract had no reliable consumer, which is why
 | Unrecoverable read error while reading commands | 128 | POSIX.1-2024 XCU 2.15 exit |
 | Signal death | greater than 128: 128 + N (most shells), 256 + N (ksh93), 384 + N (yash) | POSIX.1-2024 XCU 2.8.2; shell matrix (as of 2026-11) |
 | `SIGTERM` death in `$?` | 143 / 271 / 399 | shell matrix (as of 2026-11) |
-| Syntax error status | 2 (bash, dash), 1 (zsh), 3 (ksh93u+) | lab test 12, measured on the host (2026-11) |
+| Syntax error status | 2 (bash except 4.4, dash), 1 (bash 4.4, zsh), 3 (ksh93u+) | lab test 12, measured on the host (2026-11) and for bash 4.4.23 in the Alpine matrix image |
 | `set -u` failure in `bash -c` vs a bash script file | 127 vs 1 | lab test 11 and host measurement (2026-11); bash-5.3 shell.c `run_one_command` |
 | `sysexits.h` range | 64 (`EX_USAGE`) to 78 (`EX_CONFIG`), 15 codes | glibc misc/sysexits.h; lab test 18 on macOS (2026-11) |
 | GNU / BusyBox `xargs` aggregate codes | 123 child failed, 124 child exited 255, 125 child killed | GNU xargs(1); BusyBox xargs.c; lab test 16 (GNU findutils 4.11.0 on the host) |
@@ -277,7 +277,7 @@ Shell behaviors; "lab" cells are assertions of `exit-code-contracts.bats`, measu
 
 | Behavior | POSIX sh | macOS bash 3.2 | bash 5.3 | zsh | zsh `--emulate sh` | dash | ksh93 | mksh | yash | posh | BusyBox ash |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| `exit "$rc"` after a `SIGTERM` death (lab 14) | unspecified for 143; signal death required for a value above 256 that the shell uses for signals | exited 143 (lab) | exited 143 (lab) | exited 143 (lab) | exited 143 (lab) | exited 143 (lab) | u+ 2012: signaled 15 (lab); u+m: exited 15 (source: `b_return`) | exited 143 (source: `n & 0xFF`) | signaled 15 (source: `exit_shell_with_status`) | exited 143 (source: `posh_builtin_exitreturn()` stores the number in `exstat`, no signal logic) | exited 143 (source: `exitcmd()` sets `savestatus`, `exitshell()` calls `_exit()`) |
+| `exit "$rc"` after a `SIGTERM` death (lab 14) | unspecified for 143; signal death required for a value above 256 that the shell uses for signals | exited 143 (lab) | exited 143 (lab) | exited 143 (lab) | exited 143 (lab) | exited 143 (lab) | u+ 2012: signaled 15 (lab); u+m: exited 15 (source: `b_return`) | exited 143 (source: `n & 0xFF`) | exited 143 (matrix, yash 2.58.1: `exit_shell_with_status()` calls `_Exit()`) | exited 143 (source: `posh_builtin_exitreturn()` stores the number in `exstat`, no signal logic) | exited 143 (source: `exitcmd()` sets `savestatus`, `exitshell()` calls `_exit()`) |
 | `exec` wrapper, child killed (lab 13) | child's status (XCU exec) | signaled 15 (lab) | signaled 15 (lab) | signaled 15 (lab) | signaled 15 (lab) | signaled 15 (lab) | signaled 15 (lab, u+) | signaled 15 (lab expectation) | signaled 15 (lab expectation) | signaled 15 (lab expectation) | signaled 15 (lab expectation) |
 | `trap 'false; exit' EXIT; exit 7` (lab 8) | 7 (XCU exit) | 7 (lab) | 7 (lab) | 1 (lab) | 1 (lab) | 7 (lab) | 7 (lab, u+) | 7 (source: `trap_exstat`) | 7 (yash manual, exit) | 1 (source: no trap status) | 7 (source: `savestatus`) |
 | `trap 'false' EXIT; exit 7` (lab 7) | 7 (XCU trap) | 7 (lab) | 7 (lab) | 7 (lab) | 7 (lab) | 7 (lab) | 7 (lab, u+) | 7 (matrix, [[Traps-and-EXIT\|Traps-and-EXIT]] lab) | 7 (matrix, same) | 7 (matrix, same) | 7 (matrix, same) |
@@ -376,8 +376,8 @@ This is test 14, verbatim:
   observe run "${LAB_SHELL_WORDS[@]}" "$PASS" status /bin/sh -c 'kill -TERM $$'
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
-    bash | dash | zsh | zsh-sh | mksh | posh | busybox) [ "$output" = "exited 143" ] ;;
-    yash) [ "$output" = "signaled 15" ] ;; # exit 399 = 384 + 15 makes yash kill itself
+    # yash 2.58.1 holds 399 = 384 + 15 in $?, and exit passes it to _Exit, which keeps the low 8 bits
+    bash | dash | zsh | zsh-sh | mksh | posh | busybox | yash) [ "$output" = "exited 143" ] ;;
     ksh93)
       case $(lab_shell_version) in
         *93u+m*) [ "$output" = "exited 15" ] ;; # exit masks 271 to 271 & 0377
@@ -484,7 +484,7 @@ The `BW01` warning is not noise to suppress: it is bats making the same inferenc
 
 - Fail closed on unknown codes: the default branch of every `case $rc` must be an error, so a new code, a 126 or 127 from a broken install, or a signal can never be read as success or as a benign "no".
 - A status is unauthenticated: any process that can run where your tool is expected (a `PATH` entry, a replaced binary, a stub created by a test) controls it, so gates should verify an artifact as well as a code (see [[Untrusted-Input-in-CI]]).
-- Do not let attacker-influenced numbers reach `exit`: a computed status can wrap to 0 (lab test 9), and in ksh93u+ 2012 and yash a value above 256 that matches a signal status makes the shell kill itself with that signal instead of exiting.
+- Do not let attacker-influenced numbers reach `exit`: a computed status can wrap to 0 (lab test 9), and in ksh93u+ 2012 a value above 256 that matches a signal status makes the shell kill itself with that signal instead of exiting.
 - Keep the predicate shape honest under `set -e`: a command whose 1 is a valid answer must be called as `cmd || rc=$?` or inside a condition, or `set -e` will abort on a legitimate "no" (see [[Unofficial-Strict-Mode-Critique]]).
 - Preserve signal deaths through every wrapper (`exec`, or re-raise), because supervisors use the difference: systemd treats `SIGTERM` as a clean stop, and a shell running a loop stops on a child's `SIGINT` death but not on its `exit 130` (see [[Cleanup-Traps-and-Re-Raising-Signals]]).
 - Document the contract where callers read it: the usage text and the man page or README list every code, and a test like lab test 1 proves each one, so a refactor cannot silently renumber them.
@@ -559,7 +559,7 @@ Languages with typed process APIs make the propagation half easier too: Go's `Pr
 > > `exec "$@"` avoids the problem because the wrapper process becomes the child.
 > > If the wrapper must run code afterwards, it should map the status back with `kill -l "$rc"`, reset the trap, and kill itself with that signal, falling back to `exit "$rc"`.
 > >
-> > Follow-up: Why does the same wrapper die of `SIGTERM` in yash but exit 15 in ksh93u+m?
+> > Follow-up: Why does the same wrapper die of `SIGTERM` in ksh93u+ 2012 but exit 15 in ksh93u+m?
 
 > [!question] L6: Predict the exit status of `sh -c 'trap "false; exit" EXIT; exit 7'` in dash, bash, and zsh.
 >
@@ -591,12 +591,12 @@ Languages with typed process APIs make the propagation half easier too: Go's `Pr
 > >
 > > Follow-up: How would you test the gate so that each of those failure modes is shown to block a deploy?
 
-> [!question] L7: Why can't a 128 + N shell re-raise a signal with `exit`, while ksh93u+ 2012 and yash can?
+> [!question] L7: Why can't a 128 + N shell re-raise a signal with `exit`, while ksh93u+ 2012 can?
 >
 > > [!success]- Answer
 > > In a 128 + N shell a signal status is at most 255, which is also a valid ordinary exit code, so `exit 143` must mean "exited 143".
 > > POSIX.1-2024 (Austin Group Defect 51) requires that `exit n` with n above 256 equal to the shell's own signal status terminate the shell by that signal, which only shells whose signal statuses exceed 256 can use.
-> > yash implements it in `exit_shell_with_status()` for values above 384, and ksh93u+ 2012 for 256 + N.
+> > ksh93u+ 2012 implements it for 256 + N; yash 2.58.1 does not, although its signal statuses are 384 + N: `exit_shell_with_status()` passes the value to `_Exit()`, so `exit 399` exits 143 (measured in the Alpine matrix image).
 > > ksh93u+m instead masks the operand to 8 bits in `b_return()`, so `exit 271` exits 15 there.
 > >
 > > Follow-up: What does `kill -l 271` print in ksh93, and how would a portable wrapper use it?

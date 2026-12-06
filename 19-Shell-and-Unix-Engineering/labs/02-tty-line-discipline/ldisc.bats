@@ -142,7 +142,9 @@ setup() {
   run_lab "${SCRIPT}" shell-read "${LAB_SHELL_WORDS[@]}" -c \
     'stty -ixon -opost -onlcr; stty sane; stty -a 2>/dev/null | tr -s " \t;" "\n\n\n" | grep -x -e ixon -e -ixon -e opost -e -opost -e onlcr -e -onlcr'
   [ "${status}" -eq 0 ]
-  clean_out=$(printf '%s\n' "${output}" | tr -d '\r')
+  # Keep only the flag lines: the probe types its usual input at once, and when the kernel
+  # processes it only after "stty sane" has turned ECHO back on, the echo joins the output.
+  clean_out=$(grep -x -e ixon -e -ixon -e opost -e -opost -e onlcr -e -onlcr <<<"${output//$'\r'/}")
   os=$(uname -s)
   if [ "${os}" = Darwin ]; then
     [ "${clean_out}" = "$(printf 'ixon\nopost\nonlcr')" ]

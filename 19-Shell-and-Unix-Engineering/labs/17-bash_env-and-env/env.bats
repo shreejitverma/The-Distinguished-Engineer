@@ -63,8 +63,12 @@ startup_family() {
   [ "${lines[2]}" = "status: 0" ]
   case $(startup_family) in
     bash)
-      case $(lab_shell_version) in
-        3.2.57*) [ "${lines[0]}" = "trace: -" ] ;; # Apple bash 3.2 shadows posixly_correct in run_startup_files
+      # Apple's bash 3.2 shadows posixly_correct in run_startup_files; upstream bash 3.2.57,
+      # as built on Linux, reads ENV like every later release.
+      os=$(uname -s)
+      version=$(lab_shell_version)
+      case $os:$version in
+        Darwin:3.2.57*) [ "${lines[0]}" = "trace: -" ] ;;
         *) [ "${lines[0]}" = "trace: ENV" ] ;;
       esac
       ;;
@@ -218,8 +222,13 @@ startup_family() {
           # Older bash sets $0 to shell path and $# is 0 during startup file execution
           [[ ${lines[0]} == "trace: params: 0="*bash*" #=0" ]]
           ;;
+        5.[01].*)
+          # Bash 5.0 binds the positional parameters before startup files, but $0 is still the
+          # shell path (measured with bash 5.1.16)
+          [[ ${lines[0]} == "trace: params: 0="*bash*" #=2" ]]
+          ;;
         *)
-          # Bash 5.0+ binds parameters before startup files and sets $0 to script name
+          # From bash 5.2, $0 is also the script name while startup files run
           [[ ${lines[0]} == "trace: params: 0="*script.sh*" #=2" ]]
           ;;
       esac

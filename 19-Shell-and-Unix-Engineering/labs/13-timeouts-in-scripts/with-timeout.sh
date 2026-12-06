@@ -59,14 +59,24 @@ cmd=$!
   sleeper=
   # shellcheck disable=SC2317,SC2329 # runs when the main shell cancels the watchdog
   trap 'kill "$sleeper" 2>/dev/null; exit "$rc"' TERM
-  /bin/sleep "$secs" &
-  sleeper=$!
-  wait "$sleeper"
+  # nap N: sleep N seconds, one second at a time, and fail as soon as the command is gone.
+  # The check does not rely on the TERM trap alone: mksh and posh can miss a TERM that arrives
+  # just before their wait starts, and would then sleep out the whole deadline and report 124
+  # for a command that finished at once (measured in about 1 run in 5 under load).
+  nap() {
+    n=0
+    while [ "$n" -lt "$1" ]; do
+      /bin/sleep 1 &
+      sleeper=$!
+      wait "$sleeper" || return 1
+      kill -0 "$cmd" 2>/dev/null || return 1
+      n=$((n + 1))
+    done
+  }
+  nap "$secs" || exit "$rc"
   rc=124
   kill -TERM "$cmd" 2>/dev/null || exit "$rc"
-  /bin/sleep "$grace" &
-  sleeper=$!
-  wait "$sleeper"
+  nap "$grace" || exit "$rc"
   kill -KILL "$cmd" 2>/dev/null
   exit "$rc"
 ) &
@@ -76,8 +86,11 @@ watchdog=$!
 # wait reaps a job the watchdog killed. (Not "status": zsh reserves that name.)
 wait "$cmd" 2>/dev/null
 cmd_rc=$?
+# The same notice can name the watchdog itself: when the command ends at once, the
+# TERM may arrive before the watchdog has installed its trap, so it dies of the signal
+# (status 128+15, not 124, which is still the right answer here).
 kill -TERM "$watchdog" 2>/dev/null
-wait "$watchdog"
+wait "$watchdog" 2>/dev/null
 if [ "$?" -eq 124 ]; then
   exit 124
 fi

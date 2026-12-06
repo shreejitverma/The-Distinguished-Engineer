@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # Tests for the structural and economic limits that tell an engineer to stop writing shell.
 
+nl=$'\n'
+
 setup() {
   load ../lib/lab
   PROBE="$BATS_TEST_DIRNAME/probe.sh"
@@ -39,16 +41,29 @@ setup() {
   esac
 }
 
-@test "no shell returns the true value of an expression that overflows 64 bits" {
+@test "only ksh93u+m returns the true value of an expression that overflows 64 bits" {
   run_lab "$PROBE" add64
-  [ "$output" != "9223372036854775808" ]
   case $(lab_shell_family) in
     bash | zsh | zsh-sh | dash)
       # two's-complement wraparound
       [ "$status" -eq 0 ]
       [ "$output" = "-9223372036854775808" ]
       ;;
-    ksh93 | mksh | yash | busybox | posh) [ -n "$output" ] ;; # wraps, saturates, or fails; never correct
+    ksh93)
+      case $(lab_shell_version) in
+        # ksh93u+m carries an integer overflow into long double arithmetic, which holds 2^63 exactly
+        *93u+m*) [ "$output" = "9223372036854775808" ] ;;
+        *)
+          [ -n "$output" ] # ksh93u+ 2012 saturates
+          [ "$output" != "9223372036854775808" ]
+          ;;
+      esac
+      ;;
+    mksh | yash | busybox | posh)
+      # wraps, saturates, or fails; never correct
+      [ -n "$output" ]
+      [ "$output" != "9223372036854775808" ]
+      ;;
     *) false ;;
   esac
 }
@@ -79,10 +94,23 @@ setup() {
 
 @test "set -e is suspended in an if, an and-or list, and a pipeline stage" {
   run_lab "$PROBE" errexit
-  # the failing subshell at the end does stop the script, so the status is not zero
-  [ "$status" -ne 0 ]
   expected=$(printf '%s\n' in-if-continued if-true and-or-continued pipe-continued)
-  [ "$output" = "$expected" ]
+  os=$(uname -s)
+  family=$(lab_shell_family)
+  version=$(lab_shell_version)
+  case $os:$family:$version in
+    Linux:bash:3.*)
+      # Upstream bash 3.2.57 ends the failing subshell but does not exit on its status
+      # (measured in the Alpine image; Apple's bash 3.2.57 on macOS does exit).
+      [ "$status" -eq 0 ]
+      [ "$output" = "$expected${nl}after-subshell" ]
+      ;;
+    *)
+      # the failing subshell at the end does stop the script, so the status is not zero
+      [ "$status" -ne 0 ]
+      [ "$output" = "$expected" ]
+      ;;
+  esac
 }
 
 @test "splitting a CSV line on commas breaks a quoted field" {

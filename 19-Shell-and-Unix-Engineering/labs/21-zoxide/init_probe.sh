@@ -21,7 +21,8 @@
 #   names     a directory name with a space, glob and quote characters survives a jump
 #   defined   which of z, zi, j, ji, __zoxide_z exist after init
 #   twice     evaluating the init text twice registers the hook once
-set -u
+# No set -u: the zoxide templates expand "$@" with no arguments (z with no arguments), which posh
+# 0.14.1 rejects under nounset ("@: parameter not set") although POSIX exempts @ and *.
 
 scenario=$1
 shift
@@ -36,8 +37,15 @@ cd "$root" || exit 1
 
 # listed: say whether $root/alpha is in the database, computed from the database itself.
 listed() {
-  n=$(zoxide query -l -a | grep -cxF "$root/alpha")
-  if [ "$n" -gt 0 ]; then echo yes; else echo no; fi
+  list=$(zoxide query -l -a) || return 1
+  if grep -qxF "$root/alpha" <<EOF
+$list
+EOF
+  then
+    echo yes
+  else
+    echo no
+  fi
 }
 
 case $scenario in

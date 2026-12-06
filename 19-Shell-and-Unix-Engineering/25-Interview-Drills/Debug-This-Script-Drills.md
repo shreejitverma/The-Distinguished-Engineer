@@ -76,7 +76,7 @@ The shells disagree on which of the two a missing interpreter earns.
 Measured on the macOS host here (2026-11-28), bash 3.2.57 and 5.3.15 exit 126 and print `bad interpreter`, while dash, zsh 5.9.2 (which also prints `bad interpreter`), and ksh93u+ 2012-08-01 exit 127.
 The kernels agree and the bash releases do not: `execve` fails with `ENOENT` on both Linux and macOS (measured with a C `execv` probe on this macOS host and in the Debian image, 2026-11-29), but bash 5.2.37 `shell_execve` tests `i == ENOENT` first, prints `cannot execute: required file not found`, and returns 127 (bash 5.2.37 `execute_cmd.c`, Debian sources), while bash 5.3 tests for a `#!` line first, prints `bad interpreter`, and returns `EX_NOEXEC`, which is 126 (bash 5.3 `execute_cmd.c`, Debian sources).
 In the Debian and Alpine matrix images (measured 2026-11-29) bash 5.2.37 therefore exits 127, mksh exits 126, yash 2.58.1 and BusyBox 1.37.0 ash exit 127, and posh 0.14.1 exits 1.
-The macOS bash 3.2.57 measurement of 126 was not traced to its source.
+The ENOENT-first test belongs to bash 5.2 alone: upstream bash 3.2.57, 4.4.23, 5.1.16, and 5.3.20 built in the Alpine image print `bad interpreter` and exit 126, like bash 3.2.57 and 5.3.15 on macOS (measured 2026-12-06), so the lab keys the expectation on the bash release, not on the operating system.
 Running the same file as `sh script` bypasses the kernel's `#!` processing entirely, so the carriage return then rides along as the last byte of the last word of each line, and `echo hi` prints `hi` followed by a carriage return.
 The two failures look unrelated and have the same cause, which is the reason to run both forms before concluding anything.
 
@@ -150,7 +150,7 @@ macOS ships `/usr/bin/dtruss`, and this note does not claim its output.
 | `test` arguments with defined meaning | 0 to 4; more is unspecified | POSIX.1-2024 `test` |
 | Status of a one-argument `test` | true when the argument is not null, including the text `-n` | POSIX.1-2024 `test` |
 | Syntax-error status of a script run here | bash 2, dash 2, zsh 1, ksh93u+ 3 | lab drill 9 and a direct probe, macOS host, 2026-11-28 |
-| Missing-interpreter status of a script run here | bash 126, dash 127, zsh 127, ksh93u+ 127; bash 5.2.37 on Linux 127 | lab drill 7, macOS host, 2026-11-28; matrix images, 2026-11-29 |
+| Missing-interpreter status of a script run here | bash 126 (3.2, 4.4, 5.1, 5.3), dash 127, zsh 127, ksh93u+ 127; bash 5.2 127 | lab drill 7, macOS host, 2026-11-28; matrix images, 2026-11-29 and 2026-12-06 |
 | Status of a failed `${var:?}` here | dash 2, bash 1, zsh 1, ksh93u+ 1 (script); bash 127 under `bash -c` | lab drill 15 and a direct probe, 2026-11-28 and 2026-11-29 |
 | Trace lines the lab expects from `d08-xtrace-ps4.sh` | `+ 8: x=1`, `+ 9: y=2`, `+ 10: echo 2` | lab drill 8, 2026-11-28 |
 
@@ -165,14 +165,14 @@ Every cell below was measured on the macOS host; the families outside the table 
 | Last pipeline stage runs in the current shell (2) | no, prints 0 | no, prints 0 | yes, prints 3 | no, prints 0 | no, prints 0 | yes, prints 3 |
 | `set -e; echo $(false; echo one) two` (6) | `one two`; in POSIX mode `two` | `one two` | `two` | `two` | `two` | `two` |
 | `[ a == a ]` (16) | status 0 | status 0 | status 1 (equals expansion) | status 0 | status 2 | status 0 |
-| `[[ a = a ]]` (16) | status 0 | status 0 | status 0 | status 0 | status 127 | status 0 |
+| `[[ a = a ]]` (16) | status 0 | status 0 | status 0 | status 0 | status 127 (0 on Alpine, where BusyBox installs a `[[` applet in `/usr/bin`) | status 0 |
 | Script with CRLF shebang (7) | 126 | 126 | 127 | 127 | 127 | 127 |
 | `PS4='+ ${LINENO}: '` with `set -x` (8) | `+ 8: x=1` | `+ 8: x=1` | literal `${LINENO}` | `+ 8: x=1 ` with trailing space | `+ 8: x=1` (Debian 0.5.12: `+ : x=1`) | `+ 8: x=1` |
 | `BASH_XTRACEFD=3` honoured (8) | no | yes | no | no | no | no |
 | Early commands run before a late syntax error (9) | yes | yes | yes | yes | yes | yes |
 | `m=010` and `m=08` in `$((m + 1))` (11) | 9, error | 9, error | 11, 9 | 9, error | 9, error | 11, 9 |
 | `for f in *.log` with no match (12) | literal `*.log` | literal | aborts: no matches found | literal | literal | literal |
-| `set -o pipefail` accepted (14) | yes | yes | yes | yes | yes (Homebrew 0.5.13.5 and Debian 0.5.12) | yes |
+| `set -o pipefail` accepted (14) | yes | yes | yes | yes | yes in Homebrew 0.5.13.5 and Debian 0.5.12, no in Alpine 0.5.12 | yes |
 | `cd` failure stops the script (10) | no | no | no | no | no | no |
 
 mksh R59, yash 2.58.1, posh 0.14.1, BusyBox 1.37.0 ash, ksh93u+m 1.0.10, and bash 5.2.37 were measured by hand in the Debian 13 and Alpine 3.22 matrix images on 2026-11-29 (yash only in Alpine, posh only in Debian).
@@ -180,9 +180,9 @@ Where they differ from the table: ksh93u+m prints 3 for the pipeline counter lik
 BusyBox ash prints `one two` for drill 6 and honours `BASH_XTRACEFD`; mksh prints the trailing space after assignment traces; posh prints `${LINENO}` literally and rejects `set -o pipefail` with `bad option`.
 For the CRLF script mksh exits 126, yash, BusyBox ash, and Linux bash 5.2.37 exit 127, and posh exits 1; every one of them runs the commands before a late syntax error.
 In arithmetic mksh gives 11 and 9 like ksh93, yash gives 9 and 9, and posh and BusyBox ash give 9 and an error; ksh93u+ 2012 reads a literal `010` written inside `$((...))` as octal (9), while ksh93u+m gives 11 for it.
-`[ a == a ]` is status 0 in mksh, yash, and BusyBox ash and 2 in posh, and `[[` is `not found` (127) only in posh.
+`[ a == a ]` is status 0 in mksh, yash, and BusyBox ash and 2 in posh, and among them `[[` is `not found` (127) only in posh.
 Utilities used by the lab (`tr`, `cat`, `chmod`, `printf`, `rm`) are POSIX utilities exercised with POSIX options only; no GNU, BSD, BusyBox, or uutils divergence is claimed or needed.
-Both measured dash builds accept `set -o pipefail` and posh does not, so the lab detects the capability rather than assuming it.
+Homebrew and Debian dash accept `set -o pipefail`, Alpine's upstream 0.5.12 and posh do not; the lab takes the expectation from each shell's known support (for dash, the shared `lab_dash_pipefail` helper, which reads the package version), not from asking the shell under test.
 
 ## Worked example
 
