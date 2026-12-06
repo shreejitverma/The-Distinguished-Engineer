@@ -138,6 +138,7 @@ The lab applies the 5.6.0 and 5.6.1 maps to all 256 byte values and measures a p
 The chain works on a pipe only because GNU `head -c` never reads more than it still has to emit: in coreutils master (as of 2026-11) `copy_fd` in `src/head.c` calls `read` with `MIN (n_bytes, sizeof buf)`.
 POSIX.1-2024 XCU 1.4 does not promise this: for non-seekable input the file offset left by a utility "is unspecified", and it names `head` among the utilities with that property.
 On the macOS host the lab measured exactly the failure: the same chain over a pipe printed nothing, over a seekable redirect it printed `456789ABGHIJKLMN`.
+The probe runs the pipe chain in its own subshell, as stage 1 runs in the shell the pipe feeds: run in the last pipeline stage of ksh93u+m 1.0.10 itself, the heads read out of order in 7 of 400 runs (`01234567GHIJKLMN`), and in a subshell in 0 of 1000 (Debian image, 2026-12-06).
 
 ### Stage 2: configure-time checks, then Makefile surgery
 

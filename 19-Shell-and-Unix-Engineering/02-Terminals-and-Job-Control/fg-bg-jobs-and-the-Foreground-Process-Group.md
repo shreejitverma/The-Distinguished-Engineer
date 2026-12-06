@@ -236,6 +236,8 @@ zsh and mksh hand the terminal over only when the shell is interactive, as [[Job
 Everything above is specified for an interactive shell, so the lab uses one.
 `fgpg pty` opens a pseudo-terminal (`posix_openpt`, `grantpt`, `unlockpt`), starts the shell under test with `-i` as the leader of a new session with that terminal, and plays the user at the master end.
 It types each command line only after the shell has printed a fresh prompt (`PS1` is set to `@@ `), and types the SUSP character only after the foreground job has reported that it owns the terminal; the pseudo-terminal itself is the subject of [[Pseudo-Terminals]].
+BusyBox ash 1.37.0 can lose its prompt: its line editor writes the prompt and then the cursor query `ESC [ 6 n` in two `write` calls, its `SIGCHLD` handler has no `SA_RESTART`, and the `SIGCHLD` that reports the job `bg` resumed arrives as the prompt is written (traced in the Debian image).
+In 3 of 48 sessions the terminal received the query but not the prompt, and the shell sat reading input while the harness waited for a prompt, so `fgpg` also counts a cursor query that does not follow `@@ ` as a prompt.
 Jobs are typed as plain command lines, never started from inside a function, because a shell treats the two differently: ksh93 names a job by its history entry, and a function that is suspended becomes a forked copy of the shell.
 
 ## Numbers and limits
