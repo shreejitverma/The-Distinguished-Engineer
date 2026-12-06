@@ -287,7 +287,7 @@ socat -t 4 ...,shut-none: (no reply)     peer: no EOF after 5 bytes
 ```
 
 The BusyBox arm of tests 3, 5, 6, 7, and 8 ran in the Alpine 3.22 matrix image (BusyBox 1.37.0 `nc`), where all 17 tests passed under every shell on 2026-12-05.
-The Debian 13 image installs no netcat package, so there the `nc` tests took the absence arm, and all 17 passed under every shell as well.
+The Debian 13 image installs netcat-openbsd 1.229, the flavor Debian and Ubuntu ship by default, so there the `nc` tests take the OpenBSD arm, and all 17 passed under every shell as well.
 The OpenBSD and traditional arms were not run here; their expectations rest on the source code cited above (OpenBSD `netcat.c` and Debian's netcat-traditional `netcat.c`).
 
 ## Pitfalls

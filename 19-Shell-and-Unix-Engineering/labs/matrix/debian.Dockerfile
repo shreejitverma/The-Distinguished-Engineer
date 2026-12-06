@@ -1,7 +1,7 @@
 # Shell matrix image 2 of 2: GNU userland, dash as /bin/sh, ksh93u+m, posh, mksh, zsh, and BusyBox,
 # plus three awks (mawk as the default awk, gawk, and original-awk, the one true awk) for awk portability labs,
 # gcc so system-call labs can compile their C probes, procps because bats needs ps or pkill to enforce BATS_TEST_TIMEOUT,
-# and the text and data tools that labs study (curl, dig, direnv, DuckDB, fish, fzf, git, GNU parallel, iproute2, jq, lsof, make, Miller, Oils, OpenSSH client and server, OpenSSL, ripgrep, shellcheck, socat, sqlite3, strace, xmlstarlet, xz, yq, zoxide, zstd).
+# and the text and data tools that labs study (curl, dig, direnv, DuckDB, fish, fzf, git, GNU parallel, iproute2, jq, lsof, make, Miller, OpenBSD netcat, Oils, OpenSSH client and server, OpenSSL, ripgrep, shellcheck, socat, sqlite3, strace, xmlstarlet, xz, yq, zoxide, zstd).
 # direnv is the pinned upstream release rather than trixie's 2.32.1, so the matrix covers current direnv (Alpine 3.22 has 2.36).
 # Built and run by labs/run-matrix.sh --containers; the base tag is pinned so a run is reproducible.
 # Oils (osh and ysh) is not packaged here, so lab 06-oils-and-ysh gets the release CI builds, from the pinned source tarball.
@@ -20,7 +20,7 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-cert
 
 FROM debian:trixie-slim
 RUN apt-get update -qq \
-  && apt-get install -y -qq --no-install-recommends bash bats bind9-dnsutils busybox ca-certificates curl dash fish fzf gawk gcc git iproute2 jq ksh93u+m libc6-dev libreadline8t64 lsof make mawk miller mksh openssh-client openssh-server openssl original-awk parallel posh procps ripgrep shellcheck socat sqlite3 strace xmlstarlet xz-utils zoxide zsh zstd >/dev/null \
+  && apt-get install -y -qq --no-install-recommends bash bats bind9-dnsutils busybox ca-certificates curl dash fish fzf gawk gcc git iproute2 jq ksh93u+m libc6-dev libreadline8t64 lsof make mawk miller mksh netcat-openbsd openssh-client openssh-server openssl original-awk parallel posh procps ripgrep shellcheck socat sqlite3 strace xmlstarlet xz-utils zoxide zsh zstd >/dev/null \
   && rm -rf /var/lib/apt/lists/* \
   && update-alternatives --quiet --set awk /usr/bin/mawk \
   && dpkg-query -W -f='${Package}-${Version}\n' bash bats busybox coreutils dash gawk ksh93u+m mawk mksh original-awk posh zsh | sort > /etc/shell-matrix-versions
