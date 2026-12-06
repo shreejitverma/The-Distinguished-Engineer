@@ -1,5 +1,5 @@
 # Shell matrix image 1 of 2: BusyBox userland, five bash releases, the small POSIX shells, and gcc for C probes,
-# plus the non-BusyBox tools that labs study (curl, dig, direnv, DuckDB, fish, iproute2, jq, make, Miller, Oils, OpenSSH, perl, ripgrep, ShellCheck, socat, sqlite, xmlstarlet, xz, yq, zstd); coreutils stays out so the userland is BusyBox.
+# plus the non-BusyBox tools that labs study (curl, dig, direnv, DuckDB, fish, fzf, git, iproute2, jq, Linux headers, lsof, make, Miller, Oils, OpenSSH client and server, OpenSSL, perl, ripgrep, ShellCheck, socat, sqlite, strace, xmlstarlet, xz, yq, zoxide, zstd); coreutils stays out so the userland is BusyBox.
 # Each bash comes from the official `bash` image for that release, copied next to Alpine's own shells.
 # Built and run by labs/run-matrix.sh --containers; tags are pinned so a run is reproducible.
 # Oils (osh and ysh) is not packaged here, so lab 06-oils-and-ysh gets the release CI builds, from the pinned source tarball.
@@ -23,7 +23,7 @@ FROM bash:5.2 AS bash52
 FROM bash:5.3 AS bash53
 
 FROM alpine:3.22
-RUN apk add --no-cache bash bats bind-tools curl dash direnv fish gcc iproute2 jq libstdc++ make miller mksh musl-dev ncurses-libs openssh-client openssh-keygen perl readline ripgrep shellcheck socat sqlite xmlstarlet xz yash zsh zstd \
+RUN apk add --no-cache bash bats bind-tools curl dash direnv fish fzf gcc git iproute2 jq libstdc++ linux-headers lsof make miller mksh musl-dev ncurses-libs openssh-client openssh-keygen openssh-server openssl perl readline ripgrep shellcheck socat sqlite strace xmlstarlet xz yash zoxide zsh zstd \
   && apk list --installed bash bats busybox dash mksh yash zsh | cut -d' ' -f1 | sort > /etc/shell-matrix-versions
 COPY --from=bash32 /usr/local/bin/bash /opt/shells/bash-3.2
 COPY --from=bash44 /usr/local/bin/bash /opt/shells/bash-4.4

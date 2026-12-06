@@ -2,12 +2,14 @@
 # run-matrix.sh: run the lab bats suites once per shell, on this machine or inside the matrix images.
 #
 # Usage:
-#   labs/run-matrix.sh [--list] [LAB...]               every shell found on this machine
-#   labs/run-matrix.sh --containers [--list] [LAB...]  every shell in each labs/matrix/*.Dockerfile image
+#   labs/run-matrix.sh [--list] [--shell LABEL]... [LAB...]               every shell found on this machine
+#   labs/run-matrix.sh --containers [--image NAME]... [--list] [--shell LABEL]... [LAB...]
 #
-#   LAB           a lab directory under labs/ (default: every lab that has a .bats test)
-#   --list        print the shells that would run, with their versions, and exit
-#   --containers  build each matrix image, then run this script inside it as an unprivileged user
+#   LAB             a lab directory under labs/ (default: every lab that has a .bats test)
+#   --list          print the shells that would run, with their versions, and exit
+#   --shell LABEL   run only this shell (a label from --list, such as dash or bash-3.2); repeatable
+#   --containers    build each matrix image, then run this script inside it as an unprivileged user
+#   --image NAME    with --containers, only this image (alpine or debian, from labs/matrix/); repeatable
 #
 # A shell that is not installed is reported as "not installed", never silently dropped.
 # Each lab runs as its own bounded bats suite, LAB_JOBS labs at a time (default half the CPUs).
@@ -50,7 +52,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,13s/^# \{0,1\}//p' "$0"
+  sed -n '2,15s/^# \{0,1\}//p' "$0"
 }
 
 # resolve PATH: print PATH with symlinks resolved, or PATH unchanged where readlink -f is unavailable.
@@ -111,12 +113,18 @@ lab_dirs() {
   done
 }
 
+# run_containers IMAGES ARG...: IMAGES is a space-separated list of image names (empty for all).
 run_containers() {
-  local dockerfile image name rc=0 status
+  local only=$1 dockerfile image name rc=0 status found=0
+  shift
   command -v docker >/dev/null 2>&1 || die "docker not found; install Docker or OrbStack, or run without --containers"
   docker info >/dev/null 2>&1 || die "the docker daemon is not running (OrbStack: orb start)"
   for dockerfile in "$LABS_DIR"/matrix/*.Dockerfile; do
     name=$(basename "$dockerfile" .Dockerfile)
+    case " $only " in
+      "  " | *" $name "*) found=$((found + 1)) ;;
+      *) continue ;;
+    esac
     image="vault-shell-matrix:$name"
     printf '== building %s\n' "$image"
     docker build -q -t "$image" -f "$dockerfile" "$LABS_DIR/matrix" >/dev/null \
@@ -125,17 +133,30 @@ run_containers() {
     status=$?
     [ "$status" -eq 0 ] || rc=$status
   done
+  [ "$found" -gt 0 ] || die "no matrix image named '$only' under $LABS_DIR/matrix"
   return "$rc"
 }
 
 main() {
-  local containers=0 list=0 in_container=0 arg
-  local -a labs=()
-  for arg in "$@"; do
+  local containers=0 list=0 in_container=0 arg images="" want=""
+  local -a labs=() shell_args=()
+  while [ "$#" -gt 0 ]; do
+    arg=$1
+    shift
     case $arg in
       --containers) containers=1 ;;
       --list) list=1 ;;
       --in-container) in_container=1 ;;
+      --image | --shell)
+        [ "$#" -gt 0 ] && [ -n "$1" ] || die "$arg needs a value (see --help)"
+        if [ "$arg" = --image ]; then
+          images="$images $1"
+        else
+          want="$want $1"
+          shell_args+=(--shell "$1")
+        fi
+        shift
+        ;;
       -h | --help)
         usage
         exit 0
@@ -162,10 +183,11 @@ main() {
     *) ;;
   esac
 
+  [ -z "$images" ] || [ "$containers" -eq 1 ] || die "--image needs --containers"
   if [ "$containers" -eq 1 ]; then
     local -a pass=()
     [ "$list" -eq 1 ] && pass+=(--list)
-    run_containers ${pass[@]+"${pass[@]}"} ${labs[@]+"${labs[@]}"}
+    run_containers "${images# }" ${pass[@]+"${pass[@]}"} ${shell_args[@]+"${shell_args[@]}"} ${labs[@]+"${labs[@]}"}
     exit $?
   fi
 
@@ -199,7 +221,7 @@ EOF_DIRS
   [ "${#dirs[@]}" -gt 0 ] || die "no labs with .bats tests under $LABS_DIR"
 
   local entry label family cmd first path real key seen=" " version work log rc tests skipped passed note failed ran=0 bad=0 missing=0 skips=0
-  local i out live lab_rc
+  local i out live lab_rc picked=""
   local -a failures=() pids=()
   work=$(mktemp -d "${TMPDIR:-/tmp}/run-matrix.XXXXXX") || die "mktemp failed"
   # shellcheck disable=SC2064 # expand $work now; it never changes
@@ -215,6 +237,13 @@ EOF_DIRS
     family=${cmd%%|*}
     cmd=${cmd#*|}
     first=${cmd%% *}
+    if [ -n "$want" ]; then
+      case "$want " in
+        *" $label "*) ;;
+        *) continue ;;
+      esac
+      picked="$picked $label"
+    fi
     if ! command -v "$first" >/dev/null 2>&1; then
       printf '   %-12s %-38s not installed\n' "$label" "-"
       missing=$((missing + 1))
@@ -308,6 +337,14 @@ EOF_DIRS
     fi
   done
 
+  if [ -n "$want" ]; then
+    for label in $want; do
+      case "$picked " in
+        *" $label "*) ;;
+        *) die "no shell labeled '$label' in the matrix (see --list)" ;;
+      esac
+    done
+  fi
   [ "$list" -eq 1 ] && exit 0
   printf '   %s shells ran, %s failed, %s tests skipped, %s not installed; labs: %s\n' "$ran" "$bad" "$skips" "$missing" "${#dirs[@]}"
   [ "$ran" -gt 0 ] || die "no shell from the matrix is installed here"

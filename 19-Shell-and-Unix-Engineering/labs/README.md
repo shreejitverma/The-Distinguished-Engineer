@@ -66,6 +66,7 @@ python3 tools/check_shell_labs.py                         # the gate: structure,
 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --list   # which shells this machine has, with versions
 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers           # the Alpine and Debian images
 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers common    # one lab only
+19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers --image debian --shell posh   # one image, one shell (a CI shard)
 ```
 
 Toolchain on macOS: `brew install shellcheck shfmt bats-core oils-for-unix socat xmlstarlet wireshark duckdb yq fish jq` (labs that study a tool fail without it, on purpose; CI builds Oils 0.38.0 from source, installs the pinned DuckDB 2.0.1, yq 4.54.3, and fish 4.0.2 releases, and the rest with apt), plus Docker or OrbStack for `--containers` (`orb start`).
@@ -75,6 +76,7 @@ The gate and the matrix bound every test with `BATS_TEST_TIMEOUT` (default 60 se
 Both also kill a suite after `LAB_SUITE_TIMEOUT` (default 600 seconds; the matrix accepts only whole seconds), because a stray child that keeps bats's output open, such as a stopped process, outlives the per-test timeout; the suite then fails with `suite killed`, and `--containers` forwards this variable too.
 A suite is one lab (in the matrix, one lab under one shell), and both run `LAB_JOBS` labs at a time (default half the CPUs; `--containers` forwards it), so wall time grows with the slowest labs rather than with the number of labs, and a failing lab is reported under its own `--- LAB` heading.
 The matrix still runs the shells one after another, so each row is one shell's result over every selected lab.
+A full image takes hours, so CI runs one job per image and shell (`--image NAME --shell LABEL`, both repeatable; labels come from `--list`), and a label that is not in the selected image is an error rather than an empty pass.
 Set `LAB_JOBS=1` to run the labs one after another when a timing-sensitive lab needs a quiet machine.
 Every suite runs as the leader of a new session, with no controlling terminal and stdin from `/dev/null`, in the gate, the matrix, the images, and CI alike.
 It also starts from a clean signal state: `SIGINT` and `SIGQUIT` (in the matrix, every catchable signal) at their default dispositions and nothing blocked, whatever the caller ignored.
@@ -94,7 +96,7 @@ The script prints the live versions on every run; this table records one run so 
 | `matrix/alpine.Dockerfile` (Alpine 3.22) | gcc for C probes, BusyBox ash 1.37.0 as `/bin/sh` and BusyBox awk as `awk`, bash 3.2.57, 4.4.23, 5.1.16, 5.2.37, and 5.3.20, dash 0.5.12, mksh R59, yash 2.58.1, zsh 5.9 |
 | `matrix/debian.Dockerfile` (Debian 13 trixie) | gcc for C probes, dash 0.5.12 as `/bin/sh`, bash 5.2.37, posh 0.14.1, ksh93u+m 1.0.10, mksh R59, BusyBox ash 1.37.0, zsh 5.9, GNU coreutils 9.7, and three awks: mawk 1.3.4 (the default `awk`), gawk 5.2.1, and original-awk 2025-01-16 |
 
-Both images also carry the tools the labs study: curl, dig, direnv, fish 4.0.2, iproute2, jq, make, Miller, OpenSSH, ripgrep, socat, sqlite, xmlstarlet, xz, zstd, ShellCheck (the distro's 0.10.0, not the pinned linter), and shfmt 3.14.1 (the gate's pin), plus perl on Alpine and GNU parallel on Debian.
+Both images also carry the tools the labs study: curl, dig, direnv, fish 4.0.2, fzf, git, iproute2, jq, lsof, make, Miller, the OpenSSH client and server, OpenSSL, ripgrep, socat, sqlite, strace, xmlstarlet, xz, zoxide, zstd, the Linux kernel headers for C probes, ShellCheck (the distro's 0.10.0, not the pinned linter), and shfmt 3.14.1 (the gate's pin), plus perl on Alpine and GNU parallel on Debian.
 Neither distribution packages Oils, DuckDB 2.x, or mikefarah yq (Debian's `yq` is the Python jq wrapper), so each image builds Oils 0.38.0 from the pinned tarball in a separate stage and downloads the pinned DuckDB 2.0.1 (the musl build on Alpine) and yq 4.54.3 releases, checked by SHA-256, the same releases CI's host job installs.
 Debian's direnv is the pinned upstream 2.38.2 binary (trixie packages 2.32.1) and Alpine's is 2.36.0, so with the host's release the matrix covers three direnv versions.
 Alpine keeps a BusyBox userland, so a lab that studies a GNU-only tool (join, stdbuf) asserts its absence there instead of skipping.

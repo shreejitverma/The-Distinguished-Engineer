@@ -64,7 +64,7 @@ jobs:
           tar -xzf bats.tar.gz
           "bats-core-${BATS_VERSION}/install.sh" "$prefix"
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh libreadline-dev socat xmlstarlet tshark jq bind9-dnsutils
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh libreadline-dev socat xmlstarlet tshark jq bind9-dnsutils openssh-server strace fzf zoxide lsof
           curl -fsSL -o oils.tar.gz "https://oils.pub/download/oils-for-unix-${OILS_VERSION}.tar.gz"
           echo "${OILS_SHA256}  oils.tar.gz" | sha256sum -c -
           tar -xzf oils.tar.gz
@@ -94,11 +94,40 @@ jobs:
         run: |
           python3 -m unittest discover tools/tests
 
-  # Every shell lab under every shell in the Alpine and Debian matrix images (labs/matrix/).
+  # Every shell lab under every shell in the Alpine and Debian matrix images (labs/matrix/),
+  # one job per image and shell: a whole image runs for hours, past the 6-hour job limit.
+  # The shells are `run-matrix.sh --in-container --list` labels; a label missing from its image fails the job.
   shell-matrix:
+    name: shell-matrix (${{ matrix.image }}, ${{ matrix.shell }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: alpine, shell: sh}
+          - {image: alpine, shell: bash-system}
+          - {image: alpine, shell: bash-3.2}
+          - {image: alpine, shell: bash-4.4}
+          - {image: alpine, shell: bash-5.1}
+          - {image: alpine, shell: bash-5.2}
+          - {image: alpine, shell: bash-5.3}
+          - {image: alpine, shell: dash}
+          - {image: alpine, shell: mksh}
+          - {image: alpine, shell: yash}
+          - {image: alpine, shell: busybox-ash}
+          - {image: alpine, shell: zsh}
+          - {image: alpine, shell: zsh-sh}
+          - {image: debian, shell: sh}
+          - {image: debian, shell: bash-system}
+          - {image: debian, shell: dash}
+          - {image: debian, shell: posh}
+          - {image: debian, shell: ksh93}
+          - {image: debian, shell: mksh}
+          - {image: debian, shell: busybox-ash}
+          - {image: debian, shell: zsh}
+          - {image: debian, shell: zsh-sh}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Lab suites across the shell matrix
-        run: 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers
+      - name: Lab suites under one shell of the matrix
+        run: 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers --image "${{ matrix.image }}" --shell "${{ matrix.shell }}"
