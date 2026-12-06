@@ -17,10 +17,6 @@ Card shapes it recognizes (the variants the vault actually uses):
   (a follow-up, lazy continuation lines) belong to the back;
 - inline: the `> [!success]` line at the question's own depth, no blank line;
 - sibling: the answer callout follows the question callout after blank lines;
-- folded: a folded `> [!question]-` with no answer callout, whose title is the
-  question and whose body is the answer (01-CS-Foundations self-checks); a
-  title under three words, such as `Self-test` or `Unfold Solution`, is a label,
-  not a question, so --check reports it instead;
 - prose: a `> [!success]- Answer` callout under a plain-text question (a bold
   line, a numbered item, or a `#### Question N: ...` heading); the front is the
   text back to the previous heading, blockquote, or thematic break, titled by
@@ -37,7 +33,7 @@ skipped. Math (`$...$`) and other Markdown pass through as text.
 
 Usage (from the repo root):
     python3 tools/export_flashcards.py                  # the three notes books -> build/flashcards/<book>/
-    python3 tools/export_flashcards.py 20-API-Engineering --out /tmp/decks
+    python3 tools/export_flashcards.py 20-API-Engineering   # one book
     python3 tools/export_flashcards.py --check          # exit 1 on a question with no or an empty answer; writes nothing
     python3 tools/export_flashcards.py --stats          # counts per book (combine with --check)
 """
@@ -57,7 +53,7 @@ from private_paths import is_private
 DEFAULT_BOOKS = ("18-Developer-Toolchain", "19-Shell-and-Unix-Engineering", "20-API-Engineering")
 SKIP_DIRS = {"labs", "code"}
 HEADER = ("#separator:tab", "#html:true", "#tags column:3")
-VARIANTS = ("nested", "inline", "sibling", "folded", "prose")
+VARIANTS = ("nested", "inline", "sibling", "prose")
 
 QUOTE_RE = re.compile(r"^([ \t]*)((?:>[ \t]?)+)(.*)$")
 QUESTION_RE = re.compile(r"^\[!question\]([-+]?)[ \t]*(.*)$", re.IGNORECASE)
@@ -206,7 +202,7 @@ def parse_note(path: str, text: str) -> Parsed:
                 j += 1
                 continue
             depth = quote_depth(lines[j])
-            folded, title = q.group(1) == "-", q.group(2).strip()
+            title = q.group(2).strip()
             k = j + 1
             while k < end and not ends_question(lines[k], depth) and not callout_title(lines[k], ANSWER_RE):
                 k += 1
@@ -234,8 +230,6 @@ def parse_note(path: str, text: str) -> Parsed:
                 back = [strip_quote(s, a_depth) for s in lines[nxt + 1:a_end]]
                 consumed.add(nxt)
                 add_card(path, j, "sibling", title, body, back, heading_level[j], out)
-            elif folded and len(re.sub(r"\(.*?\)", "", title).split()) >= 3 and any(s.strip() for s in body):
-                add_card(path, j, "folded", title, [], body, heading_level[j], out)
             else:
                 out.problems.append(f"{path}:{j + 1}: question callout has no answer callout")
             j = q_end
@@ -446,7 +440,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("folders", nargs="*", default=list(DEFAULT_BOOKS), help="vault folders (books) to export")
     ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
-    ap.add_argument("--out", type=Path, help="output root; decks go to <out>/<book>/ (default: <repo>/build/flashcards)")
     ap.add_argument("--check", action="store_true", help="report questions without answers (exit 1 if any); write nothing")
     ap.add_argument("--stats", action="store_true", help="print counts per book")
     args = ap.parse_args(argv)
@@ -471,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check: {sum(b.cards for b in books)} cards, {len(problems)} findings")
         print(f"result: {'FAIL' if problems else 'PASS'}")
         return 1 if problems else 0
-    out_root = args.out if args.out else repo / "build" / "flashcards"
+    out_root = repo / "build" / "flashcards"
     for b in books:
         write_decks(b, out_root / b.name)
         print(f"wrote {b.cards} cards in {len(b.decks)} decks to {out_root / b.name}")

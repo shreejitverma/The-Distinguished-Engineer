@@ -68,15 +68,13 @@ class VariantTest(unittest.TestCase):
                 self.assertEqual(c.front, "Question 1 (L5)\nWhy does it fail?")
                 self.assertEqual(c.back, "Because of the header.")
 
-    def test_folded_question_whose_body_is_the_answer(self):
-        c = one("> [!question]- Why can a DFA not match balanced parentheses?\n> It has finitely many states.\n")
-        self.assertEqual((c.variant, c.front, c.back),
-                         ("folded", "Why can a DFA not match balanced parentheses?", "It has finitely many states."))
-
-    def test_folded_label_without_answer_is_a_problem(self):
-        parsed = cards("> [!question]- Self-test\n> 1. **Q?**\n>    *Answer*: A.\n")
-        self.assertEqual(parsed.cards, [])
-        self.assertEqual(parsed.problems, ["Book/01-Ch/Note.md:12: question callout has no answer callout"])
+    def test_folded_question_without_answer_callout_is_a_problem(self):
+        for text in ("> [!question]- Why can a DFA not match balanced parentheses?\n> It has finitely many states.\n",
+                     "> [!question]- Self-test\n> 1. **Q?**\n>    *Answer*: A.\n"):
+            with self.subTest(text=text):
+                parsed = cards(text)
+                self.assertEqual(parsed.cards, [])
+                self.assertEqual(parsed.problems, ["Book/01-Ch/Note.md:12: question callout has no answer callout"])
 
     def test_prose_question_with_a_bold_line(self):
         c = one("## Interview Questions\n\n### L5\n\n**Q1. Why one shadow byte per 8 bytes?**\n\n"
@@ -192,8 +190,8 @@ class ExportTest(unittest.TestCase):
     def test_writes_one_sorted_deck_per_chapter(self):
         repo = self.make_repo(self.book())
         (repo / "Book/01-First/Untracked.md").write_text(FRONTMATTER + QA.format(q="Untracked?", a="X."))
-        out = repo / "decks"
-        result = self.run_tool(repo, "Book", "--out", str(out))
+        out = repo / "build/flashcards"
+        result = self.run_tool(repo, "Book")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sorted(p.name for p in (out / "Book").iterdir()), ["01-First.tsv", "02-Second.tsv", "Book.tsv"])
         lines = (out / "Book/01-First.tsv").read_text().splitlines()
@@ -203,7 +201,7 @@ class ExportTest(unittest.TestCase):
                                  "L7+: Z one?\tZ1.\tBook 01-First Z L7+"])
         self.assertIn("L5: Root question?\tRoot.\tBook Book README L5", (out / "Book/Book.tsv").read_text())
         first = (out / "Book/01-First.tsv").read_bytes()
-        self.assertEqual(self.run_tool(repo, "Book", "--out", str(out)).returncode, 0)
+        self.assertEqual(self.run_tool(repo, "Book").returncode, 0)
         self.assertEqual((out / "Book/01-First.tsv").read_bytes(), first)
 
     def test_default_output_dir_is_build_flashcards_and_stale_decks_go(self):
@@ -230,7 +228,7 @@ class ExportTest(unittest.TestCase):
         result = self.run_tool(repo, "Book", "--check", "--stats")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("Book\t4\t4\t5\t3\t0\t0", result.stdout)
-        self.assertIn("variants: nested=5, inline=0, sibling=0, folded=0, prose=0", result.stdout)
+        self.assertIn("variants: nested=5, inline=0, sibling=0, prose=0", result.stdout)
         self.assertIn("result: PASS", result.stdout)
 
     def test_private_paths_are_skipped_and_refused(self):
