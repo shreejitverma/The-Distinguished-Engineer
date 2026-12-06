@@ -7,8 +7,9 @@ root go to <book>.tsv; stale decks in that folder are removed), with the columns
 front, back, tags and the Anki header lines #separator:tab, #html:true and
 #tags column:3. Fields are simple HTML: &, <, >, and " are escaped (the quote
 so Anki never reads a field as CSV-quoted), tabs become &#9;, inline code
-becomes <code>, fenced and indented code becomes <pre><code>, **bold** becomes
-<b>, wikilinks become their alias or target, and newlines become <br>.
+becomes <code>, fenced code becomes <pre><code>, **bold** becomes <b> (also
+across the lines of one paragraph), wikilinks become their alias or target,
+and newlines become <br>.
 
 Card shapes it recognizes (the variants the vault actually uses):
 - nested: a `> [!question]` callout holding a `> > [!success]` answer callout,
@@ -41,6 +42,7 @@ Usage (from the repo root):
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from collections import Counter
@@ -64,9 +66,8 @@ LEVEL_RE = re.compile(r"(?:^|[(\[])[ \t*]*(?:L|Level[ \t]*)([3-8]\+?)(?![0-9A-Za
 LEVEL_ONLY_RE = re.compile(r"^[ \t*]*(?:L|Level[ \t]*)[3-8]\+?[ \t*:.]*$")
 SECTION_HEADING_RE = re.compile(r"^(?:\d+\.[ \t]*)?(?:interview[ \t]+)?questions?(?:[ \t]+and[ \t]+answers)?$",
                                 re.IGNORECASE)
-LIST_RE = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]")
-CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
-BOLD_RE = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
+CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
+BOLD_RE = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", re.DOTALL)
 WIKILINK_RE = re.compile(r"!?\[\[([^\[\]|\\\n]+?)(?:\\?\|([^\[\]\n]+?))?\]\]")
 
 
@@ -104,6 +105,14 @@ def strip_quote(line: str, levels: int) -> str:
         if rest[:1] in (" ", "\t"):
             rest = rest[1:]
     return rest
+
+
+def unquote(lines: list[str], base: int) -> list[str]:
+    """Strip `base` blockquote levels, then every further level that all non-blank lines share."""
+    out = [strip_quote(s, base) for s in lines]
+    while any(s.strip() for s in out) and all(s.startswith(">") for s in out if s.strip()):
+        out = [strip_quote(s, 1) for s in out]
+    return out
 
 
 def level_of(text: str) -> str | None:
@@ -212,13 +221,13 @@ def parse_note(path: str, text: str) -> Parsed:
                 q_end = k + 1
                 while q_end < end and not ends_question(lines[q_end], depth):
                     q_end += 1
-                body = [strip_quote(s, max(depth, a_depth - 1)) for s in lines[j + 1:k]]
-                back = [strip_quote(s, a_depth) for s in lines[k + 1:q_end]]
+                body = unquote(lines[j + 1:k], max(depth, a_depth - 1))
+                back = unquote(lines[k + 1:q_end], a_depth)
                 variant = "inline" if a_depth == depth else "nested"
                 add_card(path, j, variant, title, body, back, heading_level[j], out)
                 j = q_end
                 continue
-            body = [strip_quote(s, depth) for s in lines[j + 1:q_end]]
+            body = unquote(lines[j + 1:q_end], depth)
             nxt = q_end
             if q_end == end:
                 while nxt < len(lines) and kinds[nxt] == "blank":
@@ -227,7 +236,7 @@ def parse_note(path: str, text: str) -> Parsed:
                     and callout_title(lines[nxt], ANSWER_RE):
                 a_end = block_end(nxt)
                 a_depth = quote_depth(lines[nxt])
-                back = [strip_quote(s, a_depth) for s in lines[nxt + 1:a_end]]
+                back = unquote(lines[nxt + 1:a_end], a_depth)
                 consumed.add(nxt)
                 add_card(path, j, "sibling", title, body, back, heading_level[j], out)
             else:
@@ -259,7 +268,7 @@ def prose_answer(path: str, lines: list[str], kinds: list[str], at: int, end: in
             # a per-question heading titles the card; a bare level or an "Interview Questions" section does not
             front = [f"**{heading}**", *([""] + front if front else [])]
     a_depth = quote_depth(lines[at])
-    back = [strip_quote(s, a_depth) for s in lines[at + 1:end]]
+    back = unquote(lines[at + 1:end], a_depth)
     if not front:
         out.problems.append(f"{path}:{at + 1}: answer callout has no question text before it")
         return
@@ -288,7 +297,7 @@ def escape(s: str) -> str:
 
 
 def inline(s: str) -> str:
-    """One line of prose: code spans to <code>, wikilinks to their alias or target, **bold** to <b>."""
+    """One paragraph of prose: code spans to <code>, wikilinks to their alias or target, **bold** to <b>."""
     spans: list[str] = []
 
     def stash(m: re.Match[str]) -> str:
@@ -305,7 +314,7 @@ def inline(s: str) -> str:
 def to_html(markdown: str) -> str:
     """Render the subset of Markdown the Q&A uses as single-line HTML for an Anki field."""
     lines = markdown.split("\n")
-    parts: list[tuple[str, str]] = []  # (kind, html) with kind text | blank | pre
+    parts: list[tuple[str, str]] = []  # (kind, payload): text (Markdown paragraph) | blank | pre (HTML)
     i = 0
     while i < len(lines):
         s = lines[i]
@@ -323,23 +332,13 @@ def to_html(markdown: str) -> str:
             parts.append(("pre", "<pre><code>" + "<br>".join(escape(c) for c in code) + "</code></pre>"))
             i += 1
             continue
-        prev_text = next((t for t in reversed(lines[:i]) if t.strip()), None)
-        in_list = prev_text is not None and (prev_text[:1] in (" ", "\t") or LIST_RE.match(prev_text))
-        if s.startswith(("    ", "\t")) and (not parts or parts[-1][0] in ("blank", "pre")) \
-                and not in_list:
-            code = []
-            while i < len(lines) and (lines[i].startswith(("    ", "\t")) or not lines[i].strip()):
-                code.append(lines[i][4:] if lines[i].startswith("    ") else lines[i][1:])
-                i += 1
-            while code and not code[-1].strip():
-                code.pop()
-            parts.append(("pre", "<pre><code>" + "<br>".join(escape(c) for c in code) + "</code></pre>"))
-            continue
         if not s.strip():
             if parts and parts[-1][0] != "blank":
                 parts.append(("blank", ""))
+        elif parts and parts[-1][0] == "text":
+            parts[-1] = ("text", parts[-1][1] + "\n" + s)
         else:
-            parts.append(("text", inline(s)))
+            parts.append(("text", s))
         i += 1
     while parts and parts[-1][0] == "blank":
         parts.pop()
@@ -348,7 +347,7 @@ def to_html(markdown: str) -> str:
         prev = parts[n - 1][0] if n else None
         if prev is not None and kind != "pre" and prev != "pre":
             html += "<br>"
-        html += h
+        html += inline(h).replace("\n", "<br>") if kind == "text" else h
     return html
 
 
@@ -377,20 +376,20 @@ class Book:
 
 
 def note_paths(files: list[str], folder: str) -> list[str]:
-    prefix = folder.rstrip("/") + "/"
+    prefix = folder + "/"
     out = []
     for p in files:
         if not p.startswith(prefix) or not p.endswith(".md") or is_private(p) or ARCHIVED_RE.search(p) \
                 or TEMPLATE_RE.search(p):
             continue
-        if SKIP_DIRS & set(PurePosixPath(p[len(prefix):]).parts[:-1]):
+        if SKIP_DIRS & set(PurePosixPath(p).parts[:-1]):
             continue
         out.append(p)
     return sorted(out)
 
 
 def build_book(repo: Path, files: list[str], folder: str) -> Book:
-    book = Book(folder.rstrip("/"))
+    book = Book(folder)
     prefix = book.folder + "/"
     for path in note_paths(files, book.folder):
         book.notes += 1
@@ -436,6 +435,14 @@ def print_stats(books: list[Book]) -> None:
               f"\t{sum(len(b.problems) for b in books)}\t{sum(b.skipped_solutions for b in books)}")
 
 
+def repo_folder(repo: Path, folder: str) -> str | None:
+    """`folder` as a normalized POSIX path relative to `repo` (lexically, no symlinks followed), or None if not inside it."""
+    rel = os.path.relpath(os.path.normpath(os.path.join(repo, folder)), repo)
+    if rel == os.curdir or rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        return None
+    return PurePosixPath(Path(rel)).as_posix()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("folders", nargs="*", default=list(DEFAULT_BOOKS), help="vault folders (books) to export")
@@ -446,8 +453,11 @@ def main(argv: list[str] | None = None) -> int:
     repo = args.repo.resolve()
     files = tracked_files(repo)
     books = []
-    for folder in args.folders:
-        folder = folder.rstrip("/")
+    for arg in args.folders:
+        folder = repo_folder(repo, arg)
+        if folder is None:
+            print(f"error: {arg} is not a folder inside {repo}", file=sys.stderr)
+            return 2
         if is_private(folder + "/"):
             print(f"error: {folder}/ is private data (tools/private_paths.py)", file=sys.stderr)
             return 2

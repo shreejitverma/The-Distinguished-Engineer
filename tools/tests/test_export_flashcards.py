@@ -46,6 +46,19 @@ class VariantTest(unittest.TestCase):
         self.assertEqual(c.front, "L5: Predict the output of this call.\n\n```python\npick([1, 2])\n```")
         self.assertEqual(c.back, "It returns `1`.")
 
+    def test_body_and_answer_quoted_deeper_than_their_callout_lose_every_marker(self):
+        c = one("> [!question] L5: Predict.\n>\n> > ```bash\n> > echo hi\n> > ```\n>\n> > [!success]- Answer\n"
+                "> > > ```text\n> > > hi\n> > > ```\n")
+        self.assertEqual(c.front, "L5: Predict.\n\n```bash\necho hi\n```")
+        self.assertEqual(c.back, "```text\nhi\n```")
+        self.assertEqual(ef.to_html(c.front), "L5: Predict.<br><pre><code>echo hi</code></pre>")
+
+    def test_sibling_and_prose_answers_quoted_deeper_lose_every_marker(self):
+        sibling = one("> [!question] L5: Why?\n> > Quoted body.\n\n> [!success]- Answer\n> > Quoted back.\n")
+        self.assertEqual((sibling.variant, sibling.front, sibling.back), ("sibling", "L5: Why?\nQuoted body.", "Quoted back."))
+        prose = one("**Why?**\n\n> [!success]- Answer\n> > Quoted back.\n>\n> > Second para.\n")
+        self.assertEqual((prose.variant, prose.back), ("prose", "Quoted back.\n\nSecond para."))
+
     def test_lazy_continuation_lines_stay_in_the_back(self):
         c = one("> [!question] L8+: Design it.\n>\n> > [!success]- Answer\n> > 1. **Baseline:** do this.\n"
                 "> Measure first.\n> 2. **Rollout:** canary.\n")
@@ -143,13 +156,21 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(ef.to_html("``a`b``"), "<code>a`b</code>")
 
     def test_newlines_paragraphs_and_code_blocks(self):
-        md = "Line one\nLine two\n\nPara\n```bash\nif [ \"$a\" ]; then\n\techo <x>\nfi\n```\nAfter\n\nIntro\n\n    indented\n    code\n"
+        md = "Line one\nLine two\n\nPara\n```bash\nif [ \"$a\" ]; then\n\techo <x>\nfi\n```\nAfter\n"
         self.assertEqual(ef.to_html(md),
                          "Line one<br>Line two<br><br>Para<pre><code>if [ &quot;$a&quot; ]; then<br>&#9;echo &lt;x&gt;<br>"
-                         "fi</code></pre>After<br><br>Intro<br><pre><code>indented<br>code</code></pre>")
+                         "fi</code></pre>After")
 
-    def test_indented_list_items_are_not_code(self):
+    def test_indented_lines_are_text_not_code(self):
         self.assertEqual(ef.to_html("1. **Step:**\n\n    - nested item"), "1. <b>Step:</b><br><br>    - nested item")
+        self.assertEqual(ef.to_html("1. First sentence.\nSecond sentence.\n\n    - sub-item"),
+                         "1. First sentence.<br>Second sentence.<br><br>    - sub-item")
+
+    def test_bold_and_code_spans_wrap_across_lines_of_one_paragraph_only(self):
+        self.assertEqual(ef.to_html("**First sentence.\nSecond sentence.**"), "<b>First sentence.<br>Second sentence.</b>")
+        self.assertEqual(ef.to_html("Run `make\nall` now."), "Run <code>make<br>all</code> now.")
+        self.assertEqual(ef.to_html("**a\n\nb**"), "**a<br><br>b**")
+        self.assertEqual(ef.to_html("**a\n```\nx\n```\nb**"), "**a<pre><code>x</code></pre>b**")
 
 
 def git(repo: Path, *args: str) -> None:
@@ -243,6 +264,27 @@ class ExportTest(unittest.TestCase):
         result = self.run_tool(repo, "16-Interview-Command-Center/02-Companies", "--check")
         self.assertEqual(result.returncode, 2)
         self.assertIn("private", result.stderr)
+
+    def test_folder_arguments_are_normalized_relative_to_the_repo(self):
+        files = self.book()
+        files["16-Interview-Command-Center/02-Companies/Acme.md"] = FRONTMATTER + QA.format(q="Private?", a="No.")
+        repo = self.make_repo(files)
+        for arg in ("./Book", "Book/", "Book/01-First/..", str(repo.resolve() / "Book")):
+            with self.subTest(arg=arg):
+                result = self.run_tool(repo, arg, "--check", "--stats")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("Book\t4\t4\t5\t3\t0\t0", result.stdout)
+        self.assertEqual(self.run_tool(repo, "./Book").returncode, 0)
+        self.assertEqual(sorted(p.name for p in (repo / "build/flashcards").iterdir()), ["Book"])
+        result = self.run_tool(repo, "./16-Interview-Command-Center/02-Companies", "--check")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("private", result.stderr)
+        for arg in (".", "./", "..", "../Book", "/"):
+            with self.subTest(arg=arg):
+                result = self.run_tool(repo, arg)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("not a folder inside", result.stderr)
+        self.assertIn("code\t0\t0\t0\t", self.run_tool(repo, "Book/code", "--check", "--stats").stdout)
 
     def test_missing_folder_is_an_error(self):
         result = self.run_tool(self.make_repo(self.book()), "Nope", "--check")
