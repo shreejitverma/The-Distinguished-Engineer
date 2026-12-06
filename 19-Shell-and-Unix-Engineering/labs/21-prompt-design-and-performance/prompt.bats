@@ -3,10 +3,15 @@
 # Interactive behavior is driven through prompt-drive.sh, which starts the shell under test with
 # -i on a pipe; stdin is not a tty, so these tests cover prompt expansion, not line editing.
 
+setup_file() {
+  "${CC:-cc}" -O1 -o "$BATS_FILE_TMPDIR/clk" "$BATS_TEST_DIRNAME/clk.c"
+}
+
 setup() {
   load ../lib/lab
   DRIVE="$BATS_TEST_DIRNAME/prompt-drive.sh"
   BENCH="$BATS_TEST_DIRNAME/prompt-bench.sh"
+  CLK="$BATS_FILE_TMPDIR/clk"
   WORK="$BATS_TEST_TMPDIR/work"
   HOMEDIR="$BATS_TEST_TMPDIR/home"
   CNT="$BATS_TEST_TMPDIR/count"
@@ -18,11 +23,14 @@ setup() {
   export LAB_SHELL="${LAB_SHELL:-sh}" DRIVE_HOME="$HOMEDIR" DRIVE_CWD="$WORK" CNT
 }
 
-# flags that keep the interactive shell from reading startup files and enable prompt substitution
+# flags that keep the interactive shell from reading startup files and enable prompt substitution;
+# bash also gets --noediting, because readline on a terminal it cannot query assumes 80 columns and
+# scrolls a longer prompt horizontally, printing only its tail (a macOS TMPDIR path is longer);
+# zsh uses --no-rcs rather than -f because under --emulate sh, -f means noglob
 drive_flags() {
   case $FAMILY in
-    bash) echo '--norc --noprofile' ;;
-    zsh | zsh-sh) echo '-f -o promptsubst' ;;
+    bash) echo '--norc --noprofile --noediting' ;;
+    zsh | zsh-sh) echo '--no-rcs -o promptsubst' ;;
     dash | ksh93 | mksh | yash | busybox | posh) echo '' ;;
     *) false ;;
   esac
@@ -32,6 +40,13 @@ drive_flags() {
 drive() {
   DRIVE_FLAGS=$(drive_flags)
   export DRIVE_FLAGS
+  if [ "$FAMILY" = yash ]; then
+    # yash resets inherited PS1 and PS2 at startup before reading ~/.yashrc, so restore them there.
+    DRIVE_YASH_PS1=$1
+    export DRIVE_YASH_PS1
+    # shellcheck disable=SC2016 # expanded by yash when sourcing ~/.yashrc
+    printf '%s\n' 'PS1=$DRIVE_YASH_PS1' 'if [ -n "${DRIVE_PS2+set}" ]; then PS2=$DRIVE_PS2; fi' >"$HOMEDIR/.yashrc"
+  fi
   run_lab "$DRIVE" "$@"
 }
 
@@ -78,8 +93,9 @@ bash_at_least() {
   [ "$status" -eq 0 ]
   case $FAMILY in
     bash) [ "$output" = "PS1=unset PS2=unset" ] ;;
+    yash) [ "$output" = 'PS1=$  PS2=> ' ] ;;
     zsh | zsh-sh | dash | ksh93) [ "$output" = "PS1=one PS2=two" ] ;;
-    mksh | yash | busybox | posh)
+    mksh | busybox | posh)
       [ "$output" = "PS1=one PS2=two" ] || [ "$output" = "PS1=unset PS2=unset" ]
       ;;
     *) false ;;
@@ -94,16 +110,18 @@ bash_at_least() {
 }
 
 @test "a command substitution in PS1 runs once for every prompt that is printed" {
+  # Write a distinct token per expansion: Debian's BusyBox ash buffers its interactive banner on
+  # stdout before the first prompt's fork, so a raw byte count in $CNT also counts that banner.
   # shellcheck disable=SC2016 # the expansion belongs to the shell under test
-  drive '<P$(printf x >>"$CNT")>' 'true' 'true' 'true'
+  drive '<P$(echo __MARK__ >>"$CNT")>' 'true' 'true' 'true'
   [ "$status" -eq 0 ]
   printed=$(count_of '<P>')
-  forks=$(wc -c <"$CNT")
+  forks=$(grep -c __MARK__ "$CNT" || true)
   if [ "$FAMILY" = posh ]; then
     # posh does not expand PS1: the text is printed as typed and the substitution never runs
     [ "$printed" -eq 0 ]
     [ "$((forks))" -eq 0 ]
-    n=$(count_of '<P[$](printf x >>"[$]CNT")>')
+    n=$(count_of '<P[$](echo __MARK__ >>"[$]CNT")>')
     [ "$n" -ge 4 ]
   else
     [ "$printed" -ge 4 ]
@@ -136,11 +154,14 @@ bash_at_least() {
   drive '<P>' "echo 'a" "b'"
   [ "$status" -eq 0 ]
   n=$(count_of '<Cx>')
-  if [ "$FAMILY" = posh ]; then
-    # posh does not expand PS2 either
-    [ "$n" -eq 0 ]
-    n=$(count_of '<C[$](echo x)>')
-  fi
+  case $FAMILY in
+    posh | ksh93 | mksh)
+      # posh expands no prompt at all; ksh93 and mksh expand PS1 but print PS2 as stored
+      [ "$n" -eq 0 ]
+      n=$(count_of '<C[$](echo x)>')
+      ;;
+    *) ;;
+  esac
   [ "$n" -eq 1 ]
 }
 
@@ -330,8 +351,14 @@ bash_at_least() {
 }
 
 @test "bash times each command with no fork: PS0 stores the start, PROMPT_COMMAND subtracts" {
-  [ "$FAMILY" = bash ] || skip "PS0 and EPOCHREALTIME are bash features"
-  bash_at_least 5 0 || skip "EPOCHREALTIME needs bash 5.0"
+  if [ "$FAMILY" = bash ] && ! bash_at_least 5 0; then
+    # EPOCHREALTIME arrived in bash 5.0, so an older bash has no clock for the PS0 half
+    # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+    run_lab_c 'echo "${EPOCHREALTIME-unset}"'
+    [ "$status" -eq 0 ]
+    [ "$output" = unset ]
+    return 0
+  fi
   # the subscript of an unset array is evaluated arithmetically, so the assignment runs in the
   # current shell and the expansion itself is empty text
   # shellcheck disable=SC2016,SC2031 # the code belongs to the shell under test
@@ -341,6 +368,23 @@ bash_at_least() {
     '__dur() { local rc=$?; if [ -n "${__t0+x}" ]; then __dur_us=$((${EPOCHREALTIME/./} - __t0)); unset __t0; fi; return "$rc"; }' \
     'PROMPT_COMMAND=__dur' 'sleep 0.3' '(exit 4)' 'echo rc=$?'
   [ "$status" -eq 0 ]
+  case $output in
+    *rc=4*) ;;
+    *) false ;;
+  esac
+  if [ "$FAMILY" != bash ]; then
+    # no other shell expands PS0, so no start time is stored and no prompt shows a duration
+    # (yash runs PROMPT_COMMAND, but the hook finds no start time); posh prints PS1 as typed
+    n=$(count_of '<d:[0-9]')
+    [ "$n" -eq 0 ]
+    if [ "$FAMILY" = posh ]; then
+      n=$(count_of '<d:[$]{__dur_us-none}>')
+    else
+      n=$(count_of '<d:none>')
+    fi
+    [ "$n" -ge 4 ]
+    return 0
+  fi
   # PS0 printed nothing: no 16-digit microsecond timestamp appears anywhere in the output
   n=$(count_of '[0-9]\{16\}')
   [ "$n" -eq 0 ]
@@ -352,11 +396,6 @@ bash_at_least() {
     [ -z "$v" ] || [ "$v" -le "$longest" ] || longest=$v
   done <<<"$values"
   [ "$longest" -ge 250000 ]
-  # the hook preserves the status of the command before it
-  case $output in
-    *rc=4*) ;;
-    *) false ;;
-  esac
 }
 
 @test "the benchmark rejects an unknown mode" {
@@ -365,31 +404,46 @@ bash_at_least() {
 }
 
 @test "a command substitution costs a fork and an exec per prompt; parameter expansion costs neither" {
-  local clk="$BATS_TEST_TMPDIR/clk" ext t0 t1 sub_ns exp_ns best
-  "${CC:-cc}" -O1 -o "$clk" "$BATS_TEST_DIRNAME/clk.c"
+  local clk="$CLK" counter="$BATS_TEST_TMPDIR/countbase" ext sub_ns exp_ns best_sub='' best_exp='' n
   ext=$(type -P basename)
   [ -x "$ext" ]
   cd "$WORK"
 
-  t0=$("$clk")
-  run_lab "$BENCH" subst 500 "$ext"
-  t1=$("$clk")
+  # Count the events first: a wrapper that logs one byte per exec and then runs basename.
+  # shellcheck disable=SC2016 # "$@" belongs to the generated wrapper script
+  printf '#!/bin/sh\nprintf x >>"%s"\nexec "%s" "$@"\n' "$CNT" "$ext" >"$counter"
+  chmod +x "$counter"
+  run_lab "$BENCH" subst 20 "$counter"
   [ "$status" -eq 0 ]
   [ "$output" = "subst work" ]
-  sub_ns=$((t1 - t0))
+  n=$(wc -c <"$CNT")
+  [ "$((n))" -eq 20 ]
+  : >"$CNT"
+  run_lab "$BENCH" expand 20 "$counter"
+  [ "$status" -eq 0 ]
+  [ "$output" = "expand work" ]
+  n=$(wc -c <"$CNT")
+  [ "$((n))" -eq 0 ]
 
-  best=
+  # Time only the loop inside prompt-bench.sh (excluding bats's own subshell overhead) across
+  # three paired back-to-back trials, taking each loop's best time on this machine.
   for _ in 1 2 3; do
-    t0=$("$clk")
-    run_lab "$BENCH" expand 500 "$ext"
-    t1=$("$clk")
+    run_lab "$BENCH" subst 100 "$ext" "$clk"
     [ "$status" -eq 0 ]
-    [ "$output" = "expand work" ]
-    exp_ns=$((t1 - t0))
-    if [ -z "$best" ] || [ "$exp_ns" -lt "$best" ]; then
-      best=$exp_ns
+    case $output in "subst work "[0-9]*) ;; *) false ;; esac
+    sub_ns=${output##* }
+    if [ -z "$best_sub" ] || [ "$sub_ns" -lt "$best_sub" ]; then
+      best_sub=$sub_ns
+    fi
+
+    run_lab "$BENCH" expand 100 "$ext" "$clk"
+    [ "$status" -eq 0 ]
+    case $output in "expand work "[0-9]*) ;; *) false ;; esac
+    exp_ns=${output##* }
+    if [ -z "$best_exp" ] || [ "$exp_ns" -lt "$best_exp" ]; then
+      best_exp=$exp_ns
     fi
   done
-  echo "# $FAMILY: 500 x \$(basename) = $((sub_ns / 1000000)) ms, 500 x \${PWD##*/} = $((best / 1000000)) ms (best of 3)" >&3
-  [ "$sub_ns" -ge "$((best * 5))" ]
+  echo "# $FAMILY: 100 x \$(basename) = $((best_sub / 1000000)) ms, 100 x \${PWD##*/} = $((best_exp / 1000000)) ms (best of 3)" >&3
+  [ "$best_sub" -ge "$((best_exp * 5))" ]
 }

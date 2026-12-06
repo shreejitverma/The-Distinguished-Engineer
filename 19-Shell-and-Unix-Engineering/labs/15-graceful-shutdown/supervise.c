@@ -201,6 +201,15 @@ int main(int argc, char **argv) {
   else
     printf("other %d\n", status);
   printf("escalated %s\n", escalated ? "yes" : "no");
+  if (escalated) {
+    /* Every member of -pid already received SIGKILL; let the kernel finish
+     * tearing down siblings and let PID 1 reap any reparented zombie before
+     * checking the group, while leaving non-escalated runs immediate so a
+     * child the leader failed to reap is still caught. */
+    int k;
+    for (k = 0; k < 50 && kill(-pid, 0) == 0; k++)
+      nap_ms(10);
+  }
   printf("stragglers %s\n", kill(-pid, 0) == 0 ? "yes" : "no");
   kill(-pid, SIGKILL); /* nothing may outlive the run */
   printf("sent %d\n", sent);

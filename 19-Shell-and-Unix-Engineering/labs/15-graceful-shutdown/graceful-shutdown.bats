@@ -6,12 +6,15 @@
 # The shell under test runs `exec "$@"` through run_lab_c to become supervise, and supervise starts
 # the shell under test (LAB_SHELL) on the script, so the matrix still swaps the shell.
 
+setup_file() {
+  "${CC:-cc}" -O2 -Wall -Wextra -Werror -o "$BATS_FILE_TMPDIR/supervise" "$BATS_TEST_DIRNAME/supervise.c"
+}
+
 setup() {
   load ../lib/lab
   SERVICE="$BATS_TEST_DIRNAME/service.sh"
   PROBE="$BATS_TEST_DIRNAME/wait-probe.sh"
-  SUP="$BATS_TEST_TMPDIR/supervise"
-  "${CC:-cc}" -O2 -Wall -Wextra -Werror -o "$SUP" "$BATS_TEST_DIRNAME/supervise.c"
+  SUP="$BATS_FILE_TMPDIR/supervise"
   W="$BATS_TEST_TMPDIR/work"
   mkdir "$W"
 }

@@ -170,7 +170,7 @@ The same lines, in the form the lab runs, are in [Worked example](#worked-exampl
 
 The specification text is short.
 "A pipeline is a sequence of one or more commands separated by the control operator '|'. For each command but the last, the shell shall connect the standard output of the command to the standard input of the next command as if by creating a pipe and passing the write end of the pipe as the standard output of the command and the read end of the pipe as the standard input of the next command."
-The pipe is assigned "before any redirection specified by redirection operators that are part of the command", so `echo x >/dev/null | cat` gives `cat` an empty input (the lab proves this).
+The pipe is assigned "before any redirection specified by redirection operators that are part of the command", so `echo x >/dev/null | cat` gives `cat` an empty input in POSIX shells and `zsh --emulate sh`, whereas native zsh enables `MULTIOS` by default and duplicates `x` to both `/dev/null` and the pipe unless `MULTIOS` is unset (the lab proves both).
 A foreground pipeline makes the shell "wait for the last command specified in the pipeline to complete", and it "may also wait for all commands to complete".
 The pipeline form is `[!] command1 [ | command2 ...]`, and if `command1` is a subshell command the `(` must be separated from the `!` by blanks.
 
@@ -254,7 +254,7 @@ On Linux, `splice(2)` "moves data between two file descriptors without copying b
 ## Portability
 
 The lab asserts the per-shell columns below with `lab_shell_family`; the cells marked "matrix" were confirmed by earlier matrix runs (2026-10-25 and 2026-10-26) of the labs for [[Pipes-and-FIFOs]] and [[SIGPIPE-and-EPIPE]] and of this job's predecessors, and this lab repeats the same assertions so the next matrix run re-checks them.
-The full suite was run only under bash 5.3.15 (19 of 19 tests passed on Darwin arm64, 2026-11-29); the `pipefail`, `yes | head` status, and last-stage columns were then measured by hand for every shell below in the Debian 13 and Alpine matrix images and on the macOS host on 2026-11-29 (cells marked "measured"), and the rest come from the cited source or the earlier matrix run.
+The full suite was first run under bash 5.3.15 (19 of 19 tests passed on Darwin arm64, 2026-11-29) and passed on 2026-12-06 under every shell of the Debian and Alpine matrix images and of the macOS host matrix and on the Ubuntu 24.04 CI replica; the `pipefail`, `yes | head` status, and last-stage columns were then measured by hand for every shell below in the Debian 13 and Alpine matrix images and on the macOS host on 2026-11-29 (cells marked "measured"), and the rest come from the cited source or the earlier matrix run.
 
 | Shell | `pipefail` | Last stage runs in | `yes \| head` with `pipefail` |
 |---|---|---|---|
@@ -264,7 +264,7 @@ The full suite was run only under bash 5.3.15 (19 of 19 tests passed on Darwin a
 | zsh, native | yes (matrix) | current shell (matrix, measured) | 141 (measured) |
 | zsh `--emulate sh` | yes (matrix) | subshell (matrix, measured) | 141 (measured) |
 | dash | in the current source (`getstatus()` in `src/jobs.c`) and in Debian's 0.5.12-12 build; absent in Alpine's 0.5.12-r3 and in macOS `/bin/dash`, which reject `set -o pipefail` as an illegal option (matrix, measured) | subshell (matrix, measured) | 141 where supported (measured on Debian): `getstatus()` adds 128 to `WTERMSIG` |
-| ksh93 | yes (matrix) | current shell (matrix; measured in ksh93u+m 1.0.10 and macOS ksh93u+ 2012-08-01) | 269, which is 256 + 13, in ksh93u+m 1.0.10 (matrix, measured); a bare 13 in macOS ksh93u+ 2012-08-01, although a plain signaled subshell there gives 269 (measured) |
+| ksh93 | yes (matrix) | current shell (matrix; measured in ksh93u+m 1.0.10 and macOS ksh93u+ 2012-08-01) | 269 (256 + 13) for a process killed by `SIGPIPE` in ksh93u+m 1.0.10, though `yes \| head -c 1` over its Linux `socketpair(2)` pipeline hits `ECONNRESET` and exits 1 with `Connection reset by peer`; a bare 13 in macOS ksh93u+ 2012-08-01 (measured) |
 | mksh | yes (matrix) | subshell (matrix, measured) | 141 (measured) |
 | yash | yes (matrix) | subshell (matrix, measured) | 397, which is 384 + 13 (matrix, measured in yash 2.58.1) |
 | posh | no: `set: pipefail: bad option` (matrix, measured) | subshell (matrix, measured) | not applicable |
@@ -298,6 +298,7 @@ LC_ALL=C
 export LC_ALL
 k=$1
 shift
+# shellcheck disable=SC2312 # McIlroy's six-stage pipeline is the subject of the lab, and sed q closes early
 cat -- "$@" \
   | tr -cs 'A-Za-z' '\n' \
   | tr '[:upper:]' '[:lower:]' \
@@ -331,12 +332,18 @@ Simplified excerpt of one test, showing how the shell family is asserted (the fi
 
 ```bash
 @test "pipeline: the producer dies of SIGPIPE and pipefail reports it in the shell's own encoding" {
+  pipe_kind
   run_lab_c 'set -o pipefail'
   if [ "${status}" -ne 0 ]; then
-    run_lab_c 'yes | head -n 1 >/dev/null; echo $?'
+    run_lab_c 'yes | head -c 1 >/dev/null; echo $?'
     [ "${output}" = 0 ]
+  elif [ "${PIPE_KIND}" = socket ]; then
+    run_lab_c 'set -o pipefail; yes | head -c 1 >/dev/null; echo $?'
+    [ "${output}" = $'yes: standard output: Connection reset by peer\n1' ]
+    run_lab_c '/bin/sh -c "kill -s PIPE \$\$"; echo $?'
+    [ "${output}" = 269 ]
   else
-    run_lab_c 'set -o pipefail; yes | head -n 1 >/dev/null; echo $?'
+    run_lab_c 'set -o pipefail; yes | head -c 1 >/dev/null; echo $?'
     case $(lab_shell_family) in
       bash | zsh | zsh-sh | busybox | mksh | posh | dash) [ "${output}" = 141 ] ;;
       ksh93)

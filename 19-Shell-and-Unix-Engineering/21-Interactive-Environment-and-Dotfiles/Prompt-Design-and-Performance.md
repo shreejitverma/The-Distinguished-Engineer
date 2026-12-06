@@ -77,6 +77,7 @@ Whether command substitution or arithmetic expansion also happens is unspecified
 Exclamation-mark expansion replaces `!` with the history file number of the next command, and `!!` is a literal `!`.
 The default `PS1` is `$ `.
 `PS2` is expanded when the user enters a newline before a command is complete, gets parameter expansion only (no exclamation-mark expansion), and defaults to `> `.
+ksh93 and mksh do not follow that rule: both expand `PS1` but write `PS2` as stored, so `PS2='<C$(echo x)>'` prints `<C$(echo x)>` (macOS ksh93u+ 2012, Debian ksh93u+m 1.0.10, and Alpine and Debian mksh R59; lab test "PS2 is expanded each time a command line continues").
 `PS4` is expanded before each line of an `xtrace` trace and defaults to `+ `.
 The standard says nothing about backslash escapes, `PS0`, a pre-prompt hook, the width of the prompt, or what an inherited `PS1` means in a non-interactive shell; each of those is an implementation choice.
 The prompt goes to standard error, not standard output, which is why a prompt still appears when stdout is redirected and why a script that captures stdout never sees it.
@@ -308,7 +309,7 @@ The second session stores a reference; the name is printed as data and no file a
 exit
 ```
 
-The third session counts expansions: `PS1='<P$(printf x >>"$CNT")>'` with three `true` commands prints four prompts (three commands and `exit`) and the counter file holds 4 bytes, one per prompt.
+The third session counts expansions: `PS1='<P$(echo __MARK__ >>"$CNT")>'` with three `true` commands prints four prompts (three commands and `exit`) and writes four `__MARK__` lines to the counter file, one per prompt (the test counts marker lines rather than raw bytes because Debian's BusyBox ash buffers its startup banner on stdout before the first prompt's fork and flushes it into `$CNT`).
 
 ```
 <P>true
@@ -318,18 +319,22 @@ The third session counts expansions: `PS1='<P$(printf x >>"$CNT")>'` with three 
 exit
 ```
 
-The timing test prints a TAP diagnostic line; this is what it printed in the three runs (the machine was shared with other jobs, which is why the substitution times vary by a factor of two):
+The timing test first counts events, which does not depend on machine load: a wrapper that logs one byte per exec must run exactly 20 times for 20 `$(...)` iterations and 0 times for 20 `${PWD##*/}` iterations.
+It then times only the loop inside `prompt-bench.sh`, 100 iterations of each form, best of three paired trials, and requires the substitution loop to take at least five times the expansion loop measured in the same run.
+This is the TAP diagnostic line from three runs under bash 5.3.15 on the macOS host on 2026-12-06 (the machine was shared with other jobs, which is why the substitution times vary):
 
 ```
-# bash: 500 x $(basename) = 1057 ms, 500 x ${PWD##*/} = 15 ms (best of 3)
-# bash: 500 x $(basename) = 1175 ms, 500 x ${PWD##*/} = 14 ms (best of 3)
-# bash: 500 x $(basename) = 2064 ms, 500 x ${PWD##*/} = 19 ms (best of 3)
+# bash: 100 x $(basename) = 404 ms, 100 x ${PWD##*/} = 3 ms (best of 3)
+# bash: 100 x $(basename) = 445 ms, 100 x ${PWD##*/} = 4 ms (best of 3)
+# bash: 100 x $(basename) = 590 ms, 100 x ${PWD##*/} = 6 ms (best of 3)
 ```
 
 Status of the lab at the time of writing: a final run of all 18 tests passed under `LAB_SHELL=bash` (5.3.15, macOS host); an earlier run had two failing tests, which were test bugs (a `grep` pattern that matched the echoed function text, and PS2 passed through an environment that a non-interactive bash scrubs), now fixed; the control-byte test was also run alone and passed under `/bin/bash` (3.2.57).
-The arms for dash, zsh, ksh93, mksh, yash, and BusyBox were written from source reading and hand probes and were not run through bats by the author.
+The arms for dash, zsh, ksh93, mksh, yash, and BusyBox were first written from source reading and hand probes; on 2026-12-06 all 18 tests passed through bats under every shell of the Debian and Alpine matrix images, every shell of the macOS host matrix, and the Ubuntu 24.04 CI replica.
 Probes in the shell matrix show that BusyBox ash decodes `\W` even on a pipe (its arm of the `\W` test expects the decoded name) and that posh 0.14.1 prints `PS1` and `PS2` without any expansion.
-The posh arms of the tests that rely on prompt expansion therefore assert the literal text and the absence of any side effect; their values were taken from the driver run under posh in the Debian matrix image, but those arms were not run through bats (as of 2026-11).
+The same matrix showed that ksh93 (both 93u+ 2012 and 93u+m 1.0.10) and mksh R59 print `PS2` without expansion while expanding `PS1`, so the `PS2` test asserts the literal text for ksh93 and mksh as it does for posh.
+The posh arms of the tests that rely on prompt expansion therefore assert the literal text and the absence of any side effect; their values were taken from the driver run under posh in the Debian matrix image and pass there through bats.
+yash 2.58.1 resets an inherited `PS1` and `PS2` at startup, so the driver restores them from a generated `~/.yashrc`, and the inheritance test asserts yash's defaults (`$ ` and `> `).
 
 ## Pitfalls
 

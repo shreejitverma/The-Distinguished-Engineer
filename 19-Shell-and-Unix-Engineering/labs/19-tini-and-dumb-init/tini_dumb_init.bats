@@ -3,17 +3,21 @@
 # The models keep the control flow of the real programs (see the header of each .c file); the real
 # programs are Linux-oriented, so the lab does not download or run them.
 
+setup_file() {
+  local p
+  mkdir -p "$BATS_FILE_TMPDIR/bin"
+  for p in tini_model dumb_init_model sigprobe; do
+    "${CC:-cc}" -std=gnu99 -O1 -Wall -Wextra -o "$BATS_FILE_TMPDIR/bin/$p" "$BATS_TEST_DIRNAME/$p.c"
+  done
+}
+
 setup() {
   load ../lib/lab
   LAB_DIR=$BATS_TEST_DIRNAME
-  BIN=$BATS_TEST_TMPDIR/bin
+  BIN=$BATS_FILE_TMPDIR/bin
   W=$BATS_TEST_TMPDIR/w
-  mkdir -p "$BIN" "$W"
+  mkdir -p "$W"
   export LAB_SHELL="${LAB_SHELL:-sh}"
-  local p
-  for p in tini_model dumb_init_model sigprobe; do
-    "${CC:-cc}" -std=gnu99 -O1 -Wall -Wextra -o "$BIN/$p" "$LAB_DIR/$p.c"
-  done
   # Feature detection: the tini model accepts -s only where PR_SET_CHILD_SUBREAPER exists.
   if "$BIN/tini_model" -s -- true >/dev/null 2>&1; then
     SUBREAPER=-s
@@ -110,9 +114,14 @@ setup() {
 }
 
 @test "tini default: SIGTERM reaches only the direct child, the shell's background job survives" {
-  run_lab "$DRIVE" group "$W" alive "$TINI"
+  local fam want=alive
+  fam=$(lab_shell_family)
+  # tini puts its direct child in a new process group (pid == pgid), and non-interactive mksh
+  # catches SIGTERM and calls kill(0, SIGTERM) when it leads its group, killing its own job.
+  [ "$fam" = mksh ] && want=dead
+  run_lab "$DRIVE" group "$W" "$want" "$TINI"
   [[ $output == *"rc=143"* ]]
-  [[ $output == *"grand=alive"* ]]
+  [[ $output == *"grand=$want"* ]]
 }
 
 @test "tini -g: SIGTERM goes to the whole process group, the background job dies" {
@@ -152,10 +161,27 @@ setup() {
 }
 
 @test "orphans are reaped by the init only when it is PID 1 or a registered subreaper" {
+  # The workload starts three jobs inside ( ... ). Most shells fork for the parentheses, so the jobs
+  # are orphaned as soon as that subshell exits. ksh93u+m 1.0.10 runs the parenthesized list as a
+  # virtual subshell without forking, so the jobs stay children of the workload until its exec'd
+  # sleep exits; they are orphaned only then, and the subreaper reaps them all the same.
+  local in_workload=no fam ver
+  fam=$(lab_shell_family)
+  ver=$(lab_shell_version)
+  case $fam:$ver in
+    ksh93:*93u+m*) in_workload=yes ;;
+    *) ;;
+  esac
   if [ -n "$SUBREAPER" ]; then
     # Linux: with -s the three orphaned sleeps are re-parented to the init and all reaped.
     run_lab "$DRIVE" reap "$W" "$TINI" -w "$SUBREAPER"
-    [[ $output == *"orphan_parent_is_init=yes"* ]]
+    if [ "$in_workload" = yes ]; then
+      [[ $output == *"orphan_parent_is_init=no"* ]]
+      [[ $output == *"orphan_parent_is_workload=yes"* ]]
+    else
+      [[ $output == *"orphan_parent_is_init=yes"* ]]
+      [[ $output == *"orphan_parent_is_workload=no"* ]]
+    fi
     [[ $output == *"rc=0"* ]]
     [[ $output == *"reaped=3"* ]]
     warned=$(grep -c "not running as PID 1" "$W/init.err" || true)
@@ -164,6 +190,7 @@ setup() {
     mkdir "$W/nos"
     run_lab "$DRIVE" reap "$W/nos" "$TINI" -w
     [[ $output == *"orphan_parent_is_init=no"* ]]
+    [[ $output == *"orphan_parent_is_workload=$in_workload"* ]]
     [[ $output == *"reaped=0"* ]]
     warned=$(grep -c "isn't registered as a child subreaper" "$W/nos/init.err" || true)
     [ "$warned" -eq 1 ]
@@ -171,6 +198,7 @@ setup() {
     # No subreaper support (macOS): the orphans go to launchd, tini warns and reaps nothing.
     run_lab "$DRIVE" reap "$W" "$TINI" -w
     [[ $output == *"orphan_parent_is_init=no"* ]]
+    [[ $output == *"orphan_parent_is_workload=$in_workload"* ]]
     [[ $output == *"reaped=0"* ]]
     warned=$(grep -c "Tini is not running as PID 1" "$W/init.err" || true)
     [ "$warned" -eq 1 ]

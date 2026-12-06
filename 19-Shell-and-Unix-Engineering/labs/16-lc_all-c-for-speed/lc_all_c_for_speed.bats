@@ -20,10 +20,30 @@ setup() {
 e_acute() { printf '\303\251'; }
 
 @test "LC_ALL=C sorts by byte value even when LANG and LC_COLLATE ask for another locale" {
-  run_lab_c 'printf "b\nA\na\nB\n_x\n-y\n\303\251\ne\nf\nZ\n" | LANG=en_US.UTF-8 LC_COLLATE=en_US.UTF-8 LC_ALL=C sort'
+  local err="$BATS_TEST_TMPDIR/shell.err" fam got_err
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+  run_lab_c '{ printf "b\nA\na\nB\n_x\n-y\n\303\251\ne\nf\nZ\n" | LANG=en_US.UTF-8 LC_COLLATE=en_US.UTF-8 LC_ALL=C sort; } 2>"$1"' _ "$err"
   [ "$status" -eq 0 ]
   expected=$(printf -- '-y\nA\nB\nZ\n_x\na\nb\ne\nf\n\303\251')
   [ "$output" = "$expected" ]
+  # ksh93 and Debian's mksh also pass prefix locale assignments through setlocale in the shell,
+  # so they warn on stderr when the C library lacks en_US.UTF-8; sort's output is unchanged.
+  fam=$(lab_shell_family)
+  got_err=$(<"$err")
+  if ! LC_ALL=en_US.UTF-8 "$PROBE" >/dev/null 2>&1; then
+    case $fam in
+      ksh93) [ "$got_err" = $'en_US.UTF-8: unknown locale\nen_US.UTF-8: unknown locale' ] ;;
+      mksh)
+        case $got_err in
+          "" | *"setlocale: No such file or directory") ;;
+          *) false ;;
+        esac
+        ;;
+      *) [ -z "$got_err" ] ;;
+    esac
+  else
+    [ -z "$got_err" ]
+  fi
 }
 
 @test "LC_ALL beats LC_COLLATE and LANG: collation is C and strcoll agrees with strcmp" {
@@ -114,16 +134,27 @@ not-lower" ]
 }
 
 @test "under LC_ALL=C.UTF-8 the character count of a UTF-8 string depends on the shell" {
+  local fam lineage ver
   # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   LC_ALL=C.UTF-8 run_lab_c 'x=$(printf "\303\251"); echo "${#x}"'
   [ "$status" -eq 0 ]
-  case $(lab_shell_family) in
+  fam=$(lab_shell_family)
+  case $fam in
     bash | zsh | zsh-sh | busybox) [ "$output" = 1 ] ;;
-    dash) [ "$output" = 2 ] ;; # dash's expand.c has no multibyte code: the length is strlen of the value
+    dash)
+      # dash 0.5.12 and older count bytes with strlen; dash 0.5.13 added multibyte character counting.
+      lineage=$(lab_dash_lineage)
+      case $lineage in
+        upstream-old | debian-patch) [ "$output" = 2 ] ;;
+        upstream-new) [ "$output" = 1 ] ;;
+        *) false ;;
+      esac
+      ;;
     mksh)
       # Alpine's mksh R59 2020/10/31 counts bytes (shell matrix); later releases are not recorded yet,
       # so the only tolerated alternative is the character count, never a third value.
-      case $(lab_shell_version) in
+      ver=$(lab_shell_version)
+      case $ver in
         *"R59 2020/10/31"*) [ "$output" = 2 ] ;;
         *) [ "$output" = 1 ] || [ "$output" = 2 ] ;;
       esac

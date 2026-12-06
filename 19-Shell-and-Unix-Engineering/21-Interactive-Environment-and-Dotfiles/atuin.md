@@ -137,7 +137,7 @@ Each detail has a reason:
 - `local EXIT="$?"` is the first statement, because any command run before it replaces `$?` (POSIX.1-2024 XCU 2.5.2 defines `?` as the exit status of the most recent pipeline).
 - `EPOCHREALTIME` comes from `zmodload zsh/datetime`, which the plugin loads at the top; without the module zsh has no such parameter (lab test, below).
   zsh does the subtraction in floating point, so the nanosecond count is only good to about the double's resolution near 1.8e9 seconds, roughly 240 ns: measured here, a true 100,073,000 ns interval came out as 100,072,861.
-- `( atuin history end ... & )` runs the command in a background process inside a subshell that exits at once, so the interactive shell never owns it as a job; the lab proves that `wait` does not wait for such a grandchild while it does wait for a plain `&` job.
+- `( atuin history end ... & )` runs the command in a background process inside a subshell that exits at once, so the interactive shell never owns it as a job; the lab proves that `wait` does not wait for such a grandchild while it does wait for a plain `&` job (the one matrix exception is `ksh93u+m` 1.0.10, which runs `( ... & )` in a virtual subshell without forking so `wait` still sees the job, and Atuin does not target ksh93).
   The status and duration are on the command line, so nothing needs the shell after the subshell forks.
 - A line the shell accepts but never executes, such as a `#` comment under `interactive_comments`, fires no preexec; the plugin adds a `zshaddhistory` hook that records it with `--exit 0 --duration=0` (lab test: a comment produces a precmd with no preexec).
 - A filtered command makes `history start` print nothing, `id` is empty, and `_atuin_precmd` returns before spawning anything.
@@ -295,6 +295,7 @@ The per-command cost grows with database size and WAL state, which the empty-dat
 | GNU, BSD and macOS, BusyBox, uutils utilities | n/a | the model uses `grep -E`, `awk` (`ENVIRON`, `index`, `tolower`) and `mv` only | n/a |
 
 Evidence status for the last two rows: the model ran here under macOS `sh` (bash 3.2 in POSIX mode), dash and zsh, and the full bats file passed only under the host default shell with the macOS one-true-awk 20200816; the rest of the matrix has not been run by the author of this draft, and the independent check on 2026-11-29 re-ran the bats file once on the same host (24 of 24 ok) without running the matrix.
+On 2026-12-06 the full bats file passed under every shell of the Debian and Alpine matrix images (each with its own default `awk`, BusyBox `awk` on Alpine) and of the macOS host matrix, and on the Ubuntu 24.04 CI replica.
 `hist-model.sh` avoids `awk -v` for data (which processes backslash escapes) and reads data through `ENVIRON` for that reason.
 
 ## Worked example
@@ -386,7 +387,7 @@ post 7
 ```
 
 Read it as the protocol: the first `post 0` is the precmd before the first prompt; every `post N` carries the real status even though an earlier hook ran `:`; `pre ll` shows the text as typed, not the alias expansion; the two `post 0` lines in a row are the `# note` comment, which has a precmd but no preexec.
-Under the host's default `sh` (bash 3.2.57 in POSIX mode) the whole file printed `1..24` and `ok` for all 24 tests, run once on 2026-11-28 and once more on 2026-11-29 with the same result, and the probe output above was reproduced exactly; the other matrix shells were not run.
+Under the host's default `sh` (bash 3.2.57 in POSIX mode) the whole file printed `1..24` and `ok` for all 24 tests, run once on 2026-11-28 and once more on 2026-11-29 with the same result, and the probe output above was reproduced exactly; on 2026-12-06 all 24 tests also passed under every shell of the Debian and Alpine matrix images and of the macOS host matrix.
 
 For comparison, a real session with the actual plugin (atuin 18.21.0, a throwaway `HOME`, `ZDOTDIR` containing only `eval "$(atuin init zsh --disable-up-arrow --disable-ctrl-r)"`, commands fed to `zsh -d -i` through a pipe) left these rows; this transcript is not asserted by the lab:
 

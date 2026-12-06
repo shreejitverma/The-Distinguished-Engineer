@@ -217,8 +217,8 @@ Every cell states a fact from the shell matrix or from the lab; a blank means no
 | BusyBox ash | yes | 128 plus N | passed to children |
 
 The columns after the shell name are "measured in the shell matrix" facts, except the POSIX row, which is the standard's text.
-Non-interactive mksh catches `SIGTERM` (shell matrix).
-The lab itself, which asserts 143 for a child shell killed by `SIGTERM` from the init, was run only with the macOS host `sh` (bash 3.2 in POSIX mode) (as of 2026-11).
+Non-interactive mksh catches `SIGTERM`, and when it leads its process group (as under tini's `setpgid(0, 0)`) its handler sends `kill(0, SIGTERM)` and kills its background jobs too, whereas under `dumb-init --single-child` it is not a group leader and its background job survives (traced and asserted in the lab).
+The lab itself, which asserts 143 for a child shell killed by `SIGTERM` from the init, passed on 2026-12-06 under every shell of the Debian and Alpine matrix images and of the macOS host matrix.
 Utilities in the lab: `kill -s NAME` and `trap '' USR1` are shell builtins, `/bin/sleep`, `ps -o stat= -p` (macOS) and `/proc/PID/stat` (Linux) are the only external tools, and no GNU, BSD, BusyBox, or uutils utility difference is asserted beyond `getopt` above, and uutils is not exercised.
 POSIX says signals ignored on entry to a non-interactive shell stay ignored, and the lab uses `trap '' USR1` to start an init with `SIGUSR1` ignored (POSIX.1-2024 XCU 2.15, `trap`).
 
@@ -312,7 +312,7 @@ What the output shows.
 The `grand=alive` lines are the shell-script trap: the shell died of `SIGTERM`, its background job did not, and only the group-wide variants (`-g`, or dumb-init's default) reached it.
 Inside a container the survivor would not survive long, because the init exits right after the shell and the kernel then sends `SIGKILL` to the namespace, which is why the lab runs on the host and not in a PID namespace.
 The `reap` line is the macOS answer: no subreaper exists there, so the orphans went to `launchd` and tini only warned.
-On Linux the same scenario with `-s` takes the first branch of test 17 and is expected to print `orphan_parent_is_init=yes`, `rc=0`, and `reaped=3`, derived from the test's Linux branch and the `PR_SET_CHILD_SUBREAPER` behavior in `-s`, not run here (as of 2026-11).
+On Linux the same scenario with `-s` takes the first branch of test 17 and prints `orphan_parent_is_init=yes`, `rc=0`, and `reaped=3` under shells that fork for `( ... )`, while `ksh93u+m` 1.0.10 runs the parenthesized list in a virtual subshell so the sleeps stay children of the workload until its `exec`'d `sleep` exits and are then reparented to and reaped by tini (`reaped=3`).
 
 ## Pitfalls
 

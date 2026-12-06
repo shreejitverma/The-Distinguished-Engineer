@@ -264,7 +264,7 @@ nope*(.N) ->
 ```
 
 Read the lines top to bottom: `.` keeps regular files, so the symlinks `lnk` and `big` and the directories are not in the first line; `OL[1]` sorts by size descending and keeps the first; `Lk1` rounds sizes up to kilobytes, so the 1-byte and 1024-byte files tie at 1; `om[1]` is the newest of three files with explicit mtimes; `n` is the numeric-sort flag, giving `a2 a9 a10` where the default gave `a10 a2 a9`; `-@` is "a symlink whose target does not exist", while `@` also lists the working links; the `e` string is the manual's own pattern (shell code with `REPLY` set, quoted so `${#REPLY}` is not expanded early) and keeps names longer than two characters; `T` appends a blank to a plain file, which is why the word prints as `<k0 >`; `N` makes an unmatched pattern vanish instead of being an error.
-Under any other shell the same `demo.sh` stops at its first `eval` (dash, bash, `zsh --emulate sh`) or prints the literal words (ksh93, mksh), and the lab asserts that too.
+Under other shells the same `demo.sh` either stops at its first `eval` (dash, bash, yash, posh, BusyBox ash, and `zsh --emulate sh`) or prints the first eight patterns literally as unmatched ksh `*(pattern-list)` globs before `k0(T)` stops the script with a syntax error at `(` (ksh93 and mksh), and the lab asserts each case.
 
 The other 26 tests cover every qualifier family; the ones that matter most for the claims in this note are the mode-bit test (a mode 004 file is `R` but not `r`), the sort-tie test (`od` then `on`), the `-oL` test (sorting by link target), the 12-versus-13 sort-key test, the `e` side-effect test (code runs in the current shell for every candidate, accepted or not), and the injection test (`$~x` runs `touch`, plain `$x` does not).
 

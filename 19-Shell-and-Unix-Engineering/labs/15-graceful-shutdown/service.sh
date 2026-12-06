@@ -67,8 +67,9 @@ on_signal_stubborn() {
 # XCU 2.12), and a child killed by a signal gives the same status, so only kill -0 tells whether the
 # child is gone. The second signal of drain mode kills the child here, once. When the loop ends,
 # the last status may be the interrupted wait's (ksh93 returns 1) because the child died in the same
-# instant; the shell still remembers the child's own status, so one more wait collects it, and a
-# 127 there means the loop's own wait already consumed it.
+# instant; the shell still remembers the child's own status in most shells, so one more wait collects
+# it, and 127 (or -1 in bash 5.2 after an interrupted wait whose child was reaped at the same time)
+# means the earlier wait already consumed it.
 wait_job() {
   rc=
   while kill -0 "$child" 2>/dev/null; do
@@ -81,7 +82,7 @@ wait_job() {
   done
   wait "$child" 2>/dev/null
   last=$?
-  if [ "$last" -ne 127 ]; then
+  if [ "$last" -ge 0 ] && [ "$last" -ne 127 ]; then
     rc=$last
   fi
   rc=${rc:-127}
@@ -110,7 +111,9 @@ while [ "$stopping" -eq 0 ] && [ "$n" -lt "$max" ]; do
     wait_job
   fi
   child=
-  if [ "$rc" -gt 128 ]; then
+  # A completed /bin/sleep exits 0; a killed one gives >128 (or 1 in ksh93 when SIGTERM hits both
+  # the shell and the child at once, so job_wait reaps the child while returning 1 for the signal).
+  if [ "$rc" -ne 0 ]; then
     log "done $n killed"
   else
     log "done $n ok"

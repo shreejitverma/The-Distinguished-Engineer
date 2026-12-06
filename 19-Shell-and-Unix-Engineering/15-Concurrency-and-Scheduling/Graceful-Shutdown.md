@@ -141,7 +141,8 @@ wait "$child" 2>/dev/null   # collect the real status once the child is gone
 ```
 
 `kill -0` tests existence and permission without delivering anything.
-After the loop the shell still remembers the child's status in every shell the lab ran, so one more `wait` returns it; a 127 means the loop's own `wait` already consumed it (POSIX `wait`: an unknown PID is treated as exited with status 127).
+After the loop the shell still remembers the child's status in most shells, so one more `wait` returns it, while 127 means the loop's own `wait` already consumed it (POSIX `wait`: an unknown PID is treated as exited with status 127).
+Two matrix exceptions matter when a group `SIGTERM` hits the shell and its child at the same instant: bash 5.2.37 can set `$?` to `-1` instead of 127 after that post-loop `wait` (19 of 60 runs of the lab's group-`SIGTERM` case in the Alpine image) after an interrupted `wait` whose child was reaped concurrently, and ksh93's `job_wait` reaps and forgets the child while still returning 1 for the interrupted `wait`.
 The loop's residual hazard is PID reuse between the child's reaping and the `kill -0`; on Linux the kernel's `pid_max` default is 32768 and 64-bit systems can raise it to 2^22 (proc_sys_kernel(5)), and systemd's `sysctl.d/50-pid-max.conf` sets it to 4194304 on 64-bit systems, so the window is small but not zero.
 
 ### 6. Draining versus aborting
@@ -204,7 +205,7 @@ A related rule, XCU 2.12: asynchronous lists run without job control inherit `SI
 | zsh 5.9.2 `--emulate sh` | two traps (`exited 3`) | >128, child alive | lab, 2026-11-21 |
 | dash (macOS `/bin/dash`) | one trap | >128, child alive | lab, 2026-11-21 |
 | ksh93u+ 2012 (macOS `/bin/ksh`) | one trap | 1, child alive | lab, 2026-11-21 |
-| ksh93u+m 1.0.10 | not run here | 1 (`job_wait` sets `exitval = 1`) | shell matrix, 2026-10 |
+| ksh93u+m 1.0.10 | one trap | 1 (`job_wait` sets `exitval = 1`) | lab in the Debian matrix image; shell matrix, 2026-10 |
 | mksh R59 | one trap; separately, catches `SIGTERM` non-interactively, so a kill between `fork` and `exec` can be swallowed | >128, child alive | lab in the Alpine and Debian matrix images, 2026-12-03; fork-exec window: shell matrix, 2026-10 |
 | yash 2.58.1 | one trap; separately, the exit status of a signaled child is 384+N | >128, child alive | lab in the Alpine matrix image, 2026-12-03; 384+N: shell matrix, 2026-10 |
 | posh 0.14.1 | one trap; separately, leaves `SIGINT` and `SIGQUIT` at default in `&` lists | >128, child alive | lab in the Debian matrix image, 2026-12-03; `&` lists: shell matrix, 2026-10 |

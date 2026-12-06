@@ -7,7 +7,8 @@
 #   drive.sh signal  DIR SIGNAME INIT [FLAG...]    send SIGNAME to INIT, report its rc
 #   drive.sh group   DIR WANT INIT [FLAG...]       send TERM; report whether a grandchild survived
 #   drive.sh jobctl  DIR SIGNAME INIT [FLAG...]    send a job-control signal; report who stopped
-#   drive.sh reap    DIR INIT [FLAG...]            orphan three processes; report who reaped them
+#   drive.sh reap    DIR INIT [FLAG...]            orphan three processes; report their parent and
+#                                                  who reaped them
 #
 # The workloads that INIT supervises are started with the shell under test (LAB_SHELL, default
 # sh), so the shell is both the driver and the supervised program, as in a container entrypoint.
@@ -49,7 +50,9 @@ proc_ppid() {
     rest=${rest#* }
     echo "${rest%% *}"
   else
-    ps -o ppid= -p "$1" 2>/dev/null | tr -d ' '
+    p=$(ps -o ppid= -p "$1" 2>/dev/null) || p=
+    p=${p#"${p%%[! ]*}"}
+    echo "${p%"${p##*[! ]}"}"
   fi
 }
 
@@ -107,9 +110,10 @@ start_init() {
   init=$3
   shift 3
   : >"$dir/child.pid"
-  # LAB_SHELL is a command plus optional words, split on purpose.
+  # LAB_SHELL is a command plus optional words, split on purpose; exec ensures $! is INIT itself
+  # even in shells (such as yash) that otherwise keep a subshell wrapper around a redirected & job.
   # shellcheck disable=SC2086,SC2248 # intentional word splitting of LAB_SHELL
-  "$init" "$@" -- ${LAB_SHELL:-sh} -c "$code" sh "$dir/child.pid" "$dir/ready" \
+  { exec "$init" "$@" -- ${LAB_SHELL:-sh} -c "$code" sh "$dir/child.pid" "$dir/ready"; } \
     >"$dir/init.out" 2>"$dir/init.err" </dev/null 3>&- &
   ipid=$!
   if ! wait_until 5 file_exists "$dir/ready"; then
@@ -191,6 +195,8 @@ case ${1-} in
     read -r first <"$dir/child.pid.orphans"
     opp=$(proc_ppid "$first")
     if [ "$opp" = "$ipid" ]; then echo "orphan_parent_is_init=yes"; else echo "orphan_parent_is_init=no"; fi
+    # A shell that runs ( ... & ) without forking leaves the job a child of the workload itself.
+    if [ "$opp" = "$cpid" ]; then echo "orphan_parent_is_workload=yes"; else echo "orphan_parent_is_workload=no"; fi
     if wait_until 10 is_dead "$ipid"; then
       wait "$ipid"
       echo "rc=$?"

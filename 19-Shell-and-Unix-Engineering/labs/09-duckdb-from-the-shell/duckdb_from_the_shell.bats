@@ -2,14 +2,80 @@
 # duckdb_from_the_shell.bats: the duckdb CLI as a Unix filter - agent-mode rendering, default
 # output on a pipe, per-input-path error handling, CSV and JSON output fidelity, type sniffing,
 # NDJSON recovery, value passing, safe mode, file locks, SIGPIPE, globs, and stdin/stdout paths.
-# The shell under test only builds argv, environment, and pipelines for duckdb; every behavior
-# asserted here belongs to the duckdb binary on PATH (or named by $DUCKDB, v2.0 or later), so
-# only the SIGPIPE test branches on the shell family.
+# The shell under test builds argv, environment, and pipelines for duckdb; the behavior asserted
+# here belongs to the duckdb binary on PATH (or named by $DUCKDB, v2.0 or later), except the
+# SIGPIPE status encoding and whether a shell pipeline's /dev/stdin and /dev/stdout can be
+# reopened by path (ksh93u+m on Linux uses socketpair(2), which Linux open(2) refuses).
 # shellcheck disable=SC2016 # every run_lab_c string is expanded by the shell under test
+
+setup_file() {
+  cat >"$BATS_FILE_TMPDIR/anonpipe.c" <<'EOF'
+#include <errno.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+  int sep = -1, pfd[2], st_l = 0, st_r = 0, i;
+  pid_t pl, pr;
+  for (i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--") == 0) {
+      sep = i;
+      break;
+    }
+  }
+  if (sep <= 1 || sep >= argc - 1 || pipe(pfd) < 0)
+    return 2;
+  argv[sep] = NULL;
+  pl = fork();
+  if (pl < 0)
+    return 2;
+  if (pl == 0) {
+    signal(SIGPIPE, SIG_DFL);
+    close(pfd[0]);
+    if (dup2(pfd[1], STDOUT_FILENO) < 0)
+      _exit(126);
+    close(pfd[1]);
+    execvp(argv[1], argv + 1);
+    _exit(127);
+  }
+  pr = fork();
+  if (pr < 0) {
+    close(pfd[0]);
+    close(pfd[1]);
+    kill(pl, SIGKILL);
+    waitpid(pl, NULL, 0);
+    return 2;
+  }
+  if (pr == 0) {
+    close(pfd[1]);
+    if (dup2(pfd[0], STDIN_FILENO) < 0)
+      _exit(126);
+    close(pfd[0]);
+    execvp(argv[sep + 1], argv + sep + 1);
+    _exit(127);
+  }
+  close(pfd[0]);
+  close(pfd[1]);
+  while (waitpid(pr, &st_r, 0) < 0 && errno == EINTR) {
+  }
+  while (waitpid(pl, &st_l, 0) < 0 && errno == EINTR) {
+  }
+  if (WIFEXITED(st_r))
+    return WEXITSTATUS(st_r);
+  if (WIFSIGNALED(st_r))
+    return 128 + WTERMSIG(st_r);
+  return 1;
+}
+EOF
+  "${CC:-cc}" -O2 -Wall -Wextra -Werror -o "$BATS_FILE_TMPDIR/anonpipe" "$BATS_FILE_TMPDIR/anonpipe.c"
+}
 
 setup() {
   load ../lib/lab
   LAB_DIR=$BATS_TEST_DIRNAME
+  ANONPIPE=$BATS_FILE_TMPDIR/anonpipe
   DUCKDB=${DUCKDB:-duckdb}
   export DUCKDB
   command -v "$DUCKDB" >/dev/null 2>&1 || {
@@ -24,6 +90,14 @@ setup() {
   HOME=$W/home
   export HOME
   mkdir -p "$HOME"
+}
+
+# pipe_reopenable: true when an external child in a shell pipeline can open /dev/stdin by path.
+# ksh93u+m on Linux joins pipeline stages with socketpair(2), and Linux refuses open(2) on
+# /proc/self/fd/N when descriptor N is a socket (ENXIO, or EEXIST under O_CREAT for /dev/stdout).
+pipe_reopenable() {
+  run_lab_c ': | cat /dev/stdin >/dev/null 2>&1'
+  [ "$status" -eq 0 ]
 }
 
 # --- agent mode: the renderer is chosen from the environment ------------------------------
@@ -155,9 +229,20 @@ setup() {
   run_lab_c '"$1" -csv -c "select 1 as a, null as c, '"''"' as e"' inline "$DUCKDB"
   [ "$status" -eq 0 ]
   [ "$output" = $'a,c,e\n1,NULL,' ]
-  run_lab_c '"$1" -c "copy (select 1 as a, null as c, '"''"' as e) to '"'/dev/stdout'"' (format csv, header)" | cat' inline "$DUCKDB"
-  [ "$status" -eq 0 ]
-  [ "$output" = $'a,c,e\n1,,""' ]
+  if pipe_reopenable; then
+    run_lab_c '"$1" -c "copy (select 1 as a, null as c, '"''"' as e) to '"'/dev/stdout'"' (format csv, header)" | cat' inline "$DUCKDB"
+    [ "$status" -eq 0 ]
+    [ "$output" = $'a,c,e\n1,,""' ]
+  else
+    run_lab_c '"$1" -c "copy (select 1 as a, null as c, '"''"' as e) to '"'/dev/stdout'"' (format csv, header)" 2>&1 | cat' inline "$DUCKDB"
+    case $output in
+      *'Cannot open file "/dev/stdout": File exists'*) ;;
+      *) false ;;
+    esac
+    run_lab_c '"$2" "$1" -c "copy (select 1 as a, null as c, '"''"' as e) to '"'/dev/stdout'"' (format csv, header)" -- cat' inline "$DUCKDB" "$ANONPIPE"
+    [ "$status" -eq 0 ]
+    [ "$output" = $'a,c,e\n1,,""' ]
+  fi
 }
 
 @test "-json writes DECIMAL, HUGEINT, and DATE as strings but DOUBLE as a number" {
@@ -227,10 +312,23 @@ setup() {
 # --- JSON from stdin ----------------------------------------------------------------------
 
 @test "a paginated API body on stdin unnests to rows, and a null owner becomes NULL" {
-  run_lab_c 'printf "%s\n" "{\"items\":[{\"id\":1,\"tags\":[\"a\",\"b\"],\"owner\":{\"name\":\"ann\"}},{\"id\":2,\"tags\":[],\"owner\":{\"name\":\"bob\"}},{\"id\":3,\"tags\":[\"c\"],\"owner\":null}],\"next\":null}" |
-    "$1" -csv -c "select i.id, i.owner.name as owner, len(i.tags) as ntags from (select unnest(items) as i from read_json('"'/dev/stdin'"'))"' inline "$DUCKDB"
-  [ "$status" -eq 0 ]
-  [ "$output" = $'id,owner,ntags\n1,ann,2\n2,bob,0\n3,NULL,1' ]
+  local body='{"items":[{"id":1,"tags":["a","b"],"owner":{"name":"ann"}},{"id":2,"tags":[],"owner":{"name":"bob"}},{"id":3,"tags":["c"],"owner":null}],"next":null}'
+  local sql="select i.id, i.owner.name as owner, len(i.tags) as ntags from (select unnest(items) as i from read_json('/dev/stdin'))"
+  if pipe_reopenable; then
+    run_lab_c 'printf "%s\n" "$2" | "$1" -csv -c "$3"' inline "$DUCKDB" "$body" "$sql"
+    [ "$status" -eq 0 ]
+    [ "$output" = $'id,owner,ntags\n1,ann,2\n2,bob,0\n3,NULL,1' ]
+  else
+    run_lab_c 'printf "%s\n" "$2" | "$1" -csv -c "$3"' inline "$DUCKDB" "$body" "$sql"
+    [ "$status" -ne 0 ]
+    case $output in
+      *'No files found that match the pattern "/dev/stdin"'*) ;;
+      *) false ;;
+    esac
+    run_lab_c '"$4" printf "%s\n" "$2" -- "$1" -csv -c "$3"' inline "$DUCKDB" "$body" "$sql" "$ANONPIPE"
+    [ "$status" -eq 0 ]
+    [ "$output" = $'id,owner,ntags\n1,ann,2\n2,bob,0\n3,NULL,1' ]
+  fi
 }
 
 @test "ignore_errors on NDJSON keeps a NULL row for each malformed line, and the default run fails" {
@@ -244,9 +342,19 @@ setup() {
 }
 
 @test "a JSON object with a duplicate key is an error, not last-one-wins" {
-  run_lab_c 'echo "{\"a\":1,\"a\":2}" | "$1" -csv -c "select * from read_json('"'/dev/stdin'"')" 2>&1 | grep -c "has duplicate key"' inline "$DUCKDB"
-  [ "$status" -eq 0 ]
-  [ "$output" = 1 ]
+  if pipe_reopenable; then
+    run_lab_c 'echo "{\"a\":1,\"a\":2}" | "$1" -csv -c "select * from read_json('"'/dev/stdin'"')" 2>&1 | grep -c "has duplicate key"' inline "$DUCKDB"
+    [ "$status" -eq 0 ]
+    [ "$output" = 1 ]
+  else
+    run_lab_c 'echo "{\"a\":1,\"a\":2}" | "$1" -csv -c "select * from read_json('"'/dev/stdin'"')" 2>&1 | grep -c "No files found that match the pattern \"/dev/stdin\""' inline "$DUCKDB"
+    [ "$status" -eq 0 ]
+    [ "$output" = 1 ]
+    run_lab_c '"$3" printf "%s\n" "{\"a\":1,\"a\":2}" -- "$1" -csv -c "select * from read_json('"'/dev/stdin'"')" >/dev/null 2>"$2/err"
+      grep -c "has duplicate key" "$2/err"' inline "$DUCKDB" "$W" "$ANONPIPE"
+    [ "$status" -eq 0 ]
+    [ "$output" = 1 ]
+  fi
 }
 
 # --- passing shell values -----------------------------------------------------------------
@@ -375,26 +483,58 @@ setup() {
 }
 
 @test "COPY TO /dev/stdout streams a Parquet file, and read_parquet on a pipe is refused" {
-  run_lab_c '"$1" -c "copy (select 1 as a) to '"'/dev/stdout'"' (format parquet)" | head -c 4' inline "$DUCKDB"
-  [ "$status" -eq 0 ]
-  [ "$output" = PAR1 ]
-  run_lab_c 'cd "$2" || exit 9
-    "$1" -c "copy (select 1 as a) to '"'p.parquet'"' (format parquet)" || exit 8
-    cat p.parquet | "$1" -csv -c "select * from read_parquet('"'/dev/stdin'"')" 2>&1 | grep -c "Reading parquet files from a FIFO stream is not supported"
-    "$1" -csv -c "select * from '"'p.parquet'"'"' inline "$DUCKDB" "$W"
-  [ "$status" -eq 0 ]
-  [ "$output" = $'1\na\n1' ]
+  if pipe_reopenable; then
+    run_lab_c '"$1" -c "copy (select 1 as a) to '"'/dev/stdout'"' (format parquet)" | head -c 4' inline "$DUCKDB"
+    [ "$status" -eq 0 ]
+    [ "$output" = PAR1 ]
+    run_lab_c 'cd "$2" || exit 9
+      "$1" -c "copy (select 1 as a) to '"'p.parquet'"' (format parquet)" || exit 8
+      cat p.parquet | "$1" -csv -c "select * from read_parquet('"'/dev/stdin'"')" 2>&1 | grep -c "Reading parquet files from a FIFO stream is not supported"
+      "$1" -csv -c "select * from '"'p.parquet'"'"' inline "$DUCKDB" "$W"
+    [ "$status" -eq 0 ]
+    [ "$output" = $'1\na\n1' ]
+  else
+    run_lab_c '"$1" -c "copy (select 1 as a) to '"'/dev/stdout'"' (format parquet)" 2>&1 | cat' inline "$DUCKDB"
+    case $output in
+      *'Cannot open file "/dev/stdout": File exists'*) ;;
+      *) false ;;
+    esac
+    run_lab_c 'cd "$2" || exit 9
+      magic=$("$3" "$1" -c "copy (select 1 as a) to '"'/dev/stdout'"' (format parquet)" -- head -c 4 2>/dev/null)
+      printf "%s\n" "$magic"
+      "$1" -c "copy (select 1 as a) to '"'p.parquet'"' (format parquet)" || exit 8
+      "$3" cat p.parquet -- "$1" -csv -c "select * from read_parquet('"'/dev/stdin'"')" 2>err.txt
+      grep -c "Reading parquet files from a FIFO stream is not supported" err.txt
+      "$1" -csv -c "select * from '"'p.parquet'"'"' inline "$DUCKDB" "$W" "$ANONPIPE"
+    [ "$status" -eq 0 ]
+    [ "$output" = $'PAR1\n1\na\n1' ]
+  fi
 }
 
 @test "stdin works for Parquet and for repeated reads only when it is a seekable file, not a pipe" {
-  run_lab_c 'cd "$2" || exit 9
-    "$1" -c "copy (select 1 as a) to '"'p.parquet'"' (format parquet)" || exit 8
-    "$1" -csv -c "select * from read_parquet('"'/dev/stdin'"')" <p.parquet
-    printf "k,v\na,1\nb,2\n" >two.csv
-    q="select count(*) as n from read_csv('"'/dev/stdin'"') x, read_csv('"'/dev/stdin'"') y"
-    cat two.csv | "$1" -csv -c "$q"
-    "$1" -csv -c "$q" <two.csv
-    "$1" -csv -c "select count(*) as n from read_csv('"'/dev/fd/3'"')" 3<two.csv' inline "$DUCKDB" "$W"
-  [ "$status" -eq 0 ]
-  [ "$output" = $'a\n1\nn\n0\nn\n4\nn\n2' ]
+  if pipe_reopenable; then
+    run_lab_c 'cd "$2" || exit 9
+      "$1" -c "copy (select 1 as a) to '"'p.parquet'"' (format parquet)" || exit 8
+      "$1" -csv -c "select * from read_parquet('"'/dev/stdin'"')" <p.parquet
+      printf "k,v\na,1\nb,2\n" >two.csv
+      q="select count(*) as n from read_csv('"'/dev/stdin'"') x, read_csv('"'/dev/stdin'"') y"
+      cat two.csv | "$1" -csv -c "$q"
+      "$1" -csv -c "$q" <two.csv
+      "$1" -csv -c "select count(*) as n from read_csv('"'/dev/fd/3'"')" 3<two.csv' inline "$DUCKDB" "$W"
+    [ "$status" -eq 0 ]
+    [ "$output" = $'a\n1\nn\n0\nn\n4\nn\n2' ]
+  else
+    run_lab_c 'cd "$2" || exit 9
+      "$1" -c "copy (select 1 as a) to '"'p.parquet'"' (format parquet)" || exit 8
+      "$1" -csv -c "select * from read_parquet('"'/dev/stdin'"')" <p.parquet
+      printf "k,v\na,1\nb,2\n" >two.csv
+      q="select count(*) as n from read_csv('"'/dev/stdin'"') x, read_csv('"'/dev/stdin'"') y"
+      cat two.csv | "$1" -csv -c "$q" 2>sock.err
+      grep -c "No files found that match the pattern \"/dev/stdin\"" sock.err
+      "$3" cat two.csv -- "$1" -csv -c "$q"
+      "$1" -csv -c "$q" <two.csv
+      "$1" -csv -c "select count(*) as n from read_csv('"'/dev/fd/3'"')" 3<two.csv' inline "$DUCKDB" "$W" "$ANONPIPE"
+    [ "$status" -eq 0 ]
+    [ "$output" = $'a\n1\n1\nn\n0\nn\n4\nn\n2' ]
+  fi
 }

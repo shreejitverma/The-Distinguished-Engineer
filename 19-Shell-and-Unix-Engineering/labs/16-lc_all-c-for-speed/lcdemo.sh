@@ -9,15 +9,17 @@ set -eu
 
 mode=${1:?usage: lcdemo.sh MODE [DIR]}
 
-# count_common FILE1 FILE2: number of lines comm -12 reports, with comm reading the bytes of the lines
+# count_common DIR: number of lines comm -12 reports for DIR/f1 and DIR/f2, reading raw bytes
 count_common() {
-  LC_ALL=C comm -12 "$1" "$2" 2>/dev/null | wc -l | tr -d ' '
+  LC_ALL=C comm -12 "$1/f1" "$1/f2" >"$1/common" 2>/dev/null || true
+  n_common=$(wc -l <"$1/common")
+  printf '%s\n' "$((n_common))"
 }
 
 # report DIR: print the first file as one line and the common-line count of the two files
 report() {
   list=$(tr '\n' ' ' <"$1/f1")
-  n=$(count_common "$1/f1" "$1/f2")
+  n=$(count_common "$1")
   printf 'f1=%s common=%s\n' "${list% }" "$n"
 }
 
