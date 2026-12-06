@@ -146,7 +146,7 @@ Google Compute Engine enforces a per-VM egress cap that scales at about 2 Gbps p
 Delivered EBS performance is the minimum of four terms: the volume's provisioned IOPS and throughput, the instance's EBS IOPS and bandwidth limits, `queue_depth / latency`, and I/O-size accounting.
 EBS SSD volumes count each I/O up to 256 KiB as one operation and may merge small sequential I/Os, so I/O-size assumptions change the IOPS you actually observe (AWS EBS docs, as of 2026-11).
 Smaller EBS-optimized instances can burst to their maximum EBS performance for 30 minutes at least once every 24 hours and then fall back to baseline, a trap during model-weight loads (AWS EC2 docs, as of 2026-11).
-S3 scales request capacity per partitioned prefix: each prefix supports at least 3,500 PUT/COPY/POST/DELETE and 5,500 GET/HEAD requests per second, and S3 splits partitions in the background as load grows (AWS S3 docs, as of 2026-11).
+S3 scales request capacity per partitioned prefix: each prefix supports at least 3,500 PUT/COPY/POST/DELETE and 11,000 GET/HEAD requests per second, and S3 splits partitions in the background as load grows (Amazon S3 User Guide, as of 2026-12).
 Because splits lag the load, a checkpoint storm against a cold prefix gets `503 Slow Down` until the partitions catch up.
 GCS starts each bucket at about 1,000 object writes and 5,000 object reads per second and autoscales by splitting index ranges; Google advises doubling request rate no faster than every 20 minutes and avoiding sequential key names (Google Cloud docs, as of 2026-11).
 S3 Express One Zone directory buckets trade multi-AZ durability for single-digit-millisecond latency and use a session-based authorization model (`CreateSession`) that amortizes request-signing cost (AWS S3 docs, as of 2025-06).
@@ -245,7 +245,7 @@ Vendor silicon specifications (HBM capacity and bandwidth, peak FLOPs) are fixed
 | Hyperdisk Balanced maximum | 160,000 IOPS, 2,400 MiB/s | Google Cloud docs (as of 2026-11) | Stable |
 | Hyperdisk ML maximum per volume | 2,097,152 MiB/s, read-only attach to up to 2,500 instances | Google Cloud docs (as of 2026-11) | Stable |
 | FSx for Lustre Persistent_2 throughput tiers | 125, 250, 500, 1,000 MB/s per TiB | AWS FSx docs (as of 2026-11) | Stable |
-| S3 per partitioned prefix | 3,500 writes/s, 5,500 reads/s | AWS S3 docs (as of 2026-11) | Stable |
+| S3 per partitioned prefix | 3,500 writes/s, 11,000 reads/s | Amazon S3 User Guide (as of 2026-12) | Volatile |
 | S3 durability design | 99.999999999% (11 nines) | AWS S3 docs (as of 2025-06) | Stable |
 | GCS initial per-bucket rate | ~1,000 writes/s, ~5,000 reads/s, then autoscale | Google Cloud docs (as of 2026-11) | Stable |
 | GCS ramp guidance | Double request rate no faster than every 20 min | Google Cloud docs (as of 2026-11) | Stable |

@@ -53,7 +53,7 @@ sources:
 
 - Since December 2020, S3 gives strong read-after-write consistency for object PUT, GET, HEAD, and LIST within a single bucket, at no extra cost. Bucket configuration, replication, lifecycle, and event delivery are still eventually consistent or asynchronous.
 - Strong consistency is a cache-coherence protocol: a write-notified, in-memory "witness" acts as a read barrier in front of the metadata cache. It is not a rewrite of the storage tier, so it adds no ordering or isolation, and concurrent writers still get last-writer-wins unless you use conditional writes (`If-None-Match`, `If-Match`).
-- The S3 key index is range-partitioned and splits automatically under sustained load. The documented budget is roughly 3,500 writes/s and 5,500 reads/s per partitioned prefix, so key design decides whether traffic can spread across partitions or piles onto a hot tail.
+- The S3 key index is range-partitioned and splits automatically under sustained load. The documented budget is roughly 3,500 writes/s and 11,000 reads/s per partitioned prefix, so key design decides whether traffic can spread across partitions or piles onto a hot tail.
 - ShardStore is the Rust storage-node engine under S3. It is an LSM index over append-only disk extents and gets crash consistency from soft-updates-style write ordering instead of a write-ahead log. Its main contribution is how it was validated: executable reference models, property-based conformance testing, generated crash-state testing, and stateless model checking (SOSP 2021).
 - S3 Express One Zone moves the request path into one Availability Zone. It uses directory buckets, zonal endpoints, and session-based auth via `CreateSession`, which buys single-digit-millisecond latency at the price of AZ-scoped durability, unsorted LIST, per-GB request surcharges, and up to session-lifetime permission revocation lag.
 
@@ -195,9 +195,11 @@ That ordering is what lets LIST return keys in UTF-8 binary order for general pu
 
 When a key range sees sustained high request rates, S3 splits the partition.
 
-The documented steady-state budget is at least 3,500 PUT/COPY/POST/DELETE and 5,500 GET/HEAD requests per second per partitioned prefix, with no limit on the number of prefixes (AWS S3 performance docs, as of 2026-11).
+The documented steady-state budget is at least 3,500 PUT/COPY/POST/DELETE and 11,000 GET/HEAD requests per second per partitioned prefix (Amazon S3 User Guide, as of 2026-12), with no limit on the number of prefixes (AWS S3 performance docs, as of 2026-11).
 
-The 2018-07-17 update that raised these numbers also removed the old advice to randomize key prefixes for performance, and said logical or sequential naming no longer has performance implications ([AWS What's New, 2018-07](https://aws.amazon.com/about-aws/whats-new/2018/07/amazon-s3-announces-increased-request-rate-performance/)).
+AWS has since doubled the documented read figure from 5,500 to 11,000 GET/HEAD requests per second (Amazon S3 User Guide, as of 2026-12).
+
+The 2018-07-17 update that raised the limits to 3,500 and 5,500 also removed the old advice to randomize key prefixes for performance, and said logical or sequential naming no longer has performance implications ([AWS What's New, 2018-07](https://aws.amazon.com/about-aws/whats-new/2018/07/amazon-s3-announces-increased-request-rate-performance/)).
 
 Several consequences of the mechanism are not in the getting-started guides.
 
@@ -366,7 +368,7 @@ That last point follows from the session model and the documented 5-minute crede
 | Strong read-after-write consistency for objects and LIST | Announced 2020-12-01, automatic, no added cost | AWS What's New 2020-12; AWS S3 FAQ, as of 2026-11 |
 | Witness state | In-memory, minimal, scale-out fleet | All Things Distributed 2021-04, verified 2026-11 |
 | Conditional writes | `If-None-Match` 2024-08, `If-Match` 2024-11, conditional copy 2025-10 | AWS What's New posts, as of 2026-11 |
-| Per partitioned prefix | >= 3,500 writes/s and >= 5,500 reads/s | AWS S3 performance docs, as of 2026-11 |
+| Per partitioned prefix | >= 3,500 writes/s and >= 11,000 reads/s | Amazon S3 User Guide, as of 2026-12 |
 | Number of prefixes per bucket | Unlimited | AWS S3 performance docs, as of 2026-11 |
 | Express directory bucket request rate | Up to 2,000,000 GET/s and 200,000 PUT/s per bucket | AWS S3 Express performance docs, as of 2026-11 |
 | Max object size | 50 TB since 2025-12 (5 TB before); the multipart limits give exactly 48.8 TiB, about 53.7 TB; a single GET above 5 TB is rejected, so use ranged or part GETs | AWS What's New 2025-12; AWS multipart limits docs and S3 user guide, as of 2026-11 |
@@ -678,9 +680,9 @@ The input data path is covered in more depth in [[17-Cloud-AI-Engineering/Volume
 
 Step 1, bandwidth: 20,000 x 150 KB = 3.0 GB/s aggregate, which is easy for S3 and a few dozen instances' NICs.
 
-Step 2, request rate with one object per sample: 20,000 GET/s divided by 5,500 per partition is 3.6, so you need at least 4 warm partitions.
+Step 2, request rate with one object per sample: 20,000 GET/s divided by 11,000 per partition is 1.8, so you need at least 2 warm partitions.
 
-Design for 2x headroom by spreading keys over at least 8 high-cardinality leading prefixes, and pre-warm them by ramping traffic before the job starts.
+Design for 2x headroom by spreading keys over at least 4 high-cardinality leading prefixes, and pre-warm them by ramping traffic before the job starts.
 
 Step 3, request cost on S3 Standard: 20,000 x 86,400 = 1.728 billion GETs/day, which is 1.728e9 / 1,000 x $0.0004 = $691/day.
 
@@ -844,7 +846,7 @@ You must serve 120,000 GET/s of 50 KB feature files from S3 Standard to an infer
 
 #### Model Answer
 
-The per-partition budget is about 5,500 GET/s, so 120,000 / 5,500 = 21.8 means at least 22 warm partitions, and I would plan for about 40 for headroom and uneven load.
+The per-partition budget is about 11,000 GET/s, so 120,000 / 11,000 = 10.9 means at least 11 warm partitions, and I would plan for about 20 for headroom and uneven load.
 
 I would put a high-cardinality token early in the key, such as two hex characters of a hash of the entity ID (256 leading prefixes), so S3 has natural split points across the whole key space.
 

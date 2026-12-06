@@ -100,9 +100,9 @@ Object stores and key-value stores do not hold a fixed limit.
 They hold a number of partitions multiplied by a per-partition rate, and the partition count follows load with a lag.
 For S3, the documentation states 
 
-your application can achieve at least 3,500 PUT/COPY/POST/DELETE or 5,500 GET/HEAD requests per second per partitioned prefix
+Amazon S3 supports at least 3,500 PUT/COPY/POST/DELETE or 11,000 GET/HEAD requests per second per partitioned prefix
 
- (AWS docs, as of 2026-11).
+ (Amazon S3 User Guide, as of 2026-12).
 The same documentation adds that 
 
 Amazon S3 automatically scales in response to sustained new request rates
@@ -171,7 +171,7 @@ The Pod range size is immutable after creation, though discontiguous multi-Pod C
 
 | Service | Limit | Value | Type | Status | Source |
 |---|---|---|---|---|---|
-| S3 general purpose | Request rate per partitioned prefix | At least 3,500 write-class and 5,500 read-class requests/s | Scaling | V | [AWS docs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html), as of 2026-11 |
+| S3 general purpose | Request rate per partitioned prefix | At least 3,500 write-class and 11,000 read-class requests/s | Scaling | V | [Amazon S3 User Guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html), as of 2026-12 |
 | S3 general purpose | Prefixes per bucket | No limit | Hard (none) | V | AWS docs, as of 2026-11 |
 | S3 general purpose | Scaling trigger | Sustained new request rate, with temporary 503s until scaling completes | Scaling | V | [AWS design patterns](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance-design-patterns.html), as of 2026-11 |
 | S3 Express One Zone | Transactions per directory bucket | Up to 2 million TPS, independent of directory count | Scaling | V | [AWS S3 FAQ](https://aws.amazon.com/s3/faqs/), as of 2026-11 |
@@ -302,7 +302,7 @@ Output from running these functions with the inputs below on 2026-11-01:
 | AWS NAT | 3,000 new conn/s, 30 s lifetime, one destination | 90,000 concurrent, so at least 2 IPs (each IPv4 address adds 55,000 per destination, AWS docs, as of 2026-11) |
 | Cloud NAT | 500 VMs at 1,024 ports each | 8 external IPs; 1,008 VMs per IP at 64 ports |
 | DynamoDB | 25,000 WCU and 30,000 RCU evenly spread | At least 25 partitions |
-| S3 | 50,000 GET/s at 5,500 per prefix | At least 10 prefixes, assuming the guideline is the operating point |
+| S3 | 50,000 GET/s at 11,000 per prefix | At least 5 prefixes, assuming the guideline is the operating point |
 | LLM gateway | 1,000,000 TPM (hypothetical), 3,000 in, 500 out, burndown 5, `max_tokens` 4,096 | Admission bound 140.9 RPM versus settlement bound 181.8 RPM, so 140.9 binds |
 | LLM gateway tuned | Same, `max_tokens` 800 | Admission 263.2 RPM, so the settlement bound of 181.8 RPM binds, a 29 percent gain |
 | Cloud Storage ramp | 5,000 to 80,000 reads/s, doubling every 20 min | 4 doublings, so about 80 minutes |
@@ -358,9 +358,9 @@ Further mechanics in [[17-Cloud-AI-Engineering/Volume_07_Reliability_and_SRE/Cha
 ### Q1 (L5): A training job's data loaders hit S3 and fail with 503 SlowDown at job start.
 
 Model answer: The first question is whether the rate is sustained or a step.
-S3 documents that an application can achieve at least 3,500 write-class and 5,500 read-class requests per second per partitioned prefix and scales in response to sustained rates (AWS docs, as of 2026-11).
+S3 documents that an application can achieve at least 3,500 write-class and 11,000 read-class requests per second per partitioned prefix and scales in response to sustained rates (Amazon S3 User Guide, as of 2026-12).
 A thousand workers all requesting the first shard at t=0 is a step from near zero, so the partition topology lags, and SlowDown is the designed signal.
-Fixes in order of cost: stagger worker start with random delay, retry with full jitter and a retry budget, spread shards over several prefixes (50,000 GET/s needs at least 10 prefixes at the guideline rate), use ranged GETs of larger sizes to cut request count, and cache hot shards on local NVMe.
+Fixes in order of cost: stagger worker start with random delay, retry with full jitter and a retry budget, spread shards over several prefixes (50,000 GET/s needs at least 5 prefixes at the guideline rate), use ranged GETs of larger sizes to cut request count, and cache hot shards on local NVMe.
 For repeated checkpoint or shard access with tight latency, S3 Express One Zone documents up to 2 million TPS per directory bucket, at the cost of single-AZ placement (AWS FAQ, as of 2026-11).
 Follow-up: How do you prove the fix without waiting for a production job?
 Expected: a ramped synthetic load test against a prefix set, with the 503 rate per minute as the pass criterion and a comparison of step versus ramp starts.

@@ -17,7 +17,7 @@ sources:
 Amazon Simple Storage Service (Amazon S3) is a massively scalable, distributed object storage system engineered for 99.999999999% (11 9's) durability and near-infinite capacity.
 Unlike file systems with hierarchical directory trees or block storage with raw disk sectors, S3 operates on a flat namespace where immutable Objects (payload + metadata) are referenced by unique string Keys within Buckets.
 Since December 2020, S3 guarantees strong read-after-write consistency across all AWS regions for PUT, LIST, and DELETE operations without performance degradation.
-Scalability is driven by automated prefix partitioning: every distinct partition prefix scales independently to support at least 3,500 write requests per second and 5,500 read requests per second.
+Scalability is driven by automated prefix partitioning: every distinct partition prefix scales independently to support at least 3,500 write requests per second and 11,000 read requests per second.
 High durability is achieved through multi-Availability Zone (AZ) erasure coding and continuous background data validation scrubbing.
 
 ## Mental Model
@@ -30,7 +30,7 @@ graph TD
     
     subgraph MetadataSubsystem["Metadata & Consistency Subsystem"]
         MetaIndex["Distributed Key-Value Index (Strong Read-After-Write Consistency)"]
-        PrefixPart["Prefix Partition Manager (3.5k Write / 5.5k Read per prefix)"]
+        PrefixPart["Prefix Partition Manager (3.5k Write / 11k Read per prefix)"]
     end
     
     subgraph BlobStorageSubsystem["Blob Storage Engine (Storage Nodes)"]
@@ -77,9 +77,10 @@ S3 scales request throughput automatically based on partition prefixes.
 A prefix is the string sequence between the bucket name and the object name (e.g., in `my-bucket/orders/cust1/file.csv`, the prefix is `orders/cust1/`):
 - **Base Request Limits**: Each partitioned prefix supports at least:
   - 3,500 `PUT` / `POST` / `DELETE` requests per second.
-  - 5,500 `GET` / `HEAD` requests per second.
+  - 11,000 `GET` / `HEAD` requests per second (Amazon S3 User Guide, checked 2026-12-06).
+  - AWS doubled the documented read figure from the earlier 5,500 `GET` / `HEAD` requests per second.
 - **Automated Partition Splitting**: S3 continuously monitors request patterns. When traffic against a prefix approaches capacity limits, S3 automatically splits the prefix key range across multiple internal storage partitions without client disruption.
-- **Horizontal Throughput Multiplication**: By distributing workloads across 10 distinct prefixes (`orders/p1/`, `orders/p2/`, ... `orders/p10/`), an application can achieve 55,000 read requests per second and 35,000 write requests per second across a single bucket.
+- **Horizontal Throughput Multiplication**: By distributing workloads across 10 distinct prefixes (`orders/p1/`, `orders/p2/`, ... `orders/p10/`), an application can achieve 110,000 read requests per second and 35,000 write requests per second across a single bucket.
 
 ### 4. Multipart Uploads Architecture
 For objects larger than 100MB, and mandatory for objects larger than 5GB, applications utilize the Multipart Upload API:
@@ -135,7 +136,7 @@ S3 provides multi-layered access authorization:
 - *Mitigation*: Create an S3 Bucket Lifecycle Rule with `AbortIncompleteMultipartUpload` configured to purge incomplete parts after 3 or 7 days.
 
 ### 2. Prefix Rate Limit 503 Slow Down Errors
-- *Root Cause*: Application traffic bursts to >3,500 writes/sec or >5,500 reads/sec against a single prefix before S3's automated partition splitter can detect and split the prefix. S3 returns HTTP `503 Slow Down`.
+- *Root Cause*: Application traffic bursts to >3,500 writes/sec or >11,000 reads/sec against a single prefix before S3's automated partition splitter can detect and split the prefix. S3 returns HTTP `503 Slow Down`.
 - *Mitigation*: Implement client-side exponential backoff and jitter; design keys with hash prefixes (e.g., `bucket/<hex_hash>/<entity_id>/`) to proactively spread high-throughput ingestion across multiple prefixes.
 
 ### 3. Accidental Bulk Deletion or Ransomware Overwrite
@@ -505,11 +506,11 @@ An application distributing reads and writes across $P$ distinct partition prefi
 
 $$\text{MaxWriteThroughput} = P \times 3,500 \text{ operations/sec}$$
 
-$$\text{MaxReadThroughput} = P \times 5,500 \text{ operations/sec}$$
+$$\text{MaxReadThroughput} = P \times 11,000 \text{ operations/sec}$$
 
 For an application utilizing $P = 20$ partitioned prefixes:
 - Max Write: $20 \times 3,500 = 70,000\text{ writes/sec}$.
-- Max Read: $20 \times 5,500 = 110,000\text{ reads/sec}$.
+- Max Read: $20 \times 11,000 = 220,000\text{ reads/sec}$.
 
 ### 2. S3 Storage Cost Estimation Math
 Given 500 Terabytes of total data stored in US-East-1:
@@ -544,7 +545,7 @@ Dropbox operated on Amazon S3 for years before building its own custom distribut
 > How does S3 partition prefixes to achieve horizontal scaling, and how should an engineer design object key hierarchies to maximize throughput?
 
 > [!success]- Answer
-> In Amazon S3, request rates are governed by internal partition prefixes, with each prefix supporting at least 3,500 write requests per second and 5,500 read requests per second. Under the hood, S3 manages a B-tree-like index of keys. When traffic against a prefix increases, S3 automatically splits the prefix into sub-partitions. Historically, engineers had to prepend randomized MD5 hashes to keys (e.g., `s3://bucket/a7b2-orders/`) to force S3 to distribute keys across different internal partitions. Modern S3 automatically detects high traffic and splits prefixes. However, engineers should still structure high-throughput applications to avoid concentrating all traffic on a single static path. By partitioning keys across logical dimensions (e.g., `orders/region_us/`, `orders/region_eu/` or using date-hour buckets), an application automatically scales across multiple S3 prefixes, multiplying aggregate cluster throughput linearly.
+> In Amazon S3, request rates are governed by internal partition prefixes, with each prefix supporting at least 3,500 write requests per second and 11,000 read requests per second. Under the hood, S3 manages a B-tree-like index of keys. When traffic against a prefix increases, S3 automatically splits the prefix into sub-partitions. Historically, engineers had to prepend randomized MD5 hashes to keys (e.g., `s3://bucket/a7b2-orders/`) to force S3 to distribute keys across different internal partitions. Modern S3 automatically detects high traffic and splits prefixes. However, engineers should still structure high-throughput applications to avoid concentrating all traffic on a single static path. By partitioning keys across logical dimensions (e.g., `orders/region_us/`, `orders/region_eu/` or using date-hour buckets), an application automatically scales across multiple S3 prefixes, multiplying aggregate cluster throughput linearly.
 
 > [!question]
 > Explain how Multipart Upload works in S3. Why is it mandatory for files larger than 5GB, and what operational risk occurs if failed multipart uploads are not cleaned up?

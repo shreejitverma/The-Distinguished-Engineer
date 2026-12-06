@@ -248,7 +248,7 @@ A fleet scheduler can do the same thing by preferring nodes whose NVMe already h
 | Hyperdisk ML size range | 4 GiB to 64 TiB | [Compute Engine docs, as of 2026-10](https://docs.cloud.google.com/compute/docs/disks/add-hyperdisk) |
 | GKE secondary boot disk minimum version | COS 1.30.1-gke.1329000, Ubuntu 1.35.0-gke.1403000 | [GKE docs, as of 2026-10](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/data-container-image-preloading) |
 | HPA default sync period and scale-down stabilization | 15 s and 300 s | Kubernetes upstream defaults (stable) |
-| S3 request rate per partitioned prefix | at least 5,500 GET/HEAD per second (3,500 PUT/COPY/POST/DELETE) | [S3 docs, as of 2026-10](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html) |
+| S3 request rate per partitioned prefix | at least 11,000 GET/HEAD per second (3,500 PUT/COPY/POST/DELETE) | [Amazon S3 User Guide, as of 2026-12](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html) |
 | p5.48xlarge On-Demand, us-east-1, Linux | about USD 55.04 per hour, after AWS's June 2025 P5 On-Demand cut of 44 percent | third-party trackers ([Holori](https://calculator.holori.com/aws/ec2/p5.48xlarge/us-east-1)) and the [AWS price-cut announcement](https://aws.amazon.com/blogs/aws/announcing-up-to-45-price-reduction-for-amazon-ec2-nvidia-gpu-accelerated-instances/), as of 2026-10; confirm with the Pricing API |
 
 The two Hyperdisk ML throughput figures above differ: the Compute Engine page quotes 2 TiB/s per volume, while the GKE page quotes 1.2 TiB/s across 2,500 nodes.
@@ -610,7 +610,7 @@ In that case you are choosing between pre-positioned capacity and deliberate loa
 
 A region-level failover that starts 300 replicas of a 64 GiB model at once has to move 18.75 TiB.
 To do that in 120 s, the fleet needs about 160 GiB/s of aggregate read throughput.
-With 8 MiB chunks that is 2,457,600 GETs in 120 s, about 20,480 GET/s, roughly 4x the documented baseline of 5,500 GET/HEAD per second per partitioned prefix ([S3 docs, as of 2026-10](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html)), which leads to `503 SlowDown` and retry amplification.
+With 8 MiB chunks that is 2,457,600 GETs in 120 s, about 20,480 GET/s, roughly 1.9x the documented baseline of 11,000 GET/HEAD per second per partitioned prefix ([Amazon S3 User Guide, as of 2026-12](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html)), which leads to `503 SlowDown` and retry amplification.
 With 4 GiB chunks the same transfer is 4,800 GETs total, so chunk size is also a request-rate control.
 Spread weights across multiple prefixes, add jitter to replica start times, and use exponential backoff with full jitter (see [[17-Cloud-AI-Engineering/Volume_07_Reliability_and_SRE/Chapter_03_Resilient_Communication_Retries_Jitter_and_Circuit_Breakers|Resilient Communication: Retries, Jitter, and Circuit Breakers]]).
 

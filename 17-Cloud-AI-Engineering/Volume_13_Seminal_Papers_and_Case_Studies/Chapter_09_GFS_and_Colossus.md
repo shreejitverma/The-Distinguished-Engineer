@@ -317,7 +317,7 @@ The pricing page lists "Refresh Read Access Handle" and "Refresh Write Access Ha
 | GCS writes to same object name | 1 per second | Cloud Storage quotas, as of 2026-11 |
 | GCS compose fan-in | 32 source objects per request | Cloud Storage quotas, as of 2026-11 |
 | GCS Standard regional storage list price | $0.000027397/GiB-hour, about $0.020/GiB-month (us-central1) | Cloud Storage pricing, as of 2026-11 |
-| S3 per-prefix request baseline | at least 3,500 writes/s, 5,500 reads/s per partitioned prefix | AWS S3 docs, as of 2026-11 |
+| S3 per-prefix request baseline | at least 3,500 writes/s, 11,000 reads/s per partitioned prefix | Amazon S3 User Guide, as of 2026-12 |
 
 ## AWS vs GCP Mechanism Parity
 
@@ -331,7 +331,7 @@ The pricing page lists "Refresh Read Access Handle" and "Refresh Write Access Ha
 | Zonal low-latency tier | Rapid Bucket: zonal, stateful gRPC streams, appendable objects (GA 2026-03) | S3 Express One Zone directory buckets with session auth via CreateSession | Both amortize authorization per session; Rapid does it per stream, S3 Express per session token that expires after 5 minutes ([AWS CreateSession docs, as of 2026-11](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateSession.html)) |
 | Appends | Native appendable objects in zonal buckets; compose (32 sources) elsewhere | Appends supported in S3 Express One Zone through `PutObject` with `x-amz-write-offset-bytes`, up to 5 GB per request and 10,000 parts per object ([AWS docs, as of 2026-11](https://docs.aws.amazon.com/AmazonS3/latest/userguide/directory-buckets-objects-append.html)); S3 general purpose is immutable | Neither offers GFS multi-writer record append; single writer per handle or CAS |
 | Read caching | Colossus SSD placement internally; Rapid Cache (formerly Anywhere Cache) for existing buckets | No cache behind the S3 API itself; [S3 Files](https://aws.amazon.com/about-aws/whats-new/2026/04/amazon-s3-files/) (GA 2026-04) caches active data behind an NFS file system interface; also FSx for Lustre or client caches | GCP offers a managed zonal cache behind the Cloud Storage API over regional and multi-region buckets; the AWS managed cache needs file system access |
-| Request scaling | Per-bucket key-index autoscaling from ~1k/5k ops/s; ramp by doubling per 20 min | Per-prefix partition autoscaling, at least 3,500 writes/s and 5,500 reads/s per prefix (AWS docs, as of 2026-11) | GCS hotspots on key ranges; S3 on prefixes; both punish sequential key names |
+| Request scaling | Per-bucket key-index autoscaling from ~1k/5k ops/s; ramp by doubling per 20 min | Per-prefix partition autoscaling, at least 3,500 writes/s and 11,000 reads/s per prefix (Amazon S3 User Guide, as of 2026-12) | GCS hotspots on key ranges; S3 on prefixes; both punish sequential key names |
 | Block storage substrate | Hyperdisk and Persistent Disk built on Colossus ([Compute Engine docs, as of 2026-11](https://docs.cloud.google.com/compute/docs/disks/persistent-disks)) | EBS on dedicated storage servers with Physalia configuration consensus | GCP block storage shares the filesystem substrate with object storage; EBS is a separate stack |
 | Failure domain | Colossus is zonal; cross-zone durability is implemented by the layered service | S3 Standard stores across multiple AZs; S3 Express One Zone is single-AZ | Zonal tiers on both clouds trade zone-loss survival for latency |
 
