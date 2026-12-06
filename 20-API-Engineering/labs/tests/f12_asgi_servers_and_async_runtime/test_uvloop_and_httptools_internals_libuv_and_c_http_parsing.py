@@ -16,6 +16,9 @@ from api_labs.f12_asgi_servers_and_async_runtime.c_http_framing import (
     benchmark_parser_throughput,
 )
 
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = pytest.mark.serial
+
 
 @pytest.mark.unit
 def test_httptools_chunk_boundary_header_stitching() -> None:

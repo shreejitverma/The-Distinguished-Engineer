@@ -21,6 +21,7 @@ from api_labs.f12_asgi_servers_and_async_runtime.loop_lag_monitor import (
     BLOCK_SECONDS,
     DEFAULT_BLOCK_THRESHOLD,
     BlockingEvent,
+    LoopHealth,
     StackFrame,
     build_app,
     capture_slow_callback_warnings,
@@ -37,15 +38,45 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = pytest.mark.serial
+
 STALL = 0.200
+HANG_GUARD_S = 30.0
 LOOPS: dict[str, Callable[[], asyncio.AbstractEventLoop] | None] = {
     "asyncio": None,
     "uvloop": uvloop.new_event_loop,
 }
 
 
-def _block_here(seconds: float) -> None:
-    time.sleep(seconds)  # the line the watchdog must name
+def _block_here(at_least: float, until: Callable[[float], bool]) -> tuple[float, float]:
+    """Block the loop thread for at least ``at_least`` seconds and until ``until(start)``.
+
+    A fixed ``time.sleep`` raced the observers: on a CPU-starved host the watchdog
+    thread or faulthandler's C thread can be kept off the CPU for the whole stall, and
+    report it late or not at all. Blocking until the observer has reported makes the
+    capture happen inside this function on every host; the hang guard turns a broken
+    observer into a failure instead of a hung suite.
+    """
+    start = time.monotonic()
+    while True:
+        time.sleep(0.005)  # the line the watchdog must name
+        now = time.monotonic()
+        if now - start >= at_least and until(start):
+            return start, now
+        if now - start > HANG_GUARD_S:
+            raise AssertionError("the observer never reported the stall")
+
+
+def _reported(health: LoopHealth) -> Callable[[float], bool]:
+    """``until`` for ``_block_here``: the watchdog has captured a stall noticed after it began."""
+    return lambda start: any(e.noticed_at > start for e in health.watchdog.events())
+
+
+def _during(health: LoopHealth, window: tuple[float, float]) -> list[BlockingEvent]:
+    """Events the watchdog noticed inside ``window``; anything else is not this stall."""
+    start, end = window
+    return [e for e in health.watchdog.events() if start < e.noticed_at <= end]
 
 
 def _slow_steps(
@@ -62,6 +93,15 @@ def _slow_steps(
         loop_factory=loop_factory,
     )
     return [m for m in messages if "coro=<step_that_blocks()" in m]
+
+
+async def _fresh_heartbeat(health: LoopHealth) -> None:
+    """Return right after the canary beats, so the next stall starts on an unreported beat."""
+    seen = health.monitor.last_beat()
+    while True:
+        await asyncio.sleep(0)
+        if health.monitor.last_beat() != seen:
+            return
 
 
 def _client() -> httpx.AsyncClient:
@@ -131,22 +171,29 @@ def test_a_capture_parked_in_select_is_a_wakeup_delay_not_blocking_code() -> Non
     loop_frames = (StackFrame("base_events.py", 1, "_run_once"),)
     parked = BlockingEvent(0.06, (*loop_frames, StackFrame("/x/selectors.py", 548, "select")))
     busy = BlockingEvent(0.06, (*loop_frames, StackFrame("/app/views.py", 7, "select")))
+    between = BlockingEvent(0.06, (StackFrame("/py/asyncio/base_events.py", 2041, "_run_once"),))
     assert parked.parked_in_selector
     assert not busy.parked_in_selector  # same name, user code: still blocking
     assert not BlockingEvent(0.06, ()).parked_in_selector
+    assert between.between_callbacks  # descheduled inside the loop itself
+    assert parked.no_application_frame
+    assert between.no_application_frame
+    assert not busy.no_application_frame
+    assert not BlockingEvent(0.06, ()).no_application_frame
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_watchdog_names_the_blocking_line_while_it_blocks() -> None:
     async with monitor_event_loop() as health:
-        await asyncio.sleep(0.05)
-        _block_here(STALL)
+        await _fresh_heartbeat(health)
+        window = _block_here(STALL, _reported(health))
         await asyncio.sleep(0.05)
     assert health.max_lag() >= STALL - DEFAULT_BLOCK_THRESHOLD
-    (event,) = health.blocking_events()
+    (event,) = _during(health, window)  # one capture per stall, taken while it lasted
+    assert event in health.blocking_events()
     assert event.innermost.function == "_block_here"
-    assert DEFAULT_BLOCK_THRESHOLD <= event.stalled_for < STALL
+    assert event.stalled_for >= DEFAULT_BLOCK_THRESHOLD
     assert "_run_once" in [frame.function for frame in event.stack]
 
 
@@ -162,12 +209,14 @@ async def test_idle_loop_reports_nothing() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_watchdog_reports_each_stall_once() -> None:
+    windows: list[tuple[float, float]] = []
     async with monitor_event_loop() as health:
         for _ in range(2):
-            await asyncio.sleep(0.05)
-            _block_here(STALL)
+            await _fresh_heartbeat(health)
+            windows.append(_block_here(STALL, _reported(health)))
         await asyncio.sleep(0.05)
-    assert [e.innermost.function for e in health.blocking_events()] == ["_block_here"] * 2
+    per_stall = [[e.innermost.function for e in _during(health, w)] for w in windows]
+    assert per_stall == [["_block_here"], ["_block_here"]]
 
 
 @pytest.mark.unit
@@ -178,8 +227,8 @@ async def test_blocking_async_endpoint_is_caught_with_its_stack() -> None:
         response = await client.get("/block")
         await asyncio.sleep(0.05)
     assert response.text == "blocked the loop"
-    (event,) = health.blocking_events()
-    assert event.innermost.function == "blocking_endpoint"
+    named = [e.innermost.function for e in health.blocking_events()]
+    assert named.count("blocking_endpoint") == 1  # one capture, inside the endpoint
     assert health.max_lag() >= BLOCK_SECONDS - DEFAULT_BLOCK_THRESHOLD
 
 
@@ -223,7 +272,8 @@ async def test_faulthandler_switch_dumps_the_blocked_stack(tmp_path: Path) -> No
                 faulthandler_dead_mans_switch(sink, dump_after=0.100, interval=0.010)
             )
             await asyncio.sleep(0.03)
-            _block_here(stall)
+            if stall:
+                _block_here(stall, lambda _start: path.stat().st_size > 0)  # until dumped
             await asyncio.sleep(0.03)
             switch.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -243,32 +293,38 @@ async def test_a_c_call_that_never_yields_defeats_the_python_watchdog_not_faulth
     tmp_path: Path,
 ) -> None:
     lines, first = inspect.getsourcelines(hold_the_gil_in_c)
-    c_line = first + next(i for i, ln in enumerate(lines) if "sum(range" in ln)
+    c_line = first + next(i for i, ln in enumerate(lines) if "map(invoke, steps)" in ln)
     path = tmp_path / "dump.txt"
     with path.open("w+") as sink:
         switch = asyncio.create_task(
             faulthandler_dead_mans_switch(sink, dump_after=0.100, interval=0.010)
         )
         async with monitor_event_loop() as health:
-            await asyncio.sleep(0.05)
-            began = time.monotonic()
-            hold_the_gil_in_c()
-            c_call = time.monotonic() - began
+            await _fresh_heartbeat(health)
+            began, ended = hold_the_gil_in_c()  # both clock readings are taken in C
             await asyncio.sleep(0.05)
         switch.cancel()
         with pytest.raises(asyncio.CancelledError):
             await switch
+    c_call = ended - began
     assert c_call > 2 * DEFAULT_BLOCK_THRESHOLD
     assert f"line {c_line} in hold_the_gil_in_c" in path.read_text()  # C thread sees inside
-    event = health.watchdog.events()[0]
+    events = health.watchdog.events()
+    during = [e for e in events if began < e.noticed_at < ended]
     if gil_enabled():
-        assert event.stalled_for >= c_call  # the watchdog could not run until the call ended
-        assert event.capture_seconds < DEFAULT_BLOCK_THRESHOLD
+        # The watchdog thread needs the GIL to read its clock, and the loop thread holds it
+        # from `began` to `ended`, so nothing is noticed during the call; the first report
+        # comes after it and spans it, because no heartbeat could happen in between.
+        assert during == []
+        after = [e for e in events if e.noticed_at > ended]
+        assert after
+        assert after[0].stalled_for >= c_call
     else:
         # Noticed on time, but sys._current_frames() stops the world, and that waits
         # for the C call to reach a safe point, so the snapshot itself blocks.
-        assert event.stalled_for < c_call
-        assert event.capture_seconds > DEFAULT_BLOCK_THRESHOLD
+        assert during
+        assert during[0].stalled_for < c_call
+        assert during[0].capture_seconds > DEFAULT_BLOCK_THRESHOLD
 
 
 @pytest.mark.unit

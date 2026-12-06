@@ -236,6 +236,7 @@ What the tests pin down, and what each would catch if the mechanism were absent:
 - `held` with three parked requests and a pool of 3: `checked_out_when_called == [1, 2, 3]` and `probe.checked_out == 3`; if the handler committed before the call the samples would be `[0, 0, 0]`.
 - Starvation: `GET /orders/10` waits at least 0.15 s (it queued for `pool_timeout=0.2`), returns `503` with `Retry-After: 1`, while `GET /healthz` returns `200`; after the gate opens the same `GET` returns `200`.
 - `split` with nine parked requests on a pool of 3: nine calls in flight, `checked_out_when_called == [0] * 9`, a fast read succeeds, and the visible side effect is the `charging` state.
+  When the gate opens, the nine finishing transactions queue for three connections, so only the tests about the timeout itself set a short `pool_timeout` (0.2 s or 0.1 s); the others use 30 s, because each finishing transaction commits, a SQLite commit on Linux is a real `fsync`, and on a loaded Linux host (about 0.5 s per commit in the Ubuntu 24.04 replica) some of the nine waited longer than 0.2 s and failed with `503`.
 - Failure semantics differ: after an upstream `502`, the held order is back to `new` (rolled back) and the split order is `charge_failed`.
 - A session that has run no statement owns no connection: `probe.checkouts == 0` during six parked calls.
 - A deadline of 0.05 s turns an unanswered call into `504` and the connection returns (`checked_out == 0`, `in_flight == 0`).

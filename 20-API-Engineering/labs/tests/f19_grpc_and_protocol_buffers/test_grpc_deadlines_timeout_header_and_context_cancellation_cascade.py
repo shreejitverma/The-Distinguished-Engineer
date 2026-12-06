@@ -25,6 +25,9 @@ from api_labs.f19_grpc_and_protocol_buffers.grpc_deadlines import (
     parse_timeout,
 )
 
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = pytest.mark.serial
+
 SETTLE_LIMIT = 3.0
 
 
@@ -313,8 +316,8 @@ async def test_a_call_that_fits_the_budget_completes() -> None:
 @pytest.mark.socket
 @pytest.mark.asyncio
 async def test_downstream_error_escaping_the_handler_becomes_unknown() -> None:
-    async with ChainLab(Propagation.RAW_ERROR, stall=0.2, reserve=0.03) as lab:
-        error = await fail_with(lab, 0.1)
+    async with ChainLab(Propagation.RAW_ERROR, stall=2.0, reserve=0.5) as lab:
+        error = await fail_with(lab, 1.0)  # hop 2 times out 0.5 s before the client does
         assert error.code() == grpc.StatusCode.UNKNOWN
         assert "AioRpcError" in (error.details() or "")
         assert await settled(lab.hop1) == "downstream-error"
@@ -324,8 +327,8 @@ async def test_downstream_error_escaping_the_handler_becomes_unknown() -> None:
 @pytest.mark.socket
 @pytest.mark.asyncio
 async def test_mapping_the_downstream_status_preserves_deadline_exceeded() -> None:
-    async with ChainLab(Propagation.MAPPED_ERROR, stall=0.2, reserve=0.03) as lab:
-        error = await fail_with(lab, 0.1)
+    async with ChainLab(Propagation.MAPPED_ERROR, stall=2.0, reserve=0.5) as lab:
+        error = await fail_with(lab, 1.0)  # hop 2 times out 0.5 s before the client does
         assert error.code() == grpc.StatusCode.DEADLINE_EXCEEDED
         assert (error.details() or "").startswith("downstream: ")
         assert await settled(lab.hop2) == "cancelled"

@@ -40,6 +40,19 @@ WRR_BLACKOUT_S: Final = 10.0  # weighted_round_robin.h blackout_period_
 WRR_ERROR_UTILIZATION_PENALTY: Final = 1.0  # weighted_round_robin.h error_utilization_penalty_
 REGISTERED_POLICIES: Final = frozenset({"pick_first", "round_robin", "weighted_round_robin"})
 WHO_METHOD: Final = "/lab.Who/Who"
+# Channels in one process share subchannels through the global subchannel pool (keyed by address
+# and channel args), so a new pick_first channel adopts a subchannel another channel left READY
+# and can start on b1 instead of b0. A local pool gives each channel its own subchannels, so one
+# channel behaves like one client process (channel_arg_names.h, GRPC_ARG_USE_LOCAL_SUBCHANNEL_POOL).
+OWN_SUBCHANNELS: Final = ("grpc.use_local_subchannel_pool", 1)
+# Every child state update makes round_robin build a new picker with a random start index
+# (round_robin.cc, RoundRobin::Picker), so a backend that keeps failing reconnects (1 s, 1.6 s, ...)
+# keeps reshuffling the picks of the survivors. A 60 s backoff leaves one IDLE, CONNECTING,
+# TRANSIENT_FAILURE sequence after a stop and then silence for the rest of a test.
+QUIET_RECONNECT: Final = (
+    ("grpc.initial_reconnect_backoff_ms", 60_000),
+    ("grpc.max_reconnect_backoff_ms", 60_000),
+)
 
 
 # --- connectivity state aggregation (round_robin.cc) -------------------------------------------
@@ -252,6 +265,7 @@ def wrr_usable_weight(
 # --- real grpc.aio harness (loopback sockets) --------------------------------------------------
 _grpc: Any = importlib.import_module("grpc")
 _aio: Any = importlib.import_module("grpc.aio")
+_cygrpc: Any = importlib.import_module("grpc._cython.cygrpc")  # channelz, as grpcio-channelz uses
 
 
 @dataclass(slots=True)
@@ -361,6 +375,23 @@ async def survive_call(channel: Any) -> str | None:
         if error.code() == _grpc.StatusCode.UNAVAILABLE:
             return None
         raise
+
+
+def subchannel_state(target: str, address: str) -> str | None:
+    """The channelz connectivity state of the subchannel for `address` under channel `target`.
+
+    `None` when no open channel with that target has a subchannel for that address.
+    """
+    top = json.loads(_cygrpc.channelz_get_top_channels(0))
+    for channel in top.get("channel", []):
+        if channel["data"].get("target") != target:
+            continue
+        for ref in channel.get("subchannelRef", []):
+            reply = json.loads(_cygrpc.channelz_get_subchannel(int(ref["subchannelId"])))
+            data = reply["subchannel"]["data"]
+            if data.get("target") == f"ipv4:{address}":
+                return str(data["state"]["state"])
+    return None
 
 
 def make_channel(target: str, options: Sequence[tuple[str, Any]] = ()) -> Any:

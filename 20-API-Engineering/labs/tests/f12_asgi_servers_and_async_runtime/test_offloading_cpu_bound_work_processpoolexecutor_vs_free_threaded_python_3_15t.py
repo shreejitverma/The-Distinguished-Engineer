@@ -39,6 +39,9 @@ from api_labs.f12_asgi_servers_and_async_runtime.cpu_offload import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = pytest.mark.serial
+
 SPIN_N = 3_000_000
 WORKERS = 4
 PAYLOAD = make_payload(2000)

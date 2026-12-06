@@ -533,7 +533,7 @@ def test_type_checker_rejects_calls_that_violate_the_contract(
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=300,  # a hang guard: mypy took over 30 s on a loaded host
     )
 
     assert result.stderr == ""

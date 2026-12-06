@@ -415,7 +415,7 @@ def measure_cold_start(route_count: int = 100) -> FrameworkColdStartMetrics:
 ```
 
 The test module checks that each framework routes head and tail paths correctly and that both DI engines resolve their chains.
-Excerpt: lines 1-29 and 54-82 of the test module, verbatim; the Starlette routing test, the Litestar DI test, and the FastAPI-versus-Litestar routing test are omitted here.
+Excerpt: lines 1-33 and 58-86 of the test module, verbatim; the Starlette routing test, the Litestar DI test, and the FastAPI-versus-Litestar routing test are omitted here.
 
 ```python
 """Unit tests for FastAPI architectural limits, cold-start cost, and Litestar/Starlette."""
@@ -438,7 +438,11 @@ from api_labs.f11_fastapi_internals_and_patterns.fastapi_architectural_limits im
 @pytest.mark.unit
 def test_cold_start_route_compilation_scaling() -> None:
     """Verify that route initialization completes across frameworks and Starlette is lowest cost."""
-    metrics = measure_cold_start(route_count=50)
+    # Five rounds, each timing all three frameworks back to back, and the best round per
+    # framework: one round let a burst of host load land on Starlette alone (31.6 ms
+    # against FastAPI's 14.1 ms on a loaded Linux host).
+    rounds = [measure_cold_start(route_count=50) for _ in range(5)]
+    metrics = rounds[0]
 
     assert metrics.route_count == 50
     assert metrics.starlette_init_ms > 0.0
@@ -446,7 +450,7 @@ def test_cold_start_route_compilation_scaling() -> None:
     assert metrics.litestar_init_ms > 0.0
     # Starlette performs zero signature inspection or Pydantic model compilation,
     # making its per-route instantiation substantially faster than FastAPI.
-    assert metrics.starlette_init_ms <= metrics.fastapi_init_ms
+    assert min(r.starlette_init_ms for r in rounds) <= min(r.fastapi_init_ms for r in rounds)
 
 
 @pytest.mark.unit

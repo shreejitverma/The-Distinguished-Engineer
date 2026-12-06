@@ -52,6 +52,7 @@ INTERNAL_KEY = b"internal-key-EXAMPLE-NOT-A-REAL-KEY"
 SIGNING_KEY = Ed25519PrivateKey.generate()
 ATTACKER_KEY = Ed25519PrivateKey.generate()
 GET_POST = frozenset({"GET", "POST"})
+NBF_IN_AN_HOUR = object()  # stands for "now + 3600 s" until the test runs
 
 
 def b64(data: bytes) -> str:
@@ -438,12 +439,16 @@ async def test_expiry_honours_leeway_exactly() -> None:
         ({"iss": None}, "MissingRequiredClaimError"),
         ({"sub": None}, "MissingRequiredClaimError"),
         ({"exp": None}, "MissingRequiredClaimError"),
-        ({"nbf": int(time.time()) + 3600}, "ImmatureSignatureError"),
+        ({"nbf": NBF_IN_AN_HOUR}, "ImmatureSignatureError"),
     ],
 )
 def test_claim_failures_are_rejected_for_the_specific_reason(
     claims: dict[str, object], reason: str
 ) -> None:
+    if claims.get("nbf") is NBF_IN_AN_HOUR:
+        # Resolved from the clock when the test runs, not when it is collected: a `nbf`
+        # taken at collection time is in the past once a long suite gets here an hour later.
+        claims = {**claims, "nbf": int(time.time()) + 3600}
     with pytest.raises(AuthError) as info:
         make_verifier().verify(encode_token(claims))
     assert info.value.status == 401

@@ -21,7 +21,7 @@ from pydantic import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from types import CodeType
 
 PRICE_COUNT = 100
@@ -152,6 +152,22 @@ def fail_fast_probe(items: list[object]) -> FailFastReport:
     errors_default, calls_default = run(collect_all)
     errors_ff, calls_ff = run(stop_first)
     return FailFastReport(errors_default, errors_ff, calls_default, calls_ff)
+
+
+def best_ns_per_call_interleaved(
+    fns: Sequence[Callable[[], object]], *, number: int, rounds: int
+) -> list[float]:
+    """`best_ns_per_call` for several functions, alternating them round by round.
+
+    Timing one function to the end and then the next lets a burst of host load land on
+    only one of them (an inverted 0.68x ratio was measured that way on a loaded host);
+    alternating exposes every function to the same conditions, so their ratio holds.
+    """
+    best = [float("inf")] * len(fns)
+    for _ in range(rounds):
+        for i, fn in enumerate(fns):
+            best[i] = min(best[i], best_ns_per_call(fn, number=number, repeat=1))
+    return best
 
 
 def best_ns_per_call(fn: Callable[[], object], *, number: int, repeat: int) -> float:

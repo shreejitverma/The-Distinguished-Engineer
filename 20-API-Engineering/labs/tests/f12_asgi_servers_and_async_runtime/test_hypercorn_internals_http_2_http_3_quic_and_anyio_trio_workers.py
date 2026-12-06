@@ -41,6 +41,9 @@ from api_labs.f12_asgi_servers_and_async_runtime.hypercorn_worker import (
     parse_quic_initial_header,
 )
 
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = pytest.mark.serial
+
 
 @pytest.mark.unit
 @pytest.mark.asyncio

@@ -355,6 +355,7 @@ FailFast list[int]                         40.96 us     1.0x
 ```
 
 The two timing tests (`test_python_item_validator_is_measurably_slower`, `test_fail_fast_is_measurably_faster_on_bulk_invalid_input`) assert only wide ratios (1.5x and 5x) against measured gaps of about 1.7x and 16x, so they catch a lost mechanism without failing on scheduler noise; the frame-count and call-count tests are the exact proofs.
+Both time their two variants with `best_ns_per_call_interleaved`, which alternates them round by round and keeps each one's best: timing one variant to the end and then the other let a burst of host load land on only one, and on a loaded Linux host that produced `0.68x` and `1.31x` for the per-item gap.
 
 ## Pitfalls
 

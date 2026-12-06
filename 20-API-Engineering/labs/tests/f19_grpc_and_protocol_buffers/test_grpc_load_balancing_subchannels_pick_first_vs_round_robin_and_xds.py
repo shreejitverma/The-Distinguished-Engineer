@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 
 from api_labs.f19_grpc_and_protocol_buffers.grpc_load_balancing import (
+    OWN_SUBCHANNELS,
+    QUIET_RECONNECT,
     Backoff,
     L4Proxy,
     State,
@@ -29,6 +31,7 @@ from api_labs.f19_grpc_and_protocol_buffers.grpc_load_balancing import (
     pick_from_lb_config,
     sample,
     start_backends,
+    subchannel_state,
     survive_call,
     warm_up,
     wrr_usable_weight,
@@ -269,10 +272,11 @@ async def test_pick_first_shuffle_address_list_spreads_clients_across_backends()
         plain: Counter[str] = Counter()
         shuffled: Counter[str] = Counter()
         shuffle_cfg = lb_service_config("pick_first", {"shuffleAddressList": True})
-        for _ in range(24):
-            async with make_channel(target) as channel:
+        for _ in range(24):  # each channel is its own client: no subchannel left READY by another
+            async with make_channel(target, [OWN_SUBCHANNELS]) as channel:
                 plain[await call_who(channel, wait_for_ready=True)] += 1
-            async with make_channel(target, [("grpc.service_config", shuffle_cfg)]) as channel:
+            options = [("grpc.service_config", shuffle_cfg), OWN_SUBCHANNELS]
+            async with make_channel(target, options) as channel:
                 shuffled[await call_who(channel, wait_for_ready=True)] += 1
     assert plain == {"b0": 24}
     assert len(shuffled) >= 2
@@ -283,10 +287,19 @@ async def test_pick_first_shuffle_address_list_spreads_clients_across_backends()
 async def test_round_robin_drops_a_stopped_backend_and_keeps_balancing_the_rest() -> None:
     async with start_backends(3) as backends:
         target = ipv4_target([b.address for b in backends])
-        options = [("grpc.service_config", lb_service_config("round_robin"))]
+        options = [
+            ("grpc.service_config", lb_service_config("round_robin")),
+            OWN_SUBCHANNELS,
+            *QUIET_RECONNECT,
+        ]
         async with make_channel(target, options) as channel:
             await warm_up(channel, set(NAMES))
             await backends[1].stop()
+
+            async def b1_failed() -> bool:
+                return subchannel_state(target, backends[1].address) == "TRANSIENT_FAILURE"
+
+            await eventually(b1_failed)  # the last state change the stop causes
 
             async def only_survivors() -> bool:
                 window = [await survive_call(channel) for _ in range(6)]
@@ -339,8 +352,8 @@ async def test_l4_proxy_balances_connections_so_many_clients_spread_but_each_sta
         port = await proxy.start()
         total: Counter[str] = Counter()
         try:
-            for _ in range(3):
-                async with make_channel(f"127.0.0.1:{port}") as channel:
+            for _ in range(3):  # three clients, so three connections, never a shared subchannel
+                async with make_channel(f"127.0.0.1:{port}", [OWN_SUBCHANNELS]) as channel:
                     total += await sample(channel, 10)
         finally:
             await proxy.stop()
@@ -351,7 +364,14 @@ async def test_l4_proxy_balances_connections_so_many_clients_spread_but_each_sta
 @pytest.mark.socket
 @pytest.mark.asyncio
 async def test_max_connection_age_makes_an_l4_balanced_client_move_between_backends() -> None:
-    age_options = [("grpc.max_connection_age_ms", 300), ("grpc.max_connection_age_grace_ms", 100)]
+    # The grace is how long an RPC already on the old connection may run after the GOAWAY before
+    # the server closes it with UNAVAILABLE "max connection age" (legacy_channel_idle_filter.cc).
+    # A 100 ms grace killed in-flight calls on a loaded host; the default is infinite, and 10 s
+    # still lets the GOAWAY move every new call to a fresh connection after 300 ms.
+    age_options = [
+        ("grpc.max_connection_age_ms", 300),
+        ("grpc.max_connection_age_grace_ms", 10_000),
+    ]
     async with start_backends(3, age_options) as aged:
         proxy = L4Proxy([b.port for b in aged])
         port = await proxy.start()

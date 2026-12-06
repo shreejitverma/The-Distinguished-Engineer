@@ -169,7 +169,9 @@ async def test_unstructured_gather_leaks_orphans() -> None:
         raise RuntimeError("Service failure")
 
     t1 = asyncio.create_task(faulty_task())
-    t2 = asyncio.create_task(unstructured_worker_leak(0.05, trace, "sibling"))
+    # The sibling outlives the 10 ms failure by 490 ms, a margin no observed host stall
+    # (at most 200 ms in a CPU-capped container) closes; a 40 ms margin did close.
+    t2 = asyncio.create_task(unstructured_worker_leak(0.5, trace, "sibling"))
 
     with pytest.raises(RuntimeError, match="Service failure"):
         await asyncio.gather(t1, t2, return_exceptions=False)
@@ -177,7 +179,7 @@ async def test_unstructured_gather_leaks_orphans() -> None:
     assert not t2.done()
     assert "sibling:done" not in trace
 
-    await asyncio.sleep(0.06)
+    await asyncio.wait_for(t2, timeout=30)  # the orphan runs on to completion, uncancelled
     assert t2.done()
     assert "sibling:done" in trace
 
@@ -190,7 +192,9 @@ async def test_structured_taskgroup_cancels_siblings_and_gathers_errors() -> Non
 
     async def execute_taskgroup() -> None:
         async with asyncio.TaskGroup() as tg:
-            tg.create_task(structured_worker_nursery(0.05, trace, "sibling"))
+            # Only cancellation can end the sibling's hour-long sleep: when both timers came
+            # due in one loop iteration on a stalled host, a 50 ms sibling finished first.
+            tg.create_task(structured_worker_nursery(3600, trace, "sibling"))
             tg.create_task(structured_worker_nursery(0.01, trace, "crasher", should_fail=True))
 
     with pytest.raises(ExceptionGroup) as exc_info:
@@ -215,8 +219,8 @@ async def test_structured_taskgroup_cancellation_preservation() -> None:
 
     async def runner() -> None:
         async with asyncio.TaskGroup() as tg:
-            tg.create_task(structured_worker_nursery(0.1, trace, "child1"))
-            tg.create_task(structured_worker_nursery(0.1, trace, "child2"))
+            tg.create_task(structured_worker_nursery(3600, trace, "child1"))  # ended only by
+            tg.create_task(structured_worker_nursery(3600, trace, "child2"))  # cancellation
             await asyncio.sleep(0.01)
 
     task = asyncio.create_task(runner())

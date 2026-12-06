@@ -309,8 +309,11 @@ async def test_nullpool_connects_per_checkout_while_queuepool_reuses(tmp_path: P
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_pool_recycle_replaces_connections_older_than_the_window(tmp_path: Path) -> None:
-    recycled = await ref.connects_across_recycle_window(tmp_path / "r1.db", 0.05, 0.15)
-    kept = await ref.connects_across_recycle_window(tmp_path / "r2.db", -1, 0.15)
+    # The window must outlast the first checkout, which a 50 ms window did not on a loaded
+    # host (the pool recycled the fresh connection at once: 3 connects), and the pause must
+    # outlast the window.
+    recycled = await ref.connects_across_recycle_window(tmp_path / "r1.db", 0.5, 0.75)
+    kept = await ref.connects_across_recycle_window(tmp_path / "r2.db", -1, 0.75)
     assert (recycled, kept) == (2, 1)
 
 

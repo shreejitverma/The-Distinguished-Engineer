@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 
     from starlette.requests import Request
 
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = pytest.mark.serial
+
 # --- Physics and round trips -------------------------------------------------------------------
 
 

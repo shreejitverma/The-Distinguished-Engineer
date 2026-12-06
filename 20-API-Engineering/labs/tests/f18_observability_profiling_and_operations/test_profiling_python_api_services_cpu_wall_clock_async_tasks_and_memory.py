@@ -40,7 +40,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncEngine
 
-pytestmark = pytest.mark.unit
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = [pytest.mark.unit, pytest.mark.serial]
 
 MS = 1_000_000
 
@@ -118,10 +119,14 @@ async def test_cpu_bound_handler_is_charged_to_cpu(harness: Harness) -> None:
 
 @pytest.mark.asyncio
 async def test_awaited_sleep_is_charged_to_wait_not_cpu(harness: Harness) -> None:
-    profile = await harness.profile("/wait?ms=50")
-    assert profile.wait_ns >= 40 * MS
+    profile = await harness.profile("/wait?ms=200")
+    assert profile.wait_ns >= 100 * MS
     assert profile.cpu_ns < profile.wait_ns / 2
-    assert profile.blocked_ns < 10 * MS
+    # Off-CPU time inside a step counts as blocked in this model, and a loaded host keeps the
+    # loop thread descheduled for 16 to 23 ms inside the few short steps of this request
+    # (seen in a CPU-capped Ubuntu container and on macOS at load 200), so the bound is a
+    # fraction of the 200 ms awaited rather than an absolute 10 ms.
+    assert profile.blocked_ns < profile.wait_ns / 4
 
 
 @pytest.mark.asyncio

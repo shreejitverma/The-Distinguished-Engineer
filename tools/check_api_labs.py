@@ -21,10 +21,18 @@ Checks, in execution order:
                   `openapi-spec-validator` via `uv run --frozen` and tracked files under
                   `labs/fixtures/proto/` with `buf lint` (missing `fixtures/` directories pass
                   with a printed note)
-    pytest        `uv run --frozen pytest --cov --cov-report=term-missing --cov-fail-under=95`,
-                  bounded by `LAB_SUITE_TIMEOUT` (default 900 seconds) with its process group killed
-                  on expiry; `labs/tests/conftest.py` fails collection for any test without exactly
-                  one tier marker (`unit` or `socket`), so no lab test is silently deselected
+    pytest        two phases sharing one `LAB_SUITE_TIMEOUT` budget (default 900 seconds; the
+                  running phase's process group is killed on expiry):
+                  `uv run --frozen pytest -n N -m "not serial" --cov --cov-report=`, spread over N
+                  pytest-xdist workers (`LAB_PYTEST_WORKERS`, default one per CPU this process may
+                  run on), then `uv run --frozen pytest -m serial --cov --cov-append
+                  --cov-report=term-missing --cov-fail-under=95` in one process, so the modules
+                  marked `serial` (wall-clock or CPU-parallelism assertions) run on an otherwise
+                  idle machine and the 95% floor applies to the combined coverage; on Linux
+                  `TMPDIR` is a fresh directory on the `/dev/shm` tmpfs, so the SQLite commits in
+                  `tmp_path` do not pay a disk `fsync` each; and `labs/tests/conftest.py` fails
+                  collection for any test without exactly one tier marker (`unit` or `socket`),
+                  so no lab test is silently deselected
 
 Structural checks (`traceability`, `ascii`) run in pure Python without `uv`.
 A missing required tool (`uv`, or `buf` when proto fixtures exist) is an error (exit 2), never a skip.
@@ -46,8 +54,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 SECTION = "20-API-Engineering"
 LABS = f"{SECTION}/labs"
@@ -66,6 +79,8 @@ ALL_CHECKS = (
 UV_CHECKS = frozenset({"lock", "format", "lint", "types", "contracts", "pytest"})
 ASCII_EXTS = frozenset({".py", ".toml", ".yaml", ".yml", ".md"})
 SUITE_TIMEOUT_DEFAULT = "900"
+PYTEST = ("uv", "run", "--frozen", "pytest")
+SHM = Path("/dev/shm")
 UV_INSTALL_HINT = (
     "install uv: `brew install uv` (macOS) or see 20-API-Engineering/labs/README.md"
 )
@@ -270,9 +285,12 @@ def clean_signals() -> None:
 
 
 def run_bounded(
-    cmd: list[str], cwd: Path, env: dict[str, str], limit: float
+    cmd: list[str], cwd: Path, env: dict[str, str], limit: float, budget: float | None = None
 ) -> tuple[int, str]:
-    """Run cmd in its own session and kill its process group after limit seconds."""
+    """Run cmd in its own session and kill its process group after limit seconds.
+
+    `budget` is the whole LAB_SUITE_TIMEOUT when `limit` is what is left of it.
+    """
     with tempfile.TemporaryFile("w+") as out:
         proc = subprocess.Popen(
             cmd,
@@ -291,9 +309,35 @@ def run_bounded(
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
-            rc, note = 1, f"\nsuite killed after LAB_SUITE_TIMEOUT={limit:g} seconds"
+            total = limit if budget is None else budget
+            rc, note = 1, f"\nsuite killed after LAB_SUITE_TIMEOUT={total:g} seconds"
         out.seek(0)
         return rc, out.read().strip() + note
+
+
+def default_workers() -> int:
+    """One pytest-xdist worker per CPU this process may run on."""
+    if hasattr(os, "sched_getaffinity"):
+        return max(1, len(os.sched_getaffinity(0)))
+    return max(1, os.cpu_count() or 1)
+
+
+@contextlib.contextmanager
+def suite_tmpdir() -> Iterator[str | None]:
+    """A fresh TMPDIR on the Linux /dev/shm tmpfs for the suite, removed afterwards.
+
+    Labs keep SQLite files under pytest's `tmp_path`, and every SQLite commit is an
+    `fsync`, which a real Linux disk honours (tens of milliseconds to a second each on
+    a loaded host) while tmpfs returns at once. No lab asserts durability. Elsewhere,
+    or when /dev/shm is not a writable directory, the inherited TMPDIR is kept (None).
+    """
+    if not sys.platform.startswith("linux") or not (
+        SHM.is_dir() and os.access(SHM, os.W_OK | os.X_OK)
+    ):
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix="api-labs-", dir=SHM) as tmp:
+        yield tmp
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -322,6 +366,17 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    workers_raw = os.environ.get("LAB_PYTEST_WORKERS", "")
+    if workers_raw:
+        if not workers_raw.isdigit() or int(workers_raw) < 1:
+            print(
+                f"error: LAB_PYTEST_WORKERS must be a positive integer, not {workers_raw!r}",
+                file=sys.stderr,
+            )
+            return 2
+        workers = int(workers_raw)
+    else:
+        workers = default_workers()
 
     files = tracked(repo)
     lab_files = [p for p in files if p.startswith(f"{LABS}/")]
@@ -436,19 +491,49 @@ def main(argv: list[str] | None = None) -> int:
                         contract_outs.append(out)
             report("contracts", contract_rc, "\n".join(contract_outs))
         elif check == "pytest":
-            pytest_cmd = [
-                "uv",
-                "run",
-                "--frozen",
-                "pytest",
+            parallel_cmd = [
+                *PYTEST,
+                "-n",
+                str(workers),
+                "-m",
+                "not serial",
                 "--cov",
+                "--cov-report=",
+            ]
+            serial_cmd = [
+                *PYTEST,
+                "-m",
+                "serial",
+                "--cov",
+                "--cov-append",
                 "--cov-report=term-missing",
                 "--cov-fail-under=95",
             ]
-            report(
-                "pytest",
-                *run_bounded(pytest_cmd, labs_dir, dict(os.environ), suite_limit),
-            )
+            with suite_tmpdir() as tmp:
+                env = dict(os.environ)
+                if tmp is not None:
+                    env["TMPDIR"] = tmp
+                print(f"pytest: {workers} workers, then serial; TMPDIR={tmp or 'inherited'}")
+                started = time.monotonic()
+                rc, out = run_bounded(parallel_cmd, labs_dir, env, suite_limit)
+                outputs = [f"--- parallel phase (-n {workers}, not serial)\n{out}"]
+                parallel_s = time.monotonic() - started
+                print(f"pytest: parallel phase rc={rc} in {parallel_s:.0f} s")
+                remaining = suite_limit - parallel_s
+                if remaining <= 0:
+                    rc = 1
+                    outputs.append(
+                        f"--- serial phase not run: LAB_SUITE_TIMEOUT={suite_limit:g} seconds used up"
+                    )
+                else:
+                    serial_rc, serial_out = run_bounded(
+                        serial_cmd, labs_dir, env, remaining, suite_limit
+                    )
+                    outputs.append(f"--- serial phase (-m serial)\n{serial_out}")
+                    serial_s = time.monotonic() - started - parallel_s
+                    print(f"pytest: serial phase rc={serial_rc} in {serial_s:.0f} s")
+                    rc = rc or serial_rc
+                report("pytest", rc, "\n".join(outputs))
 
     print(f"result: FAIL ({', '.join(failed)})" if failed else "result: PASS")
     return 1 if failed else 0

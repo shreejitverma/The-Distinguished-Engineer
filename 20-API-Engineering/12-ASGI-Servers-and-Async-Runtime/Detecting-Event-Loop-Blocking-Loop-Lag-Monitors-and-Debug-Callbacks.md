@@ -145,10 +145,16 @@ Turning it into a sampling profiler is a one-line change (capture on every poll 
 Three properties decide whether you can trust it:
 - It needs the interpreter to run Python code on the watchdog thread.
   Under the GIL that means the loop thread must release the GIL; pure-Python code and `time.sleep` do (the switch interval is `sys.getswitchinterval()` = `0.005` s here, and the sys docs warn the real slice "can be higher, especially if long-running internal functions or methods are used").
-  A C call that never reaches an eval-breaker check, like the lab's `hold_the_gil_in_c` (`sum(range(50_000_000))`), keeps the watchdog from running at all until it returns; the lab asserts `stalled_for >= c_call` on GIL builds.
+  A C call that never reaches an eval-breaker check, like the lab's `hold_the_gil_in_c` (`sum(range(50_000_000))`), keeps the watchdog from running at all until it returns.
+  The lab reads the clock in C on both sides of the sum (`began, _, ended = map(invoke, steps)`, where `invoke` is `operator.call` and `steps` is `(time.monotonic, partial(sum, range(n)), time.monotonic)`, unpacks in one bytecode instruction), so on GIL builds it can assert exactly that no watchdog event was noticed between the two readings and that the first event after the call reports `stalled_for >= c_call`.
+  An earlier version timed the call with Python-level `time.monotonic()` around it and compared that with the watchdog's own clock; on a loaded host the two readings raced by a few milliseconds (`9.5027 >= 9.5082` failed), and an unrelated earlier stall could be `events()[0]`.
 - On the free-threaded build the watchdog thread runs in parallel and notices the stall on time, but `_PyThread_CurrentFrames` calls `_PyEval_StopTheWorldAll` before walking thread states `(CPython v3.14.0 Python/pystate.c, _PyThread_CurrentFrames)`, and stopping the world waits for the loop thread to reach a safe point, which the C call never offers; the lab asserts `capture_seconds > 0.05` on free-threaded builds, and a standalone probe of the same mechanism (a thread calling `sys._current_frames()` 50 ms into `sum(range(50_000_000))`) measured 239 ms (3.14.6t) and 337 ms (3.15.0b3t) for one call versus under 1 ms under the GIL, where the thread first ran at 314 ms, when the 315 ms call ended.
 - A capture whose innermost frame is `select` in `selectors.py` means the loop was idle inside `selector.select()` and the OS woke it late; the lab classifies those as `wakeup_delays()` instead of blocking code after a real false positive during drafting (`stalled_for=0.0536`, innermost `selectors.py:548 select`) on an idle loop; that one-off was not reproduced in verification, but line 548 of `Lib/selectors.py` in 3.14.6 is the blocking `self._selector.control(None, max_ev, timeout)` call inside `KqueueSelector.select`, the macOS default selector, which matches the captured frame.
   On uvloop the poll happens inside libuv in C, so there is no Python frame to recognise and this classification is unavailable (from source; not exercised).
+- A capture whose innermost frame is asyncio's own `run_forever` or `_run_once` in `base_events.py` means no callback was running: the OS had the loop thread off the CPU between callbacks (a starved host, a cgroup CPU quota), or the GC paused it there.
+  The lab counts those as `wakeup_delays()` as well (`between_callbacks`, and `no_application_frame` for either case), after a 52 ms capture at `base_events.py:2041 _run_once` failed the offloaded-endpoint test on a macOS host with a load average near 200, and a capture at `run_forever` failed the stall test in the CPU-capped Ubuntu 24.04 replica.
+- The lab's own stalls are synchronized with the observer instead of racing it: `_block_here` sleeps in 5 ms steps on the loop thread until the watchdog has captured a stall noticed after it began (or, in the faulthandler test, until the dump file is non-empty), and the tests attribute captures to a stall by the watchdog's `noticed_at` clock falling inside the stall's window.
+  A fixed 200 ms `time.sleep` let a CPU-starved host keep the watchdog thread off the CPU for the whole stall, and let unrelated captures from the same run be counted as the stall's.
 
 The watchdog also caught a real cold-start stall in a probe run: the first `def` endpoint call in a fresh process stalled the loop thread (canary max lag 52 ms, watchdog event at 53 ms) importing AnyIO's asyncio backend, because `get_async_backend` imports `anyio._backends._asyncio` on first use `(anyio 4.16.0 anyio/_core/_eventloop.py, get_async_backend)`; the captured stack ran through `run_in_threadpool -> run_sync -> get_async_backend -> import_module`.
 That figure is with an empty bytecode cache (`PYTHONPYCACHEPREFIX` pointed at a fresh directory); with the `.pyc` files already written, the same probe stayed below the 50 ms threshold (max lag 10.5 ms), so most of the cost is compiling source, and images that ship precompiled bytecode avoid most of it (the drafter's probe measured about 63 ms).
@@ -275,6 +281,7 @@ class BlockingEvent:
     stalled_for: float  # heartbeat age when the capture started, in seconds
     stack: tuple[StackFrame, ...]  # outermost first; the blocking line is last
     capture_seconds: float = 0.0  # how long sys._current_frames() and the walk took
+    noticed_at: float = 0.0  # the watchdog's clock when it saw the stale heartbeat
 
     @property
     def innermost(self) -> StackFrame:
@@ -289,6 +296,24 @@ class BlockingEvent:
             return False
         top = self.stack[-1]
         return top.function == "select" and top.filename.endswith("selectors.py")
+
+    @property
+    def between_callbacks(self) -> bool:
+        """The loop thread was in asyncio's own ``run_forever`` or ``_run_once`` with no
+        callback running: the OS had it off the CPU (a starved host, a cgroup CPU quota)
+        or the GC paused it there, so again no application line is to blame.  Seen as a
+        52 ms capture at ``base_events.py _run_once`` on a loaded macOS host and as one
+        at ``run_forever`` in a CPU-capped Ubuntu 24.04 container."""
+        if not self.stack:
+            return False
+        top = self.stack[-1]
+        return top.function in {"run_forever", "_run_once"} and top.filename.endswith(
+            "base_events.py"
+        )
+
+    @property
+    def no_application_frame(self) -> bool:
+        return self.parked_in_selector or self.between_callbacks
 
 
 def capture_thread_stack(thread_id: int) -> tuple[StackFrame, ...]:
@@ -342,13 +367,14 @@ class StackSamplingWatchdog:
         reported_beat: float | None = None
         while not self._stop.wait(self._poll_interval):
             beat = self._monitor.last_beat()
-            stalled = self._clock() - beat
+            noticed = self._clock()
+            stalled = noticed - beat
             if stalled < self._threshold or beat == reported_beat:
                 continue
             reported_beat = beat  # one capture per stall; the next beat re-arms
             began = self._clock()
             stack = capture_thread_stack(self._loop_thread_id)
-            event = BlockingEvent(stalled, stack, self._clock() - began)
+            event = BlockingEvent(stalled, stack, self._clock() - began, noticed)
             with self._lock:
                 self._events.append(event)
             if self._on_event is not None:
@@ -396,9 +422,22 @@ async def step_that_blocks(duration: float) -> None:
     await asyncio.sleep(0)  # the task is parked here when the slow step is logged
 
 
-def hold_the_gil_in_c(n: int = 50_000_000) -> None:
-    """A long C call that never reaches an eval-breaker check (builtin ``sum``)."""
-    sum(range(n))
+def hold_the_gil_in_c(n: int = 50_000_000) -> tuple[float, float]:
+    """A long C call that never reaches an eval-breaker check (builtin ``sum``).
+
+    Returns the monotonic clock read in C just before and just after the sum: ``map``
+    drives ``operator.call`` over the three callables inside one ``UNPACK_SEQUENCE``,
+    so no bytecode runs between the readings, and under a GIL no other Python thread
+    can run between them either.
+    """
+    invoke = cast("Callable[[Callable[[], object]], float]", call)
+    steps: tuple[Callable[[], object], ...] = (
+        time.monotonic,
+        partial(sum, range(n)),
+        time.monotonic,
+    )
+    began, _, ended = map(invoke, steps)  # the sum runs here, between the two clock reads
+    return began, ended
 
 
 async def faulthandler_dead_mans_switch(
@@ -451,13 +490,14 @@ Five of the tests, verbatim:
 @pytest.mark.asyncio
 async def test_watchdog_names_the_blocking_line_while_it_blocks() -> None:
     async with monitor_event_loop() as health:
-        await asyncio.sleep(0.05)
-        _block_here(STALL)
+        await _fresh_heartbeat(health)
+        window = _block_here(STALL, _reported(health))
         await asyncio.sleep(0.05)
     assert health.max_lag() >= STALL - DEFAULT_BLOCK_THRESHOLD
-    (event,) = health.blocking_events()
+    (event,) = _during(health, window)  # one capture per stall, taken while it lasted
+    assert event in health.blocking_events()
     assert event.innermost.function == "_block_here"
-    assert DEFAULT_BLOCK_THRESHOLD <= event.stalled_for < STALL
+    assert event.stalled_for >= DEFAULT_BLOCK_THRESHOLD
     assert "_run_once" in [frame.function for frame in event.stack]
 ```
 
@@ -470,8 +510,8 @@ async def test_blocking_async_endpoint_is_caught_with_its_stack() -> None:
         response = await client.get("/block")
         await asyncio.sleep(0.05)
     assert response.text == "blocked the loop"
-    (event,) = health.blocking_events()
-    assert event.innermost.function == "blocking_endpoint"
+    named = [e.innermost.function for e in health.blocking_events()]
+    assert named.count("blocking_endpoint") == 1  # one capture, inside the endpoint
     assert health.max_lag() >= BLOCK_SECONDS - DEFAULT_BLOCK_THRESHOLD
 
 
@@ -512,32 +552,38 @@ async def test_a_c_call_that_never_yields_defeats_the_python_watchdog_not_faulth
     tmp_path: Path,
 ) -> None:
     lines, first = inspect.getsourcelines(hold_the_gil_in_c)
-    c_line = first + next(i for i, ln in enumerate(lines) if "sum(range" in ln)
+    c_line = first + next(i for i, ln in enumerate(lines) if "map(invoke, steps)" in ln)
     path = tmp_path / "dump.txt"
     with path.open("w+") as sink:
         switch = asyncio.create_task(
             faulthandler_dead_mans_switch(sink, dump_after=0.100, interval=0.010)
         )
         async with monitor_event_loop() as health:
-            await asyncio.sleep(0.05)
-            began = time.monotonic()
-            hold_the_gil_in_c()
-            c_call = time.monotonic() - began
+            await _fresh_heartbeat(health)
+            began, ended = hold_the_gil_in_c()  # both clock readings are taken in C
             await asyncio.sleep(0.05)
         switch.cancel()
         with pytest.raises(asyncio.CancelledError):
             await switch
+    c_call = ended - began
     assert c_call > 2 * DEFAULT_BLOCK_THRESHOLD
     assert f"line {c_line} in hold_the_gil_in_c" in path.read_text()  # C thread sees inside
-    event = health.watchdog.events()[0]
+    events = health.watchdog.events()
+    during = [e for e in events if began < e.noticed_at < ended]
     if gil_enabled():
-        assert event.stalled_for >= c_call  # the watchdog could not run until the call ended
-        assert event.capture_seconds < DEFAULT_BLOCK_THRESHOLD
+        # The watchdog thread needs the GIL to read its clock, and the loop thread holds it
+        # from `began` to `ended`, so nothing is noticed during the call; the first report
+        # comes after it and spans it, because no heartbeat could happen in between.
+        assert during == []
+        after = [e for e in events if e.noticed_at > ended]
+        assert after
+        assert after[0].stalled_for >= c_call
     else:
         # Noticed on time, but sys._current_frames() stops the world, and that waits
         # for the C call to reach a safe point, so the snapshot itself blocks.
-        assert event.stalled_for < c_call
-        assert event.capture_seconds > DEFAULT_BLOCK_THRESHOLD
+        assert during
+        assert during[0].stalled_for < c_call
+        assert during[0].capture_seconds > DEFAULT_BLOCK_THRESHOLD
 ```
 
 Captured output, CPython 3.14.6, macOS 27.3 arm64, from `labs/` (verification run 2026-11-15; the session header is omitted and each node id's `tests/.../test_detecting_event_loop_blocking_loop_lag_monitors_and_debug_callbacks.py` prefix is shortened to `::`):
@@ -571,8 +617,8 @@ What a real debug-mode warning looks like (captured in a probe of `capture_slow_
 Executing <Task pending name='Task-1' coro=<step_that_blocks() running at .../loop_lag_monitor.py:288> cb=[_run_until_complete_cb() at .../asyncio/base_events.py:181] created at .../asyncio/runners.py:110> took 0.129 seconds
 ```
 
-In the current `loop_lag_monitor.py`, line 288 is `await asyncio.sleep(0)` and line 287 is the `time.sleep`; the test locates both lines with `inspect.getsourcelines` instead of hard-coding them, so it survives edits to the module.
-And the head of a faulthandler dump from a probe that ran `faulthandler_dead_mans_switch(sink, dump_after=0.100, interval=0.010)` and then `hold_the_gil_in_c()` inside a coroutine `fh` (same interpreter, paths shortened):
+That capture predates a later edit of the module: in the current `loop_lag_monitor.py`, line 292 is `await asyncio.sleep(0)` and line 291 is the `time.sleep`; the test locates both lines with `inspect.getsourcelines` instead of hard-coding them, so it survives edits to the module.
+And the head of a faulthandler dump from a probe that ran `faulthandler_dead_mans_switch(sink, dump_after=0.100, interval=0.010)` and then `hold_the_gil_in_c()` inside a coroutine `fh` (same interpreter, paths shortened; line 293 was the `sum(range(n))` line of the module at the time, line 309 is the `map(invoke, steps)` line now):
 
 ```text
 Timeout (0:00:00.100000)!
@@ -695,7 +741,7 @@ Free-threaded CPython changes the detector's failure mode rather than removing i
 >
 > > [!success]- Answer
 > > The watchdog needs the GIL to run; if the loop thread is inside a C call that never drops the GIL, the watchdog runs only after the call ends.
-> > The lab measures `stalled_for >= c_call` for `sum(range(50_000_000))` on GIL builds.
+> > The lab shows no watchdog event noticed during `sum(range(50_000_000))` on GIL builds, and the first one after it reporting `stalled_for >= c_call`.
 > > Add a faulthandler dead man's switch, whose C thread dumps without running Python code and named the right line in the lab.
 > >
 > > Follow-up: What changes on the free-threaded build, and why does the capture itself become slow?

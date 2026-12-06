@@ -259,7 +259,7 @@ def mypy_strict_errors(source: str) -> list[str]:
             capture_output=True,
             text=True,
             check=False,
-            timeout=30,
+            timeout=300,  # a hang guard: mypy took over 30 s on a loaded host
         )
     errors = [line for line in result.stdout.splitlines() if ": error:" in line]
     if result.returncode not in (0, 1) or (result.returncode == 1 and not errors):

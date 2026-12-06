@@ -41,7 +41,7 @@ from api_labs.f19_grpc_and_protocol_buffers.grpc_interceptors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+    from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
 
 KEY = "lab-hs256-key-NOT-A-REAL-SECRET-0123456789"
 ISSUER = "https://issuer.example.test"
@@ -248,22 +248,41 @@ def test_token_without_exp_is_rejected_because_exp_is_required() -> None:
     assert verify_bearer(relaxed, bearer(token)).subject == "alice"
 
 
+def _expired_a_minute_ago(now: int) -> dict[str, Any]:
+    return {"exp": now - 60}
+
+
+def _for_another_audience(_now: int) -> dict[str, Any]:
+    return {"aud": "other"}
+
+
+def _from_another_issuer(_now: int) -> dict[str, Any]:
+    return {"iss": "https://evil.example.test"}
+
+
+def _not_before_ten_minutes_from_now(now: int) -> dict[str, Any]:
+    return {"nbf": now + 600}
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ("overrides", "needle"),
     [
-        ({"exp": int(time.time()) - 60}, "ExpiredSignatureError"),
-        ({"aud": "other"}, "InvalidAudienceError"),
-        ({"iss": "https://evil.example.test"}, "InvalidIssuerError"),
-        ({"nbf": int(time.time()) + 600}, "ImmatureSignatureError"),
+        # Claims are built from the clock when the test runs, not when it is collected: a
+        # `nbf` of collection time + 600 s is already in the past in a suite that reaches
+        # this test more than ten minutes after collection, and the token then verifies.
+        (_expired_a_minute_ago, "ExpiredSignatureError"),
+        (_for_another_audience, "InvalidAudienceError"),
+        (_from_another_issuer, "InvalidIssuerError"),
+        (_not_before_ten_minutes_from_now, "ImmatureSignatureError"),
     ],
     ids=["expired", "audience", "issuer", "not-before"],
 )
 def test_claim_failures_are_unauthenticated_with_generic_detail(
-    overrides: dict[str, Any], needle: str
+    overrides: Callable[[int], dict[str, Any]], needle: str
 ) -> None:
     with pytest.raises(AuthError) as info:
-        verify_bearer(POLICY, bearer(mint(**overrides)))
+        verify_bearer(POLICY, bearer(mint(**overrides(int(time.time())))))
     assert info.value.code == grpc.StatusCode.UNAUTHENTICATED
     assert needle in info.value.reason
     assert info.value.detail == "invalid credentials"

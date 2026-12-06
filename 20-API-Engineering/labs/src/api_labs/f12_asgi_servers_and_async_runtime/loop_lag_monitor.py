@@ -21,7 +21,9 @@ import time
 import traceback
 from collections import deque
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any
+from functools import partial
+from operator import call
+from typing import IO, TYPE_CHECKING, Any, cast
 
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
@@ -123,6 +125,7 @@ class BlockingEvent:
     stalled_for: float  # heartbeat age when the capture started, in seconds
     stack: tuple[StackFrame, ...]  # outermost first; the blocking line is last
     capture_seconds: float = 0.0  # how long sys._current_frames() and the walk took
+    noticed_at: float = 0.0  # the watchdog's clock when it saw the stale heartbeat
 
     @property
     def innermost(self) -> StackFrame:
@@ -137,6 +140,24 @@ class BlockingEvent:
             return False
         top = self.stack[-1]
         return top.function == "select" and top.filename.endswith("selectors.py")
+
+    @property
+    def between_callbacks(self) -> bool:
+        """The loop thread was in asyncio's own ``run_forever`` or ``_run_once`` with no
+        callback running: the OS had it off the CPU (a starved host, a cgroup CPU quota)
+        or the GC paused it there, so again no application line is to blame.  Seen as a
+        52 ms capture at ``base_events.py _run_once`` on a loaded macOS host and as one
+        at ``run_forever`` in a CPU-capped Ubuntu 24.04 container."""
+        if not self.stack:
+            return False
+        top = self.stack[-1]
+        return top.function in {"run_forever", "_run_once"} and top.filename.endswith(
+            "base_events.py"
+        )
+
+    @property
+    def no_application_frame(self) -> bool:
+        return self.parked_in_selector or self.between_callbacks
 
 
 def capture_thread_stack(thread_id: int) -> tuple[StackFrame, ...]:
@@ -190,13 +211,14 @@ class StackSamplingWatchdog:
         reported_beat: float | None = None
         while not self._stop.wait(self._poll_interval):
             beat = self._monitor.last_beat()
-            stalled = self._clock() - beat
+            noticed = self._clock()
+            stalled = noticed - beat
             if stalled < self._threshold or beat == reported_beat:
                 continue
             reported_beat = beat  # one capture per stall; the next beat re-arms
             began = self._clock()
             stack = capture_thread_stack(self._loop_thread_id)
-            event = BlockingEvent(stalled, stack, self._clock() - began)
+            event = BlockingEvent(stalled, stack, self._clock() - began, noticed)
             with self._lock:
                 self._events.append(event)
             if self._on_event is not None:
@@ -213,11 +235,12 @@ class LoopHealth:
 
     def blocking_events(self) -> list[BlockingEvent]:
         """Stalls caused by code running on the loop thread."""
-        return [e for e in self.watchdog.events() if not e.parked_in_selector]
+        return [e for e in self.watchdog.events() if not e.no_application_frame]
 
     def wakeup_delays(self) -> list[BlockingEvent]:
-        """Stalls where the loop sat in ``select()`` past its timeout."""
-        return [e for e in self.watchdog.events() if e.parked_in_selector]
+        """Stalls with no application frame on top: the loop sat in ``select()`` past
+        its timeout, or was descheduled between callbacks."""
+        return [e for e in self.watchdog.events() if e.no_application_frame]
 
 
 @contextlib.asynccontextmanager
@@ -288,9 +311,22 @@ async def step_that_blocks(duration: float) -> None:
     await asyncio.sleep(0)  # the task is parked here when the slow step is logged
 
 
-def hold_the_gil_in_c(n: int = 50_000_000) -> None:
-    """A long C call that never reaches an eval-breaker check (builtin ``sum``)."""
-    sum(range(n))
+def hold_the_gil_in_c(n: int = 50_000_000) -> tuple[float, float]:
+    """A long C call that never reaches an eval-breaker check (builtin ``sum``).
+
+    Returns the monotonic clock read in C just before and just after the sum: ``map``
+    drives ``operator.call`` over the three callables inside one ``UNPACK_SEQUENCE``,
+    so no bytecode runs between the readings, and under a GIL no other Python thread
+    can run between them either.
+    """
+    invoke = cast("Callable[[Callable[[], object]], float]", call)
+    steps: tuple[Callable[[], object], ...] = (
+        time.monotonic,
+        partial(sum, range(n)),
+        time.monotonic,
+    )
+    began, _, ended = map(invoke, steps)  # the sum runs here, between the two clock reads
+    return began, ended
 
 
 async def faulthandler_dead_mans_switch(

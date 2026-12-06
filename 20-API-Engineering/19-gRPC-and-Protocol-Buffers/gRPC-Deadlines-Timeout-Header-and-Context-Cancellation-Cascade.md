@@ -205,7 +205,8 @@ The documentation for `DEADLINE_EXCEEDED` adds that "for operations that change 
 The trap is what hop 1 does with the downstream error.
 Letting the `AioRpcError` escape the handler reaches the client as `UNKNOWN` with details `Unexpected <class 'grpc.aio._call.AioRpcError'>: ...`, matching the table row "Server side application throws an exception ... -> `UNKNOWN`" (`test_downstream_error_escaping_the_handler_becomes_unknown`).
 Catching it and calling `await context.abort(error.code(), ...)` preserves `DEADLINE_EXCEEDED` (`test_mapping_the_downstream_status_preserves_deadline_exceeded`).
-Both tests use `reserve=0.03` so that hop 2's shorter deadline fires first and hop 1 genuinely observes a downstream error instead of its own cancellation.
+Both tests give the client a 1 s deadline and hop 1 `reserve=0.5` against a 2 s stall, so that hop 2's shorter deadline fires first and hop 1 genuinely observes a downstream error instead of its own cancellation.
+An earlier version used a 100 ms budget and `reserve=0.03`; on a loaded host the 30 ms between hop 2's deadline and the client's was not enough, and the client reported its own `DEADLINE_EXCEEDED` instead of `UNKNOWN`.
 
 ### Deadlines above one attempt and below one message
 
@@ -424,11 +425,12 @@ For HTTP/JSON gateways in front of gRPC, remember the gateway must translate its
 > >
 > > Follow-up: should an upstream caller ever see a downstream's `DEADLINE_EXCEEDED` verbatim?
 
-> [!question] L6: Why does the lab pass `reserve=0.03` in two tests and `0` in the headline test?
+> [!question] L6: Why does the lab pass `reserve=0.5` in two tests and `0` in the headline test?
 >
 > > [!success]- Answer
 > > With `reserve=0` the client, hop 1, and hop 2 deadlines coincide, so which component reports the error is a race and the hop 1 outcome can be `cancelled` or `downstream-error`.
-> > A reserve makes hop 2's deadline fire first, so hop 1 deterministically observes a downstream `DEADLINE_EXCEEDED` and the error-mapping behavior can be asserted.
+> > A reserve makes hop 2's deadline fire first, so hop 1 observes a downstream `DEADLINE_EXCEEDED` and the error-mapping behavior can be asserted.
+> > The reserve has to outlast scheduling noise as well: 30 ms was enough on an idle laptop and not on a loaded CI host, where the client's own deadline sometimes won.
 > > It is also how a real hop keeps time to produce its own useful status.
 > >
 > > Follow-up: what reserve would you choose for a hop that does 5 ms of post-processing at p99?

@@ -19,13 +19,16 @@ from api_labs.f09_pydantic_v2_internals_and_validation.validation_cost import (
     ItemValidatorOrder,
     RustOnlyOrder,
     StructOrder,
-    best_ns_per_call,
+    best_ns_per_call_interleaved,
     decode_variants,
     fail_fast_probe,
     fail_fast_variants,
     make_payload,
     python_frames_during,
 )
+
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = pytest.mark.serial
 
 PAYLOAD = make_payload()
 
@@ -212,14 +215,21 @@ def test_nesting_depth_limits_differ() -> None:
 @pytest.mark.unit
 def test_python_item_validator_is_measurably_slower() -> None:
     variants = decode_variants(PAYLOAD)
-    rust = best_ns_per_call(variants["pydantic rust-only validate_json"], number=300, repeat=5)
-    per_item = best_ns_per_call(variants["pydantic AfterValidator per item"], number=300, repeat=5)
+    rust, per_item = best_ns_per_call_interleaved(
+        [
+            variants["pydantic rust-only validate_json"],
+            variants["pydantic AfterValidator per item"],
+        ],
+        number=300,
+        rounds=10,
+    )
     assert per_item > 1.5 * rust
 
 
 @pytest.mark.unit
 def test_fail_fast_is_measurably_faster_on_bulk_invalid_input() -> None:
     variants = fail_fast_variants(5_000)
-    collect = best_ns_per_call(variants["list[int] collect all"], number=5, repeat=3)
-    stop = best_ns_per_call(variants["FailFast list[int]"], number=5, repeat=3)
+    collect, stop = best_ns_per_call_interleaved(
+        [variants["list[int] collect all"], variants["FailFast list[int]"]], number=5, rounds=3
+    )
     assert collect > 5 * stop
