@@ -77,8 +77,7 @@ S3 scales request throughput automatically based on partition prefixes.
 A prefix is the string sequence between the bucket name and the object name (e.g., in `my-bucket/orders/cust1/file.csv`, the prefix is `orders/cust1/`):
 - **Base Request Limits**: Each partitioned prefix supports at least:
   - 3,500 `PUT` / `POST` / `DELETE` requests per second.
-  - 11,000 `GET` / `HEAD` requests per second (Amazon S3 User Guide, checked 2026-12-06).
-  - AWS doubled the documented read figure from the earlier 5,500 `GET` / `HEAD` requests per second.
+  - 11,000 `GET` / `HEAD` requests per second (Amazon S3 User Guide, checked 2026-12-06; AWS doubled this documented read figure from the earlier 5,500).
 - **Automated Partition Splitting**: S3 continuously monitors request patterns. When traffic against a prefix approaches capacity limits, S3 automatically splits the prefix key range across multiple internal storage partitions without client disruption.
 - **Horizontal Throughput Multiplication**: By distributing workloads across 10 distinct prefixes (`orders/p1/`, `orders/p2/`, ... `orders/p10/`), an application can achieve 110,000 read requests per second and 35,000 write requests per second across a single bucket.
 

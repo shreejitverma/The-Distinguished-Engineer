@@ -197,9 +197,9 @@ When a key range sees sustained high request rates, S3 splits the partition.
 
 The documented steady-state budget is at least 3,500 PUT/COPY/POST/DELETE and 11,000 GET/HEAD requests per second per partitioned prefix (Amazon S3 User Guide, as of 2026-12), with no limit on the number of prefixes (AWS S3 performance docs, as of 2026-11).
 
-AWS has since doubled the documented read figure from 5,500 to 11,000 GET/HEAD requests per second (Amazon S3 User Guide, as of 2026-12).
-
 The 2018-07-17 update that raised the limits to 3,500 and 5,500 also removed the old advice to randomize key prefixes for performance, and said logical or sequential naming no longer has performance implications ([AWS What's New, 2018-07](https://aws.amazon.com/about-aws/whats-new/2018/07/amazon-s3-announces-increased-request-rate-performance/)).
+
+AWS has since doubled the documented read figure from 5,500 to 11,000 GET/HEAD requests per second (Amazon S3 User Guide, as of 2026-12).
 
 Several consequences of the mechanism are not in the getting-started guides.
 

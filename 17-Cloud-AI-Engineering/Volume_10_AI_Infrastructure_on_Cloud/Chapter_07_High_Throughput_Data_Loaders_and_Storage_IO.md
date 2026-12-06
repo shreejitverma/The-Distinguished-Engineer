@@ -747,7 +747,7 @@ At an assumed 2,500 samples per second per GPU and 110 KB per sample, the job co
 Layout comes first.
 Per-sample objects would need about 10 million GET/s, which means about 930 pre-partitioned S3 prefixes, and over USD 14,000 per hour in GETs at USD 0.0004 per 1,000 (AWS Price List API, us-east-1, as of 2026-10).
 So the corpus becomes globally pre-shuffled WebDataset tar shards of about 1 GiB, written under hashed leading key prefixes.
-Read as 8 to 16 MiB ranged GETs, that is roughly 70,000 to 130,000 GET/s globally, across a dozen or more prefixes.
+Read as 8 to 16 MiB ranged GETs, that is roughly 70,000 to 130,000 GET/s globally, which needs at least 7 to 12 prefixes at the documented floor (70,000 / 11,000 = 6.4, 130,000 / 11,000 = 11.8), so a dozen or more with headroom.
 Writing the data with global shuffle at shard-creation time is the decisive choice, because it makes the small per-worker shuffle buffer statistically adequate.
 The transport is `s3torchconnector` in each worker, with the client built after fork, giving about 25 to 40 concurrent ranged GETs per node by Little's law.
 I use FUSE only for tools that need POSIX.
