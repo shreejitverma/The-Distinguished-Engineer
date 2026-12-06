@@ -2,7 +2,10 @@
 # leak.sh MODE: start a jq that holds a secret-shaped value and report whether the process list shows it.
 #   arg      the value is passed as --arg s VALUE            (lands in jq's argv)
 #   rawfile  the value is passed as --rawfile s FILE         (argv holds only the file name)
-# jq blocks reading a FIFO whose write end this script holds, so it stays alive while ps runs.
+# jq blocks reading a FIFO whose read-write end this script holds, so it stays alive while ps runs.
+# jq is released by writing one JSON value, not by closing the FIFO: `input` returns after one value.
+# Waiting for end of file instead hangs under yash 2.58.1 (Alpine), where the background job's
+# parent still holds a write end of the FIFO, so jq never sees end of file.
 # Prints "visible" or "hidden"; exits 2 if the jq process never appeared in the process list.
 # The value is assembled at run time so this file's own text and argv never contain it.
 mode=${1:?usage: leak.sh arg|rawfile}
@@ -41,6 +44,7 @@ while [ "$tries" -lt 10 ] && [ -z "$verdict" ]; do
     *) ;;
   esac
 done
+printf '0\n' >&3
 exec 3>&-
 wait "$pid"
 if [ -z "$verdict" ]; then

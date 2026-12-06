@@ -80,6 +80,7 @@ Two consequences drive most of the traps below.
 First, a failure in an earlier stage, including a failed `<` redirection, does not change the status: `awk '{ print }' <missing | sort` exits 0 (lab test "without pipefail a failed redirection ... still gives status 0").
 Second, when the reader exits, the writer's next `write(2)` to the pipe raises `SIGPIPE` (or fails with `EPIPE` if the signal is ignored), which is the whole mechanism of early exit.
 The lab proves it with a producer that writes 300,000 lines (3,488,895 bytes, computed with `awk`) and then creates a marker file: after `sed -n '10{p;q;}'` the marker does not exist, after `sed -n 10p` it does.
+ksh93u+m 1.0.10 on Linux connects a pipeline with a `socketpair(2)` instead of a pipe (`[ -S /dev/stdin ]` is true in a pipeline reader there, measured in the Debian matrix image), so when `sed` exits with data still queued the writer's next `write(2)` can fail with `ECONNRESET` instead of raising `SIGPIPE`; `mawk` then prints `write failure (Connection reset by peer)` and exits, and the marker is still absent.
 See [[SIGPIPE-and-EPIPE]] and [[Pipelines-and-And-Or-Lists]] for the signal and status rules in full.
 
 ### 192 Word Frequency
@@ -154,12 +155,17 @@ The statement asks for line 10 and, in its note, "If the file contains less than
 GNU `tail` implements that in `start_lines()`: it reads `BUFSIZ` chunks and walks them with `memchr` for the line terminator, counting down `n_lines`, then copies the rest (coreutils master 2026-11, `src/tail.c`, `start_lines`).
 `head -n 10` is `head_lines()`: it reads a buffer, counts line ends, writes up to the tenth, and then tries to `lseek` back by the bytes it read past that line, so a seekable standard input is left positioned just after line 10 (coreutils master 2026-11, `src/head.c`, `head_lines`).
 That is the behavior POSIX requires of every standard utility that stops before end of file, and it gives this example: `(sed -n 1q; cat) < file` equals `tail -n +2 file` only when the file is seekable, and `cat file | (sed -n 1q; cat)` leaves the offset unspecified (POSIX.1-2024 XCU 1.4, Utility Description Defaults).
-The lab runs both and gets lines 2 to 5 for the file and nothing for the pipe.
+The lab runs both.
+GNU and BSD sed leave lines 2 to 5 of a five-line file.
+BusyBox sed 1.37.0 reads one line ahead so the `$` address can see the next line (`editors/sed.c`, `process_files`), and `q` discards that lookahead; at exit musl's stdio seeks the descriptor back over the unread buffered bytes only, so `cat` then prints lines 3 to 5 (measured, Alpine BusyBox).
+The pipe leaves nothing on every sed measured here, because the lookahead has already been taken out of the stream and a pipe cannot be rewound.
 
 In GNU `sed`, `q` prints the pattern space unless `-n` is set, flushes the append queue, and returns from the execution loop (sed master 2026-11, `sed/execute.c`, `case 'q'` in `execute_program`), which is why `q` after `p` under `-n` prints once.
 `output_line()` sets the output's `missing_newline` flag when a line had no terminator, and `output_missing_newline()` writes the pending newline before any later output, so GNU `sed -n 10p` reproduces an unterminated last line byte for byte (sed master 2026-11, `sed/execute.c`, `output_line`, `output_missing_newline`).
 The `q` command is the exception: it calls `dump_append_queue()`, which starts with `output_missing_newline()`, so GNU `sed -n '10{p;q;}'` writes the newline anyway (same file, `case 'q'` and `dump_append_queue`).
-Measured here on `Line 10` without a final newline: GNU `sed` 4.10 gives 7 bytes for `10p` and 8 for `10{p;q;}`, macOS `sed` gives 7 for both, and `awk` gives 8, because `print` ends with `ORS`; the lab asserts 7 bytes for `10p` on GNU and BSD `sed` and the `q` result per `sed` flavor.
+Measured here on `Line 10` without a final newline: GNU `sed` 4.10 gives 7 bytes for `10p` and 8 for `10{p;q;}`, macOS `sed` gives 7 for both, BusyBox sed 1.37.0 gives 8 for both (`puts_maybe_newline` writes the newline for `p`), and `awk` gives 8, because `print` ends with `ORS`.
+The lab asserts those counts per `sed` flavor.
+BusyBox `sed --version` prints `This is not GNU sed version 4.0`, so a detector that looks for `GNU sed` first classifies BusyBox as GNU.
 POSIX requires `sed` input to be text files (POSIX.1-2024 XCU sed, INPUT FILES), so an unterminated last line is outside the contract and each implementation chooses; `read` is specified: it sets the variable and returns 1 (POSIX.1-2024 XCU read, DESCRIPTION), which is why the loop needs the `|| [ -n "$line" ]` guard.
 See [[The-read-Builtin]] and [[sed-Addresses-and-Branching]].
 
@@ -299,12 +305,15 @@ if [ "$#" -ne 1 ]; then
   exit 2
 fi
 grep -E '^([0-9]{3}-|\([0-9]{3}\) )[0-9]{3}-[0-9]{4}$' -- "$1"
-status=$?
-if [ "$status" -le 1 ]; then
+# status is read-only in native zsh (an alias of ?), so the exit code lives in rc.
+rc=$?
+if [ "$rc" -le 1 ]; then
   exit 0
 fi
-exit "$status"
+exit "$rc"
 ```
+
+Native zsh makes `status` a read-only alias of `?`, so this script stores grep's exit code in `rc` (Alpine zsh 5.9).
 
 Transpose, `transpose-file.sh` (verbatim from the lab):
 

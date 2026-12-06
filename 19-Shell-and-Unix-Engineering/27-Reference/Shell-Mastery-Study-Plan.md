@@ -134,6 +134,8 @@ So without `-w` an implementation may report a cycle as a warning and exit 0, im
   The macOS `tsort` here behaves the same: input `a b`, `b c`, `c a` printed `tsort: cycle in data`, three node names, and `rc=0` (measured 2026-11-29, Darwin 27.3.0).
 - GNU: exit 1, as above.
 - BusyBox: the applet counts `cycles`, prints `cycle at NAME` through `bb_error_msg` for each, and ends with `fflush_stdout_and_exit(cycles ? 1 : 0)` (BusyBox `coreutils/tsort.c`, fetched 2026-11-29).
+  The Alpine matrix image's BusyBox is built without that applet (`command -v tsort` fails, and `busybox --list` has no `tsort`; measured 2026-12-06).
+  `plan_graph.sh` then uses Kahn's algorithm in `awk`, which also prints every node of a cycle, and `check` is still what decides.
 
 All of them still print every node, so the check that works everywhere is the definition of the thing: after `tsort`, find each node's position and test that for every pair `A B` with `A != B`, `pos[A] < pos[B]`.
 A cycle makes some pair fail, whichever way the implementation broke it.

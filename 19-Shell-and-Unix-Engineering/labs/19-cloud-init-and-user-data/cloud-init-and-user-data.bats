@@ -39,15 +39,24 @@ run_direct() {
 }
 
 # expect_shell_fallback FILE OUTPUT: run FILE as a command and assert the shell's ENOEXEC fallback
-# ran it (status 0, stdout OUTPUT). ksh93u+m 1.0.10 is the measured exception: it aborts in
-# realloc() instead (SIGABRT, seen as status 134 by the parent; ksh93 itself reports 256 + 6 = 262).
+# ran it (status 0, stdout OUTPUT). ksh93u+m 1.0.10 is the measured exception: its fallback
+# corrupts the heap, and the outcome depends on the memory layout, which the environment's size
+# changes. Measured on Debian 13 aarch64: under bats it ran the file (status 0); from a plain
+# bash with a 152-byte environment it aborted in realloc() (SIGABRT, status 134 to the parent);
+# with a 1600-byte variable added it died of SIGSEGV (139) with no output. Those three are accepted.
 expect_shell_fallback() {
   run_direct "$1"
   case $(lab_shell_version) in
     *93u+m*)
-      [ "$status" -eq 134 ]
-      case $output in
-        *"realloc(): invalid pointer"*) ;;
+      case $status in
+        0) [ "$output" = "$2" ] ;;
+        134)
+          case $output in
+            *"realloc(): invalid pointer"*) ;;
+            *) false ;;
+          esac
+          ;;
+        139) [ -z "$output" ] ;;
         *) false ;;
       esac
       ;;
@@ -389,7 +398,9 @@ Runparts: 1 failures (10-noshebang) in 1 attempted commands"
       # dash has no [[ of its own, but it runs an external command named [[ if PATH has one: Alpine's
       # BusyBox installs /usr/bin/[[ (measured), so the expected answer follows what PATH holds.
       [ "$herestring $brace" = "no no" ]
-      if run_lab_c 'command -v "[["'; then
+      # bats `run` returns 0 even when the command is missing, so read $status.
+      run_lab_c 'command -v "[["'
+      if [ "$status" -eq 0 ]; then
         [ "$dbracket" = yes ]
       else
         [ "$dbracket" = no ]

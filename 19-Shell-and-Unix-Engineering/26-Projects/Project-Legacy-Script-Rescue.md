@@ -500,6 +500,8 @@ On the hostile fixture (`ok.txt` with 2 bytes and `my report.txt` with 4, neithe
 ```
 
 Read it as a defect report: the legacy script counted three files from two, wrote a manifest with broken lines and an empty total, printed diagnostics, never published `my report.txt`, and exited 0.
+BusyBox `diff` prints only the unified format, so the same two records there show `+out/my report.txt` and `+staged 2 files, 6 bytes` instead of the `>` lines above (measured, BusyBox 1.37.0).
+The lab accepts either spelling of an added line.
 The rescued script is `rescued-stage.sh`, verbatim:
 
 ```sh
@@ -647,15 +649,16 @@ mkdir "$sandbox/tmp" || exit 70
 TMPDIR=$sandbox/tmp
 export TMPDIR
 
-status=0
+# status is read-only in native zsh (an alias of ?), so the exit code lives in rc.
+rc=0
 # shellcheck disable=SC2086 # CHAR_SHELL is a command plus arguments, split on spaces like LAB_SHELL
-(cd "$sandbox" && ${CHAR_SHELL:-sh} "$script" "$sandbox/src" "$sandbox/out") >"$base/stdout.$$" 2>"$base/stderr.$$" || status=$?
+(cd "$sandbox" && ${CHAR_SHELL:-sh} "$script" "$sandbox/src" "$sandbox/out") >"$base/stdout.$$" 2>"$base/stderr.$$" || rc=$?
 
 normalize() {
   sed -e "s|$sandbox|<SANDBOX>|g" -e 's|stage\.[A-Za-z0-9]*|stage.<ID>|g'
 }
 
-printf 'status: %s\n' "$status"
+printf 'status: %s\n' "$rc"
 if [ -s "$base/stderr.$$" ]; then
   printf 'stderr: non-empty\n'
 else
@@ -666,11 +669,13 @@ normalize <"$base/stdout.$$"
 printf 'tree:\n'
 (cd "$sandbox" && find src out tmp | sort) | normalize
 printf 'files:\n'
-(cd "$sandbox" && find out -type f | sort) | while IFS= read -r path; do
-  printf '== %s\n' "$path"
-  cat "$sandbox/$path"
+# path is the array tied to PATH in native zsh, so the relative name lives in rel.
+# The last stage of a pipeline runs in the current shell there, and assigning path would hide cat and rm.
+(cd "$sandbox" && find out -type f | sort) | while IFS= read -r rel; do
+  printf '== %s\n' "$rel"
+  cat "$sandbox/$rel"
   # Command substitution strips one trailing newline, so a non-empty result means the file does not end in one.
-  last=$(tail -c 1 "$sandbox/$path")
+  last=$(tail -c 1 "$sandbox/$rel")
   if [ -n "$last" ]; then
     printf '\n\\ No newline at end of file\n'
   fi
@@ -678,6 +683,9 @@ done
 
 rm -rf "$sandbox" "$base/stdout.$$" "$base/stderr.$$"
 ```
+
+The record line is still `status:`, and the variable is `rc`, because native zsh rejects `status=$?` (Alpine zsh 5.9).
+The file loop reads `rel`, not `path`, because native zsh ties `path` to `PATH` and runs the last stage of a pipeline in the current shell, so an assignment to `path` hides `cat` and `rm`.
 
 Two tests from `legacy-rescue.bats`, verbatim lines, show the pair that matters most: the same plant (the `exec` pid trick) against the legacy and the rescued script, with opposite expected outcomes.
 

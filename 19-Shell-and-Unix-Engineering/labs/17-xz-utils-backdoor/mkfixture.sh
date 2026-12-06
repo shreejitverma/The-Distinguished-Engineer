@@ -70,10 +70,19 @@ chain="$chain(head -c 8 >/dev/null) && head -c $rem)"
   printf 'rm -f "$builddir/carrier.tmp"\n'
 } >"$dir/work/stage1.sh"
 
-# The first carrier: a plain marker line, then the gzip stream with tab/space and dash/underscore swapped.
+# The first carrier: a plain marker line (14 bytes), then the gzip stream with tab/space and
+# dash/underscore swapped, then one padding newline.
+# The historical spelling tr "\t \-_" " \t_\-" is an involution on GNU and BSD tr.
+# BusyBox tr.c expand() turns an unrecognized "\-" into a range that starts at '\', so that
+# spelling does not round-trip there. Octal \055 and \137 are the same four-byte swap on
+# GNU, BSD, and BusyBox tr.
+# The padding newline is for GNU sed, which appends a newline when the last line lacks one
+# (BusyBox sed does not). A file that already ends in a newline is copied unchanged by both,
+# and the decoder drops that one padding byte before gzip -d.
 {
   printf '####Hello####\n'
-  gzip -n -c "$dir/work/stage1.sh" | tr "\t \-_" " \t_\-"
+  gzip -n -c "$dir/work/stage1.sh" | tr '\t \055\137' ' \t\137\055'
+  printf '\n'
 } >"$dir/git/tests/files/bad-3-corrupt_model.gzip"
 
 # The tarball is the git tree plus generated files, plus the one macro that is not in git.

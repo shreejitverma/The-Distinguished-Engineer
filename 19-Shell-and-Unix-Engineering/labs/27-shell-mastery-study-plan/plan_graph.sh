@@ -132,15 +132,72 @@ edges() {
   esac
 }
 
+# topo: tsort when the utility exists. Alpine's BusyBox build omits the tsort applet
+# (busybox --list has no tsort), so the stand-in is Kahn's algorithm in awk.
+# It prints every node, including every node of a cycle. The exit status is not the
+# cycle signal; check is. A "k" prefix keeps ids like 01 from becoming the number 1.
+topo() {
+  if command -v tsort >/dev/null 2>&1; then
+    tsort
+    return
+  fi
+  awk '
+    {
+      a = "k" $1
+      b = "k" $2
+      if (!(a in seen)) {
+        seen[a] = 1
+        nodes[++n] = a
+      }
+      if (!(b in seen)) {
+        seen[b] = 1
+        nodes[++n] = b
+      }
+      if (a != b && !((a, b) in edge)) {
+        edge[a, b] = 1
+        indeg[b]++
+      }
+    }
+    END {
+      qt = 0
+      for (i = 1; i <= n; i++) {
+        if (indeg[nodes[i]] + 0 == 0) {
+          q[++qt] = nodes[i]
+        }
+      }
+      qi = 1
+      while (qi <= qt) {
+        u = q[qi++]
+        print substr(u, 2)
+        emitted[u] = 1
+        for (i = 1; i <= n; i++) {
+          v = nodes[i]
+          if (edge[u, v]) {
+            indeg[v]--
+            if (indeg[v] == 0) {
+              q[++qt] = v
+            }
+          }
+        }
+      }
+      for (i = 1; i <= n; i++) {
+        if (!emitted[nodes[i]]) {
+          print substr(nodes[i], 2)
+        }
+      }
+    }
+  '
+}
+
 # order: every folder appears, so each gets a "X X" pair, which tsort reads as presence without ordering.
 order() {
   if [ -n "${PLAN_EDGES-}" ]; then
-    edges "${1:-all}" | tsort
+    edges "${1:-all}" | topo
   else
     {
       edges "${1:-all}"
       nodes | awk '{ print $1, $1 }'
-    } | tsort
+    } | topo
   fi
 }
 

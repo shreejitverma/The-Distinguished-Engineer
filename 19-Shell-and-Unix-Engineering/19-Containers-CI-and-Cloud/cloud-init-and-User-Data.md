@@ -157,7 +157,9 @@ The same two failures were measured here with a small C `execve` probe on macOS:
 A shell behaves differently on the same bytes.
 POSIX.1-2024 XCU 2.9.1.4 says that if `execl` fails with `ENOEXEC` the shell executes the file as if it were the first operand of a new shell, and that it may refuse a file that cannot be a script, with status 126.
 Every shell tried here but one ran the leading-blank-line file and the no-`#!` file successfully through that fallback (lab tests 10 and 11 under bash 3.2.57; by hand under bash 5.3.15, macOS `/bin/dash`, Homebrew dash 0.5.13.5, zsh 5.9.2 native and `--emulate sh`, and ksh93u+; and in the shell matrix under dash 0.5.12, bash, mksh, posh, yash, BusyBox ash 1.37.0, and zsh on Debian 13 and Alpine 3.22).
-The exception, measured in the shell matrix on Debian 13 (aarch64), is ksh93u+m 1.0.10: it aborted with `realloc(): invalid pointer` (status 262 inside ksh93, 134 as the parent shell sees it) on both files instead of falling back; lab tests 10, 11, and 16 assert this for ksh93u+m.
+The exception, measured in the shell matrix on Debian 13 (aarch64), is ksh93u+m 1.0.10, whose fallback corrupts the heap, so the outcome depends on the memory layout and with it on the size of the environment.
+Run from a plain bash with a 152-byte environment it aborted with `realloc(): invalid pointer` (status 262 inside ksh93, 134 as the parent shell sees it); with one 1600-byte variable added it died of SIGSEGV (139) with no output; under bats in the rebuilt image (2026-12-06) it ran both files and exited 0.
+Lab tests 10, 11, and 16 accept exactly those three outcomes for ksh93u+m and require the fallback everywhere else.
 So a script that works when you type its path in a terminal can still fail under cloud-init, and this is the single most common reason that "it ran by hand but not at boot".
 
 ### Boothooks, `bootcmd`, and `runcmd`
@@ -258,7 +260,7 @@ Rows marked "shell matrix" were measured by running the probe and the two files 
 | dash, macOS `/bin/dash` | no, no, no, no, no (by hand) | yes (by hand) |
 | dash 0.5.13.5 (Homebrew) | yes, yes, no, no, no (by hand) | yes (by hand) |
 | ksh93u+ 2012 (macOS) | yes, yes, yes, yes, yes (by hand) | yes (by hand) |
-| ksh93u+m 1.0.10 (Debian 13) | yes, yes, yes, yes, yes (shell matrix) | no: aborts with `realloc(): invalid pointer`, status 262 inside ksh93 and 134 (SIGABRT) to its parent (shell matrix, aarch64; lab tests 10, 11, 16) |
+| ksh93u+m 1.0.10 (Debian 13) | yes, yes, yes, yes, yes (shell matrix) | depends on the environment: aborts with `realloc(): invalid pointer` (134 to its parent), dies of SIGSEGV (139), or falls back and runs the file, by memory layout (shell matrix, aarch64; lab tests 10, 11, 16) |
 | mksh R59 (Debian 13 and Alpine 3.22) | yes, yes, yes, yes, yes (shell matrix) | yes (shell matrix) |
 | yash 2.58.1 (Alpine 3.22) | yes, yes, yes, yes, no (shell matrix) | yes (shell matrix) |
 | BusyBox ash 1.37.0 (Alpine `sh`, also on Debian) | yes, yes, no, yes, no (shell matrix) | yes (shell matrix) |
@@ -325,15 +327,18 @@ This is the core loop of `runparts.sh` (simplified excerpt: the usage check and 
 failed=
 nfailed=0
 attempted=0
-names=$(LC_ALL=C ls -A "$dir")
-set -f
-IFS='
-'
-for name in $names; do
+list=$(mktemp) || exit 2
+trap 'rm -f "$list"' EXIT
+{
+  unset CLICOLOR CLICOLOR_FORCE
+  LC_ALL=C ls -A "$dir"
+} >"$list"
+while IFS= read -r name <&3; do
+  [ -n "$name" ] || continue
   file=$dir/$name
   if [ -f "$file" ] && [ -x "$file" ]; then
     attempted=$((attempted + 1))
-    "$exec_prog" "$file"
+    "$exec_prog" "$file" 3<&-
     rc=$?
     if [ "$rc" -ne 0 ]; then
       failed=${failed:+$failed,}$name
@@ -342,12 +347,21 @@ for name in $names; do
   elif [ -f "$file" ]; then
     echo "skipping $file as its not executable or the underlying file system is mounted without executable permissions." >&2
   fi
-done
+done 3<"$list"
+rm -f "$list"
 if [ "$nfailed" -gt 0 ] && [ "$attempted" -gt 0 ]; then
   echo "Runparts: $nfailed failures ($failed) in $attempted attempted commands" >&2
   exit 1
 fi
 ```
+
+macOS `/bin/ls` with `CLICOLOR_FORCE` set writes ANSI color around some names even when stdout is a pipe, measured as the bytes `1b 5b 33 31 6d` before an executable name.
+The model unsets `CLICOLOR` and `CLICOLOR_FORCE` for that listing so each name is the filename.
+Alpine BusyBox `ls` and Debian GNU `ls`, with those same variables set, print plain filenames to a pipe.
+Native zsh does not split an unquoted expansion, so the names are read one per line instead of from a `for` loop.
+A pipeline would run that loop in a subshell in other shells and the failure count would stay zero.
+Native zsh also does not split `AWK`, so `dos2unix-first.sh` turns on `SH_WORD_SPLIT` when `ZSH_VERSION` is set.
+That is what lets `AWK='busybox awk'` run under Alpine zsh 5.9.
 
 Test 15 builds a directory with `.hidden`, `10-first`, `20-fail` (which prints `second` and exits 3), `30-last`, a non-executable `readme`, a subdirectory `40-subdir`, and `runcmd`, and asserts this exact output and status 1:
 

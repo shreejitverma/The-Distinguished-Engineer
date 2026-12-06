@@ -21,9 +21,12 @@ fi
 
 # type_from_starts_with(): lower-case, lstrip, then the longest matching prefix wins.
 head=$(head -c 64 "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | tr -d '\000')
+# Python's ASCII white space, spelled out: posh has no [[:space:]] class in patterns.
+# The newline comes first because $( ) strips trailing newlines.
+ws=$(printf '\n\t\v\f\r ')
 while :; do
   case $head in
-    [[:space:]]*) head=${head#?} ;;
+    [$ws]*) head=${head#?} ;;
     *) break ;;
   esac
 done

@@ -86,6 +86,16 @@ gate_line() {
 }
 
 @test "tsort still prints every node of a cycle, so only the order check can tell" {
+  # Where the shell under test finds no tsort, the only measured cause is a BusyBox build
+  # without the applet (Alpine); assert that, then the awk stand-in must behave the same.
+  run_lab_c 'command -v tsort'
+  if [ "$status" -ne 0 ]; then
+    run_lab_c 'busybox --list'
+    [ "$status" -eq 0 ]
+    for line in "${lines[@]}"; do
+      [ "$line" != tsort ]
+    done
+  fi
   PLAN_EDGES="$BATS_TEST_TMPDIR/cycle.edges" run_lab "$PLAN" order
   printed=0
   for line in "${lines[@]}"; do

@@ -272,7 +272,13 @@ five_names() {
   run_lab_c 'ls "$1"' x "$DIR"
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'a\nb\nc\nd\ne')" ]
-  pty_run env -u CLICOLOR -u CLICOLOR_FORCE COLUMNS=80 ls "$DIR"
+  # BusyBox ls colors a tty by default (ANSI), which GNU and BSD ls do not do unless asked.
+  # --color=never is accepted by GNU and BusyBox and rejected by BSD ls.
+  if ls --color=never "$DIR" >/dev/null 2>&1; then
+    pty_run env -u CLICOLOR -u CLICOLOR_FORCE -u LS_COLORS COLUMNS=80 ls --color=never "$DIR"
+  else
+    pty_run env -u CLICOLOR -u CLICOLOR_FORCE -u LS_COLORS COLUMNS=80 ls "$DIR"
+  fi
   [ "$status" -eq 0 ]
   nlines=$(printf '%s\n' "$output" | wc -l)
   [ "$nlines" -eq 1 ]

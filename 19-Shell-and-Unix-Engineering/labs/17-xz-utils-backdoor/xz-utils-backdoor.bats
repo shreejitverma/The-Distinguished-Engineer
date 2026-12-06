@@ -18,13 +18,43 @@ fixture() {
 MAP_560='\5-\51\204-\377\52-\115\132-\203\0-\4\116-\131'
 MAP_561='\114-\321\322-\377\35-\47\14-\34\0-\13\50-\113'
 
+# tr_flavor: gnu, busybox, or bsd, from what `tr --version` prints.
+# BusyBox answers an unknown long option with its usage banner, which names BusyBox.
+tr_flavor() {
+  local out
+  out=$(tr --version 2>&1 </dev/null) || true
+  case $out in
+    *"GNU coreutils"*) echo gnu ;;
+    *BusyBox*) echo busybox ;;
+    *) echo bsd ;;
+  esac
+}
+
 @test "the tr swap of tab/space and dash/underscore is an involution" {
   run_lab_c 'printf "a b\tc-d_e\n" | LC_ALL=C tr "\t \-_" " \t_\-"'
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'a\tb c_d-e')" ]
+  case $(tr_flavor) in
+    gnu | bsd)
+      [ "$output" = "$(printf 'a\tb c_d-e')" ]
+      ;;
+    # BusyBox tr.c expand(): an unrecognized escape becomes '\' and falls through
+    # into the range parser, so "\-" starts a range at '\'. '_' maps to '-' and '-' stays.
+    busybox)
+      [ "$output" = "$(printf 'a\tb c-d-e')" ]
+      ;;
+    *) false ;;
+  esac
   run_lab_c 'printf "a b\tc-d_e\n" | LC_ALL=C tr "\t \-_" " \t_\-" | LC_ALL=C tr "\t \-_" " \t_\-"'
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'a b\tc-d_e')" ]
+  case $(tr_flavor) in
+    gnu | bsd)
+      [ "$output" = "$(printf 'a b\tc-d_e')" ]
+      ;;
+    busybox)
+      [ "$output" = "$(printf 'a b\tc-d-e')" ]
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "sed r\\n copies its input unchanged and creates no file" {
@@ -34,6 +64,16 @@ MAP_561='\114-\321\322-\377\35-\47\14-\34\0-\13\50-\113'
   run_lab_c 'sed "r\n" in >out; cmp in out; ls'
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'in\nout')" ]
+  # An unterminated last line is where they differ: GNU sed writes the missing newline
+  # before the r queue (output_missing_newline), BSD and BusyBox sed copy the bytes.
+  # That is why the lab's carrier ends in a padding newline.
+  run_lab_c 'printf ab | sed "r\n" | wc -c | tr -d " "'
+  [ "$status" -eq 0 ]
+  case $(sed --version 2>&1 </dev/null) in
+    *"not GNU sed"* | *BusyBox*) [ "$output" = 2 ] ;;
+    *"GNU sed"*) [ "$output" = 3 ] ;;
+    *) [ "$output" = 2 ] ;;
+  esac
 }
 
 @test "tail -c +N starts at byte N, counting from 1" {
@@ -64,12 +104,17 @@ MAP_561='\114-\321\322-\377\35-\47\14-\34\0-\13\50-\113'
   run_lab "$LAB/head-chain-probe.sh" pipe "$BATS_TEST_TMPDIR/in.txt"
   [ "$status" -eq 0 ]
   system=$(uname)
-  if head_version=$(head --version 2>&1) && [[ $head_version == *'GNU coreutils'* ]]; then
+  head_version=$(head --version 2>&1 </dev/null) || true
+  if [[ $head_version == *'GNU coreutils'* ]]; then
     [ "$output" = "456789ABGHIJKLMN" ]
+  elif [[ $head_version == *BusyBox* ]]; then
+    # BusyBox head.c reads through stdio, so the first head drains the 32-byte pipe write
+    # and the later heads see end of file (measured, BusyBox 1.37.0 on Alpine).
+    [ -z "$output" ]
   elif [ "$system" = Darwin ]; then
     [ -z "$output" ]
   else
-    skip "pipe behaviour of this head is not measured; only GNU coreutils and macOS are asserted"
+    false
   fi
 }
 
@@ -112,8 +157,9 @@ MAP_561='\114-\321\322-\377\35-\47\14-\34\0-\13\50-\113'
   run_lab "$LAB/build-to-host-analog.sh" --dump-stage1 "$FX/tarball" "$FX/build"
   [ "$status" -eq 0 ]
   via_hook=$output
-  # shellcheck disable=SC2016 # the probe shell expands its own positional parameter
-  run_lab_c 'LC_ALL=C; export LC_ALL; sed "r\n" "$1" | tr "\t \-_" " \t_\-" | tail -c +15 | gzip -d' sh "$FX/git/tests/files/bad-3-corrupt_model.gzip"
+  # shellcheck disable=SC2016 # the probe shell expands its own positional parameters
+  # Independent of the hook: same octal swap, then drop the 14-byte marker and the padding newline.
+  run_lab_c 'LC_ALL=C; export LC_ALL; sed "r\n" "$1" | tr "\t \055\137" " \t\137\055" >"$2/outer.swp"; bytes=$(wc -c <"$2/outer.swp" | tr -d " "); dd if="$2/outer.swp" bs=1 skip=14 count=$((bytes - 15)) 2>/dev/null | gzip -d; rc=$?; rm -f "$2/outer.swp"; exit "$rc"' sh "$FX/git/tests/files/bad-3-corrupt_model.gzip" "$FX/build"
   [ "$status" -eq 0 ]
   [ "$output" = "$via_hook" ]
   case $output in

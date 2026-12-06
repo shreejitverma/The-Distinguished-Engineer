@@ -89,7 +89,9 @@ Options, as specified and as implemented:
 | `-e SCRIPT`, `-f FILE` | yes, order matters, `-e` pieces are joined by newlines | yes | yes | yes |
 | `-E` | yes (added through Austin Group Defect 528, POSIX.1-2024 XCU sed, CHANGE HISTORY) | `-E`, `-r`, `--regexp-extended` | `-E`, and `-r` as a synonym (FreeBSD `sed.1`) | `-E` and `-r` (`sed.c`, `getopt32` string `i::rEne:*f:*`) |
 | `-i` | not specified | `-i[SUFFIX]`, optional argument, implies `-s` | macOS usage line is `-i extension`, argument mandatory (measured); FreeBSD main also has `-I` (one line space across files) and `-i` (per file) | `-i[SFX]`, optional argument |
-| `-s`, `-z`, `-u`, `--posix`, `--sandbox`, `--debug` | not specified | all GNU (sed manual, Invoking sed) | `-s` rejected on macOS (lab); `-u` and `-l` exist (FreeBSD `sed.1`) | none of them in the option string |
+| `-s`, `-z`, `-u`, `--posix`, `--sandbox`, `--debug` | not specified | all GNU (sed manual, Invoking sed) | `-s` rejected on macOS (lab); `-u` and `-l` exist (FreeBSD `sed.1`) | none of them in the option string (`sed -s` is `unrecognized option`, BusyBox 1.37.0) |
+
+BusyBox `sed --version` prints `This is not GNU sed version 4.0`, which contains the text `GNU sed`, so a flavor check has to reject that line before it accepts a GNU version string (BusyBox 1.37.0, measured).
 
 Commands in POSIX.1-2024 (the only ones a portable script may use): `{ }`, `a`, `b`, `c`, `d`, `D`, `g`, `G`, `h`, `H`, `i`, `l`, `n`, `N`, `p`, `P`, `q`, `r`, `s`, `t`, `w`, `x`, `y`, `:`, `=`, `#`.
 GNU adds `e`, `F`, `Q`, `R`, `T`, `v`, `W`, `z`, the address forms `0,/re/`, `first~step`, `addr,+N`, and `addr,~N`, and the flags `M` and `e` (sed manual, Command-Line Options and Commands; the address forms are in [[sed-Addresses-and-Branching]]).

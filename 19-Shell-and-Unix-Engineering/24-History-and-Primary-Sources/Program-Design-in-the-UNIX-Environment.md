@@ -208,6 +208,9 @@ Current implementations:
   coreutils NEWS for release 8.25 (2016-01-20) says "ls now quotes file names unambiguously and appropriate for use in a shell, when outputting to a terminal."
 - FreeBSD `bin/ls/ls.c` (`main`): the comment reads "Terminal defaults to -Cq, non-terminal defaults to -1", implemented as `if (isatty(STDOUT_FILENO)) { ... f_nonprint = 1; } else { f_singlecol = 1; ...}`.
 - BusyBox `coreutils/ls.c`: `option_mask32 |= (isatty(STDOUT_FILENO) ? OPT_C : OPT_1)` when none of `-l -1 -x -C` is given.
+  Alpine's BusyBox 1.37.0 build also colors a terminal by default (ESC `[0;0m` around each name) even with `LS_COLORS` unset (measured on a pseudo-terminal in the Alpine matrix image).
+  GNU and BusyBox `ls` accept `--color=never`; BSD `ls` rejects it.
+  The lab passes `--color=never` only when that probe succeeds, so the column check sees the names.
 - POSIX.1-2024 `ls` blesses it.
   Its default-format text reads "The default format shall be to list one entry per line to standard output; the exceptions are to terminals or when one of the -C, -m, or -x options is specified."
   It adds that "If the output is to a terminal, the format is implementation-defined".
@@ -248,16 +251,17 @@ The paper's criterion survives the change of mechanism: if a feature is the same
 
 The scripts in the lab use only POSIX constructs: `getopts`, `case`, `[ -t 1 ]`, pipes, `$(...)`, and `awk`, `od`, `cat`.
 The lab avoids the constructs on which shells are known to diverge: no `$'...'`, no arrays, no `local`, no `set -u` with `"$@"`, no `read` remainders, no `export x=$v`.
-The full lab was run only under bash 5.3.15 invoked as `sh` on macOS; for the other shells, the pipe branch of the column below was measured with one probe (`set -- $(cat list)` on a two-line file, then `[ -t 1 ]` with standard output captured), and the terminal branch and the rest of the lab were not run.
+The column below was first measured with one probe (`set -- $(cat list)` on a two-line file, then `[ -t 1 ]` with standard output captured).
+The full lab (30 tests) then passed under every shell of the matrix on 2026-12-06: on the macOS host (bash 5.3.15 as `sh`, `/bin/sh` and `/bin/bash` 3.2.57, dash 0.5.13.6, ksh 93u+ 2012, zsh 5.9.2 native and `--emulate sh`), in the Alpine image (BusyBox ash, bash 3.2, 4.4, 5.1, 5.2, 5.3, dash, mksh, yash, zsh native and `--emulate sh`), and in the Debian image (dash, bash 5.2, posh, ksh93u+m, mksh, BusyBox ash, zsh native and `--emulate sh`).
 
 | Shell | `[ -t 1 ]` and `$(cat list)` splitting by newline | Status |
 |---|---|---|
 | POSIX sh | required: `test -t` (POSIX.1-2024 `test`), command substitution then field splitting (XCU 2.6.3, 2.6.5) | cited |
-| macOS bash 3.2 | probe printed `2 not-tty` | measured here, 2026-11-29; lab not run |
+| macOS bash 3.2 | probe printed `2 not-tty` | measured here, 2026-11-29; full lab passes (2026-12-06) |
 | current bash (5.3.15 as `sh`) | lab: 30 of 30 pass | run here once, 2026-11-28 |
-| zsh native | `$(...)` unquoted splits on newline: the probe printed `2 not-tty` under zsh 5.9.2; plain `$x` is not split in native zsh (measured in the shell matrix), which the lab avoids | measured here for the probe; lab not run under zsh |
-| zsh `--emulate sh` | probe printed `2 not-tty` (zsh 5.9.2) | measured here, 2026-11-29; lab not run |
-| dash, ksh93, mksh, yash, posh, BusyBox ash | probe printed `2 not-tty` in each (Debian: dash, ksh93, mksh, posh, BusyBox ash; Alpine: dash, mksh, yash, BusyBox ash); the lab uses no construct from the known-divergence list | measured in the shell matrix images, 2026-11-29; lab not run |
+| zsh native | `$(...)` unquoted splits on newline: the probe printed `2 not-tty` under zsh 5.9.2; plain `$x` is not split in native zsh (measured in the shell matrix), which the lab avoids | measured here for the probe; full lab passes (2026-12-06) |
+| zsh `--emulate sh` | probe printed `2 not-tty` (zsh 5.9.2) | measured here, 2026-11-29; full lab passes (2026-12-06) |
+| dash, ksh93, mksh, yash, posh, BusyBox ash | probe printed `2 not-tty` in each (Debian: dash, ksh93, mksh, posh, BusyBox ash; Alpine: dash, mksh, yash, BusyBox ash); the lab uses no construct from the known-divergence list | measured in the shell matrix images, 2026-11-29; full lab passes in both images (2026-12-06) |
 
 | Utility | `cat` options beyond POSIX | `ls` default format | Source |
 |---|---|---|---|

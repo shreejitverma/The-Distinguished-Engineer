@@ -11,12 +11,13 @@ setup() {
 }
 
 # sed_flavor: gnu, busybox or bsd, from what `sed --version` prints (BSD sed rejects the option).
+# BusyBox prints "This is not GNU sed version 4.0", which contains "GNU sed", so that arm is first.
 sed_flavor() {
   local out
   out=$(sed --version 2>&1 </dev/null) || true
   case $out in
+    *"not GNU sed"* | *BusyBox*) echo busybox ;;
     *"GNU sed"*) echo gnu ;;
-    *BusyBox*) echo busybox ;;
     *"illegal option"*) echo bsd ;;
     *) echo unknown ;;
   esac
@@ -340,7 +341,8 @@ lab_make_awk_wrapper() {
   run_lab "$SCRIPTS/tenth-line-read.sh" partial.txt 3
   [ "$status" -eq 0 ]
   [ "$output" = "c" ]
-  run_lab_c 'while IFS= read -r line; do if [ "$((i = i + 1))" -eq 3 ]; then printf "%s\n" "$line"; fi; done <"$1"' x partial.txt
+  # i starts at 0 explicitly: posh 0.14.1 rejects an unset name in $(( )) ("unexpected end of expression").
+  run_lab_c 'i=0; while IFS= read -r line; do if [ "$((i = i + 1))" -eq 3 ]; then printf "%s\n" "$line"; fi; done <"$1"' x partial.txt
   [ -z "$output" ]
 }
 
@@ -358,16 +360,17 @@ lab_make_awk_wrapper() {
   run_lab_c 'sed -n 10p <"$1" | wc -c | tr -d " "' x noeol.txt
   case $(sed_flavor) in
     gnu | bsd) [ "$output" = 7 ] ;;
-    # BusyBox sed.c writes the newline for the p command itself (sed_puts with '\n'); that is source reading, not measured
-    busybox) ;;
+    # BusyBox sed.c puts_maybe_newline writes the newline for the p command itself.
+    # Measured on BusyBox 1.37.0: "Line 10" with no input newline becomes 8 bytes.
+    busybox) [ "$output" = 8 ] ;;
     *) false ;;
   esac
   run_lab_c 'sed -n "10{p;q;}" <"$1" | wc -c | tr -d " "' x noeol.txt
   case $(sed_flavor) in
-    # GNU q calls dump_append_queue(), which calls output_missing_newline() before quitting
-    gnu) [ "$output" = 8 ] ;;
+    # GNU q calls dump_append_queue(), which calls output_missing_newline() before quitting.
+    # BusyBox q does not undo the newline that p already wrote (measured, 8 bytes).
+    gnu | busybox) [ "$output" = 8 ] ;;
     bsd) [ "$output" = 7 ] ;;
-    busybox) ;;
     *) false ;;
   esac
   run_lab_c 'awk "NR == 10" <"$1" | wc -c | tr -d " "' x noeol.txt
@@ -378,8 +381,22 @@ lab_make_awk_wrapper() {
   rm -f early.marker full.marker
   run_lab_c '"$1" "$2" | sed -n "10{p;q;}"' x "$SCRIPTS/producer.sh" "$BATS_TEST_TMPDIR/early.marker"
   [ "$status" -eq 0 ]
-  [ "$output" = "Line 10" ]
+  [ "${lines[0]}" = "Line 10" ]
   [ ! -e early.marker ]
+  local -a early=("${lines[@]}")
+  # ksh93u+m on Linux builds a pipeline from a socketpair, not a pipe. When sed exits with
+  # unread data queued, the kernel marks the writer's socket ECONNRESET, so the producer's
+  # next write may fail with that error (awk reports it and exits) instead of raising SIGPIPE;
+  # a write already blocked for space still gets EPIPE and SIGPIPE. Both stop it early.
+  run_lab_c 'true | { if [ -S /dev/stdin ]; then echo socket; else echo pipe; fi; }'
+  case $output in
+    socket)
+      [ "${#early[@]}" -le 2 ]
+      [ "${#early[@]}" -eq 1 ] || [[ ${early[1]} == *"Connection reset by peer"* ]]
+      ;;
+    pipe) [ "${#early[@]}" -eq 1 ] ;;
+    *) false ;;
+  esac
   run_lab_c '"$1" "$2" | sed -n 10p' x "$SCRIPTS/producer.sh" "$BATS_TEST_TMPDIR/full.marker"
   [ "$status" -eq 0 ]
   [ "$output" = "Line 10" ]
@@ -411,7 +428,18 @@ lab_make_awk_wrapper() {
   awk 'BEGIN { for (i = 1; i <= 5; i++) print "Line " i }' >l5.txt
   run_lab_c '{ sed -n 1q; cat; } <"$1"' x l5.txt
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'Line 2\nLine 3\nLine 4\nLine 5')" ]
+  case $(sed_flavor) in
+    gnu | bsd)
+      [ "$output" = "$(printf 'Line 2\nLine 3\nLine 4\nLine 5')" ]
+      ;;
+    # BusyBox editors/sed.c process_files() reads one line ahead so '$' can match.
+    # q discards that lookahead. At exit musl's stdio seeks the descriptor back over the
+    # unread buffered bytes only, so cat sees line 3 onward (measured, Alpine BusyBox 1.37.0).
+    busybox)
+      [ "$output" = "$(printf 'Line 3\nLine 4\nLine 5')" ]
+      ;;
+    *) false ;;
+  esac
   run_lab_c 'cat "$1" | { sed -n 1q; cat; }' x l5.txt
   [ "$status" -eq 0 ]
   [ -z "$output" ]

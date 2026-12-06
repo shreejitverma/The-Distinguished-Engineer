@@ -181,7 +181,10 @@ Named arguments are also in `$ARGS.named`.
 
 jq's number handling changed in 1.7: number literals keep their decimal text through `.` (so `12345678901234567890123` prints unchanged), comparisons use the exact decimal, and arithmetic converts to an IEEE 754 double (NEWS.md, 1.7; the conversion target became binary64 instead of decimal64 in 1.7.1, NEWS.md, 1.7.1; manual, "Identity").
 Measured on 1.8.2: `.id` printed `12345678901234567890123`, `.id + 0` printed `12345678901234568000000`.
-The manual states that builds configured with `--disable-decnum` convert on parse, and gives `have_decnum` to detect that; the lab branches on it.
+The manual states that builds configured with `--disable-decnum` convert on parse, and gives `have_decnum` to detect that.
+`have_decnum` is a compile error on Debian's jq 1.7 (the function is not defined) even though `jq -n 12345678901234567890123` still prints the full literal (measured, `vault-shell-matrix:debian`, jq 1.7).
+Alpine's jq 1.8.2 defines `have_decnum` and it returns true (measured).
+The lab branches on the literal itself, which is the behavior the manual is describing.
 
 `//` returns the right side when the left produces no value other than `false` or `null`.
 So `.spec.suspend // "unset"` returns `"unset"` for a CronJob with `suspend: false`, which is the wrong answer.
@@ -485,6 +488,8 @@ The first command's name closed the string and added `or true`, so the filter ma
 
 Whether `--arg` leaks (`leak.sh arg` prints `visible`, `leak.sh rawfile` prints `hidden` in the lab run on macOS).
 The script holds a FIFO open with `exec 3<>`, starts `jq -n --arg s VALUE input` reading it, and looks for the value in `ps -A -o args=`.
+It then writes one JSON value to the FIFO, which `input` consumes, so `jq` exits without needing end of file.
+Closing the FIFO and waiting for end of file is not enough under yash 2.58.1 (Alpine): for `jq ... <fifo 3>&- &` yash forks a subshell that keeps fd 3 and forks `jq` from there, so a write end stays open in `jq`'s parent and `wait` never returns (measured through `/proc/PID/fd`).
 
 ## Pitfalls
 

@@ -327,8 +327,18 @@ EOF
   grep -qF 'No newline at end of file' "$T/rescued.record"
   run diff "$T/legacy.record" "$T/rescued.record"
   [ "$status" -eq 1 ]
-  has "$output" "> out/my report.txt"
-  has "$output" "> staged 2 files, 6 bytes"
+  # GNU and BSD diff default to the traditional format ("> " for an added line).
+  # BusyBox diff implements only unified diffs ("+" with no space).
+  case $output in
+    ---*)
+      has "$output" "+out/my report.txt"
+      has "$output" "+staged 2 files, 6 bytes"
+      ;;
+    *)
+      has "$output" "> out/my report.txt"
+      has "$output" "> staged 2 files, 6 bytes"
+      ;;
+  esac
 }
 
 @test "rescued: well-formed input gives the legacy stdout, published files, and a clean TMPDIR" {

@@ -17,14 +17,15 @@ setup() {
 }
 
 # sed_flavor: gnu, busybox, or bsd (FreeBSD and macOS), detected from the sed on PATH.
+# BusyBox prints "This is not GNU sed version 4.0", so "GNU sed" alone mislabels it.
 sed_flavor() {
-  if sed --version 2>/dev/null | grep -q 'GNU sed'; then
-    echo gnu
-  elif sed --help 2>&1 | grep -q BusyBox; then
-    echo busybox
-  else
-    echo bsd
-  fi
+  local out
+  out=$(sed --version 2>&1 </dev/null) || true
+  case $out in
+    *"not GNU sed"* | *BusyBox*) echo busybox ;;
+    *"GNU sed"*) echo gnu ;;
+    *) echo bsd ;;
+  esac
 }
 
 # assert_eq WHAT EXPECTED ACTUAL: fail with a readable message on stderr of the test.

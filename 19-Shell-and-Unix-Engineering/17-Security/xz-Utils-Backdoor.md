@@ -45,7 +45,7 @@ Part of [Shell Security](README.md) in [Shell and Unix Engineering](../README.md
 - Mechanism: the 5.6.0 and 5.6.1 release tarballs carried one extra Autotools macro, `m4/build-to-host.m4`, absent from git, that at `configure` time decoded two binary "test files" through `tr`, `xz`, `head`, `tail` and `awk`, piped the result to a shell, and spliced a hidden object file into `liblzma`; at runtime a GNU IFUNC resolver in that object hijacked `RSA_public_decrypt` inside `sshd` (Freund, oss-security 2024-03-29; Cox, xz-script).
 - Rule: build from a verified source of truth and diff the release tarball against the tagged git tree, because a tarball is generated output that nobody reviews.
 - Trap: every individual command is boring (`cat`, `tr`, `xz -d`, `head -c`, `eval`), so line-by-line review of the build glue sees nothing, and the data that becomes code looks like test fixtures.
-- Portability fact: the chain of `head -c` skip-and-keep commands only works on a pipe with a `head` that reads exactly what it needs (GNU coreutils); POSIX.1-2024 XCU 1.4 leaves the offset after a pipe read unspecified, and macOS `head` returned nothing on a pipe in the lab.
+- Portability fact: the chain of `head -c` skip-and-keep commands only works on a pipe with a `head` that reads exactly what it needs (GNU coreutils); POSIX.1-2024 XCU 1.4 leaves the offset after a pipe read unspecified, and macOS and BusyBox `head` returned nothing on a pipe in the lab.
 - When not to use it: this note is a defensive case study; the lab model is benign and defanged, and none of its techniques belong in a build you ship.
 
 ## Mental model
@@ -276,19 +276,22 @@ The first-party numbers from Freund are single-machine observations; they bound 
 | bash 3.2 | rejects a `case` pattern list inside `$( )` unless each pattern starts with `(`; the lab avoids the construct with a function | measured, `/bin/bash` 3.2.57 |
 | native zsh | the lab scripts quote every expansion, so zsh's lack of field splitting does not matter | direct run, zsh 5.9.2 |
 | `head -c +N` | the `+` is accepted by GNU head (the real chain ran on Debian and Fedora builds) and by macOS head; POSIX.1-2024 XCU `head` requires a positive decimal integer for `-c` | Freund; measured on macOS; POSIX |
-| `head -c` on a pipe, consecutive calls | GNU coreutils exact (`copy_fd`); macOS over-reads; BusyBox and uutils not measured | coreutils `src/head.c`; lab |
+| `head -c` on a pipe, consecutive calls | GNU coreutils exact (`copy_fd`); macOS and BusyBox 1.37.0 over-read (BusyBox `head.c` reads through stdio); uutils not measured | coreutils `src/head.c`; lab test 6 on macOS, GNU coreutils, and Alpine BusyBox |
 | `head -c` on a seekable stdin | portable: POSIX.1-2024 XCU 1.4 requires the offset to be left just past the processed bytes | POSIX; lab on every shell run here |
 | `tail -c +N` | 1-origin and in POSIX.1-2024 XCU `tail`; requires a non-zero number when signed `+` | POSIX; lab |
-| `sed "r\n"` | the missing-rfile-is-empty rule is POSIX.1-2024 XCU `sed`, but no blank between `r` and the file name is only a permitted extension; macOS `sed` and GNU `sed` both accept it and behave as cat here | POSIX; lab on macOS `sed`, `gsed` run by hand |
+| `sed "r\n"` | the missing-rfile-is-empty rule is POSIX.1-2024 XCU `sed`, but no blank between `r` and the file name is only a permitted extension; macOS, GNU, and BusyBox `sed` all accept it and behave as cat on input that ends in a newline; on an unterminated last line GNU `sed` adds the newline (next row) | POSIX; lab test 2 on macOS, GNU, and BusyBox `sed` |
+| GNU sed and a last line with no newline | GNU sed 4.9 appends one newline; BusyBox sed 1.37.0 copies the bytes unchanged. The carrier is padded with one newline so both copy it, and the decoder drops that byte before `gzip -d`. Left in place, GNU gzip 1.13 exits 1 with `unexpected end of file` after writing the correct script | measured in `vault-shell-matrix:debian` and `:alpine`, 2026-12-06 |
 | `grep -r -a -o -b` | not in the POSIX.1-2024 `grep` synopsis; BSD and GNU accept them | POSIX; macOS `grep -broaF` measured |
 | `tr` with high octal ranges | needs `LC_ALL=C` on macOS; POSIX defines octal-endpoint ranges as coded-value ranges | measured; POSIX XCU `tr` |
+| `tr "\t \-_" " \t_\-"` | an involution on GNU and BSD `tr` (tab and space swap, dash and underscore swap). BusyBox `tr.c` `expand()` turns an unrecognized `\-` into a range that starts at `\`, so `_` becomes `-` and `-` stays, and a second pass does not restore `_` | measured on macOS, Debian GNU tr, and BusyBox 1.37.0, 2026-12-06 |
+| portable spelling of that swap | `tr '\t \055\137' ' \t\137\055'` is the same four-byte involution on GNU, BSD, and BusyBox `tr`. The fixture and the hook use it | measured on those three, 2026-12-06 |
 | `xz -F raw --lzma1` and `xz --single-stream` | xz-specific flags, not POSIX; the lab model substitutes `gzip` so it needs no `xz` | design of the lab |
 | uutils and BusyBox utilities | not measured here | none claimed |
 
 ## Worked example
 
 The lab is [lab](../labs/17-xz-utils-backdoor/).
-It builds a benign, defanged model: a `git` tree with two data files, a `tarball` tree that adds one macro and generated files, a configure-time hook that finds the marked file by content, decodes it with `sed "r\n"`, `tr`, `tail` and `gzip`, and runs the result, whose only effect is writing a flag file on a packaging build.
+It builds a benign, defanged model: a `git` tree with two data files, a `tarball` tree that adds one macro and generated files, a configure-time hook that finds the marked file by content, decodes it with `sed "r\n"`, `tr`, `dd` and `gzip`, and runs the result, whose only effect is writing a flag file on a packaging build.
 It uses `gzip` instead of `xz` so it runs in every matrix image, and it keeps the real `tr` cipher map, the swap map, the marker pattern, an 8-byte-skip, 16-byte-keep chain (the real one skips 1024 and keeps 2048) and the `debian/rules` or `RPM_ARCH` gate.
 
 Simplified excerpt of the fixture and hook (`mkfixture.sh`, `build-to-host-analog.sh`):
@@ -296,13 +299,13 @@ Simplified excerpt of the fixture and hook (`mkfixture.sh`, `build-to-host-analo
 ```sh
 # carrier: filler + data, decoded later by a skip-and-keep head chain
 chain="$chain(head -c 8 >/dev/null) && head -c 16 && "
-# first data file: plain marker line, then the swapped stream
-{ printf '####Hello####\n'; gzip -n -c stage1.sh | tr "\t \-_" " \t_\-"; } >bad-3-corrupt_model.gzip
+# first data file: plain marker line, then the swapped stream, then one padding newline
+{ printf '####Hello####\n'; gzip -n -c stage1.sh | tr '\t \055\137' ' \t\137\055'; printf '\n'; } >bad-3-corrupt_model.gzip
 
-# the hook: find by content, decode, run
+# the hook: find by content, undo the swap, drop the 14-byte marker and the padding byte, run
 gl_am_configmake=$(find "$srcdir" -type f -exec grep -l -E '#{4}[[:alnum:]]{5}#{4}$' {} +)
-gl_config='sed "r\n" "$gl_am_configmake" | eval "$gl_path_map" | tail -c +15 | $gl_prefix -d 2>/dev/null'
-eval "$gl_config_gt" | /bin/sh
+gl_path_map='tr "\t \055\137" " \t\137\055"'
+decode_outer | /bin/sh
 ```
 
 Simplified excerpt of the detector (`distdiff.sh`, `scan.sh`):
@@ -395,7 +398,7 @@ The scanner is a lab heuristic over the exact shapes shown here, not a general d
 
 > [!warning] Chunked `head` on a pipe
 > Trigger: `(head -c 4 >/dev/null) && head -c 8` over `cat file |`.
-> Symptom: correct with GNU head, empty output on macOS head in the lab, and unspecified by POSIX.1-2024 XCU 1.4.
+> Symptom: correct with GNU head, empty output on macOS and BusyBox head in the lab, and unspecified by POSIX.1-2024 XCU 1.4.
 > Fix: read from a seekable file, or use `dd` with explicit block counts.
 
 > [!warning] bash 3.2 and `case` inside `$( )`
