@@ -7,21 +7,6 @@ setup() {
   PROBE="$BATS_TEST_DIRNAME/expand-order.sh"
 }
 
-# dash_generation: print 0.5.13 when the dash under test counts characters rather than bytes in ${#v}
-# under a UTF-8 locale (the multibyte support dash 0.5.13 added), else 0.5.12.
-# Expansion details below changed in the same release, and dash has no version variable to ask.
-dash_generation() {
-  local n
-  lab_shell_words
-  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
-  n=$(LC_ALL=C.UTF-8 "${LAB_SHELL_WORDS[@]}" -c 'v=$(printf "\303\251"); echo "${#v}"')
-  case $n in
-    1) echo 0.5.13 ;;
-    2) echo 0.5.12 ;;
-    *) return 1 ;;
-  esac
-}
-
 # starts_utf8: succeed when the shell under test starts in a UTF-8 locale (it counts the two bytes
 # of \303\251 as one character); musl's default locale is UTF-8 when no locale variable is set.
 starts_utf8() {
@@ -119,9 +104,9 @@ $null_at
   case $(lab_shell_family) in
     bash | zsh | zsh-sh | ksh93) [ "$output" = "0:" ] ;;
     dash)
-      case $(dash_generation) in
-        0.5.13) [ "$output" = "1: <>" ] ;;
-        0.5.12) [ "$output" = "0:" ] ;;
+      case $(lab_dash_lineage) in
+        upstream-new) [ "$output" = "1: <>" ] ;;
+        upstream-old | debian-patch) [ "$output" = "0:" ] ;;
         *) false ;;
       esac
       ;;
@@ -264,9 +249,9 @@ matched'
       ;;
     dash)
       # dash 0.5.13 (multibyte rewrite) never splits on a lone byte above 127, even under LC_ALL=C.
-      case $(dash_generation) in
-        0.5.13) [ "$low" = " none" ] && [ "$high" = " all" ] ;;
-        0.5.12) [ "$low" = " none" ] && [ "$high" = " none" ] ;;
+      case $(lab_dash_lineage) in
+        upstream-new) [ "$low" = " none" ] && [ "$high" = " all" ] ;;
+        upstream-old | debian-patch) [ "$low" = " none" ] && [ "$high" = " none" ] ;;
         *) false ;;
       esac
       ;;

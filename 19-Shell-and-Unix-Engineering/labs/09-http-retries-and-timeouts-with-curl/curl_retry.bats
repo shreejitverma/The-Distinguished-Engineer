@@ -10,11 +10,14 @@ setup_file() {
 
 setup() {
   load ../lib/lab
-  # Every test named "curl ..." drives curl: where curl is absent (the matrix images do not install
-  # it yet) each of them is reported as skipped with the reason, never as a pass.
   case $BATS_TEST_DESCRIPTION in
-    curl*) command -v curl >/dev/null 2>&1 || skip "curl is not installed here" ;;
-    *) ;; # the shell matrix test needs no curl
+    curl*)
+      command -v curl >/dev/null 2>&1 || {
+        echo "curl is not installed" >&2
+        return 1
+      }
+      ;;
+    *) ;;
   esac
   PROBE="$BATS_TEST_DIRNAME/http_retry_probe.sh"
   SERVER_BIN="$BATS_FILE_TMPDIR/mini_httpd"

@@ -174,7 +174,8 @@ static int do_punch(const char *path, off_t off, off_t len) {
     }
     return fail("punch", path);
   }
-  close(fd);
+  if (close(fd) != 0)
+    return fail("close", path);
   printf("punch=ok\n");
   return 0;
 }
@@ -203,7 +204,9 @@ static int do_cfr(const char *src, const char *dst) {
     return fail("open", src);
   out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (out < 0) {
+    int saved = errno;
     close(in);
+    errno = saved;
     return fail("open", dst);
   }
   /* The kernel decides how to copy: a reflink, a sparse-aware copy, or a splice that fills holes. */
@@ -218,7 +221,8 @@ static int do_cfr(const char *src, const char *dst) {
     return fail("copy_file_range", src);
   }
   close(in);
-  close(out);
+  if (close(out) != 0)
+    return fail("close", dst);
   printf("cfr=ok\n");
   return 0;
 #else

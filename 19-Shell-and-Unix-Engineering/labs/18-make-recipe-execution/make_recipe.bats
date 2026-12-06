@@ -11,9 +11,10 @@ setup() {
   RSHELL=${LAB_SHELL:-sh}
   W="$BATS_TEST_TMPDIR/w"
   mkdir -p "$W"
-  # Where make is absent (the matrix images do not install it yet) every test is reported as skipped
-  # with the reason, never as a pass; a make that is present but not GNU make still fails below.
-  MAKE_PATH=$(command -v "$MAKE_CMD") || skip "GNU make is not installed here ($MAKE_CMD not found on PATH; install make or set LAB_MAKE)"
+  MAKE_PATH=$(command -v "$MAKE_CMD") || {
+    printf 'GNU make is not installed (%s not found on PATH; install make or set LAB_MAKE)\n' "$MAKE_CMD" >&2
+    return 1
+  }
   MAKE_VERSION=$("$MAKE_CMD" --version 2>&1)
   MAKE_VERSION=${MAKE_VERSION%%$'\n'*}
   [[ $MAKE_VERSION == "GNU Make "* ]] || {

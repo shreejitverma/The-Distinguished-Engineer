@@ -1,7 +1,5 @@
 #!/usr/bin/env bats
-# Tests for the direnv note. Needs bash on PATH, and the direnv binary for every test after the first.
-# Test 1 asserts whether direnv 2.x is on PATH; where it is genuinely absent (neither matrix image installs it),
-# the direnv tests skip with that reason, so the matrix counts them as skipped, never as passed.
+# Tests for the direnv note. Needs bash and direnv 2.x on PATH.
 # Tests that only exercise direnv itself run lifecycle.bash under bash, because direnv evaluates every
 # .envrc under bash; the tests that eval direnv's output or call it from a script use the shell under test.
 
@@ -10,12 +8,10 @@ setup() {
   LAB_DIR=$BATS_TEST_DIRNAME
   ROOT=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/root
   mkdir -p "$ROOT"
-  if command -v direnv >/dev/null 2>&1; then DIRENV_PRESENT=yes; else DIRENV_PRESENT=no; fi
-}
-
-# need_direnv: skip the calling test, with the reason, when direnv is not on PATH (test 1 asserts which).
-need_direnv() {
-  [ "$DIRENV_PRESENT" = yes ] || skip "direnv is not installed here (test 1 asserts its absence)"
+  command -v direnv >/dev/null 2>&1 || {
+    echo "direnv is not installed" >&2
+    return 1
+  }
 }
 
 # lifecycle MODE: run one lifecycle.bash probe under bash, started through the shell under test.
@@ -31,39 +27,27 @@ direnv_minor() {
   printf '%s\n' "${v%%.*}"
 }
 
-# dollar_single_supported: succeed when the shell under test parses $'...'; fail when it keeps the dollar sign.
-dollar_single_supported() {
-  run_lab_c "printf '%s' \$'x'"
+@test "bash and direnv 2.x are installed" {
+  run direnv version
   [ "$status" -eq 0 ]
-  # shellcheck disable=SC2016 # a literal dollar sign is the expected output
-  case $output in
-    x) return 0 ;;
-    '$x') return 1 ;;
-    *) false ;;
-  esac
-}
-
-@test "bash is installed, and direnv is either a 2.x release or absent" {
-  if [ "$DIRENV_PRESENT" = yes ]; then
-    run direnv version
-    [ "$status" -eq 0 ]
-    [[ $output =~ ^2\.[0-9]+\.[0-9]+$ ]]
-  else
-    # run -127 states the expected status, so bats does not warn about a missing command.
-    run -127 direnv version
-  fi
+  [[ $output =~ ^2\.[0-9]+\.[0-9]+$ ]]
   run bash -c 'echo "$BASH_VERSION"'
   [ "$status" -eq 0 ]
   [ -n "$output" ]
 }
 
 @test "the export output of an approved .envrc loads and unloads in the shell under test, as far as it parses dollar-single-quotes" {
-  need_direnv
   local supported=no
-  if dollar_single_supported; then supported=yes; fi
   case $(lab_shell_family) in
-    bash | zsh | zsh-sh | yash | mksh | ksh93 | busybox) [ "$supported" = yes ] ;;
-    dash | posh) ;;
+    bash | zsh | zsh-sh | yash | mksh | ksh93 | busybox) supported=yes ;;
+    dash)
+      case $(lab_dash_lineage) in
+        upstream-new) supported=yes ;;
+        upstream-old | debian-patch) supported=no ;;
+        *) false ;;
+      esac
+      ;;
+    posh) supported=no ;;
     *) false ;;
   esac
   run_lab "$LAB_DIR/session.sh" "$ROOT"
@@ -81,7 +65,6 @@ dollar_single_supported() {
 }
 
 @test "the export output quotes by character class and ends every statement with a semicolon" {
-  need_direnv
   mkdir -p "$ROOT/proj"
   cat >"$ROOT/proj/.envrc" <<'EOF'
 export UP=ABC123.-,/
@@ -110,7 +93,6 @@ EOF
 }
 
 @test "approval is a file named by sha256 of the path, a newline and the content; an edit needs a new approval; deny is keyed by path" {
-  need_direnv
   lifecycle allow
   [ "$status" -eq 0 ]
   [ "$output" = "allow_file_is_sha256_of_path_newline_content=yes
@@ -127,7 +109,6 @@ deny_exports_FOO=no" ]
 }
 
 @test "a blocked .envrc still records its state, so the hook does not retry on every prompt" {
-  need_direnv
   mkdir -p "$ROOT/proj"
   printf 'export FOO=foo\n' >"$ROOT/proj/.envrc"
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
@@ -148,7 +129,6 @@ message=blocked" ]
 }
 
 @test "reload detection compares whole-second mtimes, so an edit that keeps the second is not noticed" {
-  need_direnv
   lifecycle samesecond
   [ "$status" -eq 0 ]
   [ "$output" = "loaded_FOO=one
@@ -159,7 +139,6 @@ mtime_plus_one_second_is_noticed=yes" ]
 }
 
 @test "unloading replays the recorded reverse diff, which discards a later edit to a variable the .envrc touched" {
-  need_direnv
   lifecycle clobber
   [ "$status" -eq 0 ]
   [ "$output" = "path_gained_project_bin=yes
@@ -169,7 +148,6 @@ FOO_after_unload=unset" ]
 }
 
 @test "a failing .envrc loads nothing, exits non-zero once, and stays quiet afterwards" {
-  need_direnv
   lifecycle failing
   [ "$status" -eq 0 ]
   [ "$output" = "export_status=1
@@ -183,7 +161,6 @@ second_export_stderr_empty=yes" ]
 }
 
 @test "source_env loads a file the approval never covered, and an edit to it reloads without a new approval" {
-  need_direnv
   lifecycle sourceenv
   [ "$status" -eq 0 ]
   [ "$output" = "allow_entries=1
@@ -192,7 +169,6 @@ FROM_OTHER_after_edit_of_sourced_file=changed" ]
 }
 
 @test "a whitelist prefix is a plain string prefix, so a sibling directory sharing the text is trusted" {
-  need_direnv
   lifecycle prefix
   [ "$status" -eq 0 ]
   [ "$output" = "sibling_with_same_text_prefix_loads=yes
@@ -202,7 +178,6 @@ unrelated_directory_is_blocked=yes" ]
 }
 
 @test "the .envrc runs under bash with stdout sent to stderr, and the diff drops shell-owned variables and exported functions" {
-  need_direnv
   lifecycle ignored
   [ "$status" -eq 0 ]
   [ "$output" = "stdout_has_envrc_stdout=no
@@ -220,7 +195,6 @@ PWD_still_the_directory=yes" ]
 }
 
 @test "the state variables are zlib plus base64url and record the directory and file" {
-  need_direnv
   lifecycle gzenv
   [ "$status" -eq 0 ]
   [ "$output" = "DIRENV_DIFF_starts_with_zlib_header_in_base64=yes
@@ -234,7 +208,6 @@ DIRENV_FILE_is_rc_path=yes" ]
 # Measured with each release built from its tag: 2.32.1 and 2.32.3 unload, 2.33.0 through 2.37.1 keep the
 # environment, and 2.38.2 unloads again (the 2.38.1 notes list #1562).
 @test "deleting the .envrc unloads the environment through 2.32, leaves it loaded from 2.33 to 2.37, and unloads it from 2.38 on" {
-  need_direnv
   lifecycle delete
   [ "$status" -eq 0 ]
   local minor
@@ -251,7 +224,6 @@ FOO_after_leaving=unset" ]
 }
 
 @test "direnv exec from the shell under test evaluates the .envrc under bash, refuses a blocked one, and passes the exit status through" {
-  need_direnv
   run_lab "$LAB_DIR/exec-probe.sh" "$ROOT"
   [ "$status" -eq 0 ]
   [ "$output" = "blocked_status=1
@@ -260,7 +232,6 @@ loaded_status=7" ]
 }
 
 @test "the bash and zsh hooks register themselves; no other shell name is a hook target" {
-  need_direnv
   local name
   case $(lab_shell_family) in
     bash)
@@ -303,7 +274,6 @@ array_n_after_second_eval=4" ]
 }
 
 @test "direnv hook rejects every POSIX shell name" {
-  need_direnv
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'for n in sh dash ksh mksh yash posh ash; do direnv hook "$n" >/dev/null 2>&1; echo "$n=$?"; done'
   [ "$status" -eq 0 ]

@@ -21,23 +21,13 @@ setup() {
 # dash_elision_depth: print the depth a dash build gives for a command it may exec in place.
 # Debian's dash carries debian/patches/0004 (2011), which calls evalstring(minusc, 0) instead of
 # passing EV_EXIT, so the Debian build (and Debian's /bin/sh) never execs a -c command in place;
-# upstream dash and Alpine's build do. The patch changes nothing else a script can observe, so
-# the build is identified by its package owner.
+# upstream dash and Alpine's build do.
 dash_elision_depth() {
-  local path resolved package
-  lab_shell_words
-  path=$(command -v "${LAB_SHELL_WORDS[0]}") || path=${LAB_SHELL_WORDS[0]}
-  resolved=$(readlink -f "$path" 2>/dev/null) && path=$resolved
-  if package=$(dpkg-query -S "$path" 2>/dev/null); then
-    case $package in
-      dash:*)
-        echo 1
-        return
-        ;;
-      *) ;;
-    esac
-  fi
-  echo 0
+  case $(lab_dash_lineage) in
+    debian-patch) echo 1 ;;
+    upstream-old | upstream-new) echo 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # scenario_code NAME: print the code to run under the shell under test.

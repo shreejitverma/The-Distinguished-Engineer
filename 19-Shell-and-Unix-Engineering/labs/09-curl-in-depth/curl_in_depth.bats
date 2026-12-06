@@ -4,9 +4,10 @@
 
 setup() {
   load ../lib/lab
-  # Every test drives curl: where it is absent (the matrix images do not install it yet) each test
-  # is reported as skipped with the reason, never as a pass.
-  command -v curl >/dev/null 2>&1 || skip "curl is not installed here"
+  command -v curl >/dev/null 2>&1 || {
+    echo "curl is not installed" >&2
+    return 1
+  }
   LAB="$BATS_TEST_DIRNAME"
   SERVER_BIN="$BATS_TEST_TMPDIR/http_mock"
   PORT_FILE="$BATS_TEST_TMPDIR/port.txt"

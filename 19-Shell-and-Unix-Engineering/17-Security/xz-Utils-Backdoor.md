@@ -273,7 +273,7 @@ The first-party numbers from Freund are single-machine observations; they bound 
 |---|---|---|
 | POSIX `sh` semantics of `!` and `eval` | `!` binds to the first pipeline; `eval` joins and re-parses its arguments | POSIX.1-2024 XCU 2.9.2 and 2.15 `eval`; lab `gate.sh` |
 | bash 5.3, macOS bash 3.2.57 as `/bin/sh` and `/bin/bash`, dash (Homebrew build), zsh 5.9.2 native, `zsh --emulate sh`, ksh93u+ 2012-08-01 | the hook model, gate, `tr` probe, scanner and seekable head chain give identical results | direct runs on the macOS host, 2026-11-21 |
-| mksh, yash, posh, BusyBox ash, ksh93u+m 1.0.10 | not run here; the lab asserts the same results and the matrix decides | lab (not yet run in those shells) |
+| mksh, yash, posh, BusyBox ash, ksh93u+m 1.0.10 | the hook model, gate, `tr` probe, scanner and seekable head chain give identical results | measured in `vault-shell-matrix:debian` and `:alpine`, 2026-12-06 |
 | bash 3.2 | rejects a `case` pattern list inside `$( )` unless each pattern starts with `(`; the lab avoids the construct with a function | measured, `/bin/bash` 3.2.57 |
 | native zsh | the lab scripts quote every expansion, so zsh's lack of field splitting does not matter | direct run, zsh 5.9.2 |
 | `head -c +N` | the `+` is accepted by GNU head (the real chain ran on Debian and Fedora builds) and by macOS head; POSIX.1-2024 XCU `head` requires a positive decimal integer for `-c` | Freund; measured on macOS; POSIX |
@@ -287,7 +287,7 @@ The first-party numbers from Freund are single-machine observations; they bound 
 | `tr "\t \-_" " \t_\-"` | an involution on GNU and BSD `tr` (tab and space swap, dash and underscore swap). BusyBox `tr.c` `expand()` turns an unrecognized `\-` into a range that starts at `\`, so `_` becomes `-` and `-` stays, and a second pass does not restore `_` | measured on macOS, Debian GNU tr, and BusyBox 1.37.0, 2026-12-06 |
 | portable spelling of that swap | `tr '\t \055\137' ' \t\137\055'` is the same four-byte involution on GNU, BSD, and BusyBox `tr`. The fixture and the hook use it | measured on those three, 2026-12-06 |
 | `xz -F raw --lzma1` and `xz --single-stream` | xz-specific flags, not POSIX; the lab model substitutes `gzip` so it needs no `xz` | design of the lab |
-| uutils and BusyBox utilities | not measured here | none claimed |
+| uutils utilities | not measured here | none claimed |
 
 ## Worked example
 

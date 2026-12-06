@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 # Tests for the ip and ss note.
 # The fixture tests run on every host and every awk.
-# The live tests need Linux with iproute2 (ss and ip): where iproute2 is missing (the matrix images
-# do not install it yet) each live test is reported as skipped with the reason, never as a pass.
+# The live tests need Linux with iproute2 (ss and ip); a missing iproute2 on Linux fails.
 # On macOS the Linux-only tests assert that the Linux interfaces really are absent (no ss, no
 # /proc/net/tcp), and one test shows the tools macOS has instead (lsof, route).
 
@@ -19,14 +18,17 @@ teardown() {
   fi
 }
 
-# linux_only: return 0 on Linux with iproute2 and skip the test on Linux without it; on macOS check
+# linux_only: return 0 on Linux with iproute2 (failing loudly if ss is missing); on macOS check
 # that the Linux interfaces are absent and return 1, so a test body can read `linux_only || return 0`;
 # fail loudly on any other kernel.
 linux_only() {
   case $KERNEL in
     Linux)
       # every live test calls ss or ip; BusyBox may provide an ip applet, but never ss
-      command -v ss >/dev/null 2>&1 || skip "iproute2 is not installed here: the live tests need its ss and ip"
+      if ! command -v ss >/dev/null 2>&1; then
+        echo "iproute2 (ss) is not installed" >&2
+        exit 1
+      fi
       return 0
       ;;
     Darwin)

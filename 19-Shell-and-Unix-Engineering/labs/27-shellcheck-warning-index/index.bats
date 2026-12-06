@@ -7,9 +7,8 @@
 # The probe tests run the runtime behavior behind selected rows under the shell under test (LAB_SHELL),
 # so the matrix proves which shells diverge.
 # The index records ShellCheck 0.11.0, the version the gate pins. The first test asserts which ShellCheck is
-# installed: 0.11.0, the 0.10.0 that Debian 13 packages (whose three measured differences the scan tests
-# assert), or none (the Alpine image); the scan tests skip, with that reason, only where there is none,
-# and fail on any other version, whose findings nobody has measured.
+# installed: 0.11.0 or the 0.10.0 that Debian 13 and Alpine 3.22 package (whose three measured differences
+# the scan tests assert), and fails when ShellCheck is absent or an unmeasured version.
 
 setup() {
   load ../lib/lab
@@ -18,20 +17,19 @@ setup() {
   FIXTURES="$BATS_TEST_DIRNAME/fixtures.sh"
   PROBE="$BATS_TEST_DIRNAME/probe.sh"
   INDEX="$BATS_TEST_DIRNAME/index.tsv"
-  if command -v shellcheck >/dev/null 2>&1; then
-    SC_VERSION=$(shellcheck --version) || return 1
-    SC_VERSION=${SC_VERSION#*version: }
-    SC_VERSION=${SC_VERSION%%$'\n'*}
-  else
-    SC_VERSION=none
-  fi
+  command -v shellcheck >/dev/null 2>&1 || {
+    echo "ShellCheck is not installed" >&2
+    return 1
+  }
+  SC_VERSION=$(shellcheck --version) || return 1
+  SC_VERSION=${SC_VERSION#*version: }
+  SC_VERSION=${SC_VERSION%%$'\n'*}
 }
 
-# need_shellcheck: skip the calling scan test where no ShellCheck is installed; fail on an unmeasured version.
+# need_shellcheck: fail on an unmeasured ShellCheck version.
 need_shellcheck() {
   case $SC_VERSION in
     0.11.0 | 0.10.0) ;;
-    none) skip "ShellCheck is not installed here (test 1 asserts its absence)" ;;
     *)
       echo "ShellCheck $SC_VERSION is neither the pinned 0.11.0 nor the measured 0.10.0" >&3
       return 1
@@ -105,14 +103,13 @@ check_family() {
   }
 }
 
-@test "the installed ShellCheck is the pinned 0.11.0, Debian's packaged 0.10.0, or absent" {
+@test "the installed ShellCheck is the pinned 0.11.0 or the packaged 0.10.0" {
   run_lab "$SCAN" version
   case $SC_VERSION in
     0.11.0 | 0.10.0)
       [ "$status" -eq 0 ]
       [[ $output == *"version: $SC_VERSION"* ]]
       ;;
-    none) [ "$status" -eq 127 ] ;;
     *)
       echo "ShellCheck $SC_VERSION is neither the pinned 0.11.0 nor the measured 0.10.0" >&3
       false
@@ -415,7 +412,11 @@ SC3060 1 1 0 0 0'
       expect post-increment ok
       ;;
     dash)
-      # ansi-c is not asserted: dash 0.5.13 accepts $'...' where the matrix's 0.5.12 does not
+      case $(lab_dash_lineage) in
+        upstream-new) expect ansi-c ok ;;
+        upstream-old | debian-patch) expect ansi-c fail ;;
+        *) false ;;
+      esac
       # dbracket only when no external [[ is on PATH: Alpine's BusyBox installs a [[ applet as /usr/bin/[[
       if ! type -P '[[' >/dev/null; then
         expect dbracket fail

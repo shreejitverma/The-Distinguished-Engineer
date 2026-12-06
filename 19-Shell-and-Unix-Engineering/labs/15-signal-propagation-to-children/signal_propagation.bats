@@ -341,14 +341,16 @@ alive() {
       [ "$childppid" = "$shellpid" ]
       ;;
     dash)
-      # dash reports no version and the two releases differ (eval.c): 0.5.12 forks the last command
-      # (measured in the shell matrix) and 0.5.13 and later exec it in place. Either way the probe
-      # is exactly the shell's own process or its direct child, never anything else.
-      if [ "$childpid" = "$shellpid" ]; then
-        :
-      else
-        [ "$childppid" = "$shellpid" ]
-      fi
+      case $(lab_dash_lineage) in
+        debian-patch)
+          [ "$childpid" != "$shellpid" ]
+          [ "$childppid" = "$shellpid" ]
+          ;;
+        upstream-old | upstream-new)
+          [ "$childpid" = "$shellpid" ]
+          ;;
+        *) false ;;
+      esac
       ;;
     *) false ;;
   esac

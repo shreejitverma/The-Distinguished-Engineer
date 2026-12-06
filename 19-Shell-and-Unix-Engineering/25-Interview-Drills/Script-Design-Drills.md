@@ -251,27 +251,27 @@ Lab tests 5 and 6 cover the count and the "name sorts first" case, where an unpr
 | `mktemp` name space, six `X` | 56800235584 (62 to the sixth) | FreeBSD `mktemp(1)`, as of 2026-11 |
 | `mktemp` minimum template | 3 consecutive `X`; default `tmp.XXXXXXXXXX` | GNU `mktemp(1)`, as of 2026-11 |
 | Statuses seen by the test harness | 129 after `SIGHUP` (1 in zsh when unwinding a function), 143 after `SIGTERM`, 137 after `SIGKILL` | lab tests 16 and 17, dash and zsh on macOS 27.3.0 and in the matrix images, 2026-12 |
-| Lab size | `snapshot.sh` 287 lines, 23 bats tests, 5 injection points | `wc -l` and `bats --tap` on the lab, 2026-11-28 |
+| Lab size | `snapshot.sh` 295 lines, 23 bats tests, 5 injection points | `wc -l` and `bats --tap` on the lab, 2026-12 |
 | GitLab restore after the 2017 incident | "over 18 hours"; about 300 GB removed from the primary | GitLab postmortem, 2017-02-10 |
 
 ## Portability
 
-The lab asserts one behavior for every family except for zsh's `SIGHUP` exit status when unwinding a function in test 16; the rows below record what the matrix shows and the divergences that were measured in the shell matrix for the constructs this design uses.
-The suite has run only under dash on macOS 27.3.0 (23 of 23 passing on 2026-11-28), and the script alone has run once under zsh 5.9.2 on the same host (2026-11-29); every other cell is a specification, a cited source, or the matrix result still to be read.
+The lab asserts one behavior for every family except for zsh's `SIGHUP` exit status when unwinding a function in test 16; the rows below record the constructs this design uses and the divergences measured across macOS and both Linux matrix images.
+The suite passed 23 of 23 tests under dash and zsh on macOS 27.3.0 and across every shell of the Debian and Alpine matrix images in 2026-12.
 
 | Shell | Constructs this design relies on | Evidence |
 | --- | --- | --- |
 | POSIX sh | `getopts`, `trap` on `EXIT`, `HUP`, `TERM`, `kill -s NAME pid`, `mkdir`, `cp -R`, `rename()` through `mv` | POSIX.1-2024 XCU `getopts`, 2.15 `trap`, `kill`, `mkdir`, `cp` |
-| macOS bash 3.2 | runs the script as `sh` in POSIX mode; can print a `Terminated` job notice when a script kills its own background job, so wrap such cleanup in `{ ...; } 2>/dev/null` | shell matrix; lab suite pending |
+| macOS bash 3.2 | runs the script as `sh` in POSIX mode; can print a `Terminated` job notice when a script kills its own background job, so wrap such cleanup in `{ ...; } 2>/dev/null` | shell matrix |
 | bash 5.x | `EXIT` trap handling in `run_exit_trap`; `sh -c 'a; b'` execs the last command from 5.1 on | bash-5.3 trap.c; shell matrix |
-| zsh native | no field splitting of unquoted expansions; the script switches to `emulate -R sh` first | shell matrix (splitting); the guard: one run of `zsh snapshot.sh`, zsh 5.9.2 on macOS, 2026-11-29 (lab suite pending) |
+| zsh native | no field splitting of unquoted expansions; the script switches to `emulate -R sh` first | shell matrix (splitting); lab suite on macOS and in the matrix images |
 | zsh `--emulate sh` | splits like sh; `wait` may not return early for a trapped signal | shell matrix |
-| dash | the lab ran all 23 tests here; no `$'...'` (the script avoids it); `exitshell` clears `trap[0]` before running it | lab run 2026-11-28; dash src/trap.c |
+| dash | the lab ran all 23 tests here; no `$'...'` (the script avoids it); `exitshell` clears `trap[0]` before running it | lab run 2026-11-28 and matrix images; dash src/trap.c |
 | ksh93 | death by signal is status 256+N to a parent shell, so test through the harness, which sees 128+N from the kernel; an interrupted `wait` returns 1, not a status above 128 | shell matrix; lab tests 16 and 17 assert the harness view |
 | mksh | no `disown`; a kill between `fork` and `exec` is swallowed, so a lab that kills a child must wait until it has exec'd; Alpine's `cat` is a builtin, so name `/bin/cat` | shell matrix |
 | yash | `<(cmd)` is process redirection, not substitution (the script does not use it); death by signal is status 384+N to a parent shell | shell matrix |
 | posh | no `alias`; aborts on an empty `"$@"` under `set -u`; inherits `IFS` from the environment; `getopts` with a leading `:` still sets `opt` to `?` on a missing option-argument (the script checks `OPTARG` for `k` and `i`, avoids `"$@"` under `set -u`, and never splits unquoted) | shell matrix |
-| BusyBox ash | needs `mktemp`, `mv -T`, and `readlink` in the same BusyBox build; `mv -T` renames onto a link to a directory | measured in the shell matrix (Alpine), as recorded in [[Idempotent-Scripts]]; lab suite pending |
+| BusyBox ash | needs `mktemp`, `mv -T`, and `readlink` in the same BusyBox build; `mv -T` renames onto a link to a directory | measured in the shell matrix (Alpine), as recorded in [[Idempotent-Scripts]] |
 
 | Utility | POSIX.1-2024 | GNU | BSD and macOS | BusyBox | uutils |
 | --- | --- | --- | --- | --- | --- |

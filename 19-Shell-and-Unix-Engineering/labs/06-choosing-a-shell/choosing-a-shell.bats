@@ -54,10 +54,13 @@ setup() {
     zsh | zsh-sh) want='yes yes yes yes yes yes yes yes yes' ;;
     dash)
       # upstream dash 0.5.13 added both pipefail and $'...' and 0.5.12 has neither (Alpine 3.22),
-      # but Debian 13's dash 0.5.12-12 backports pipefail alone, so $'...' implies pipefail, not the reverse
-      pf=$(sed -n 's/^pipefail=//p' <<<"$output")
-      dsq=$(sed -n 's/^dollar_squote=//p' <<<"$output")
-      case $pf/$dsq in yes/yes | yes/no | no/no) ;; *) false ;; esac
+      # while Debian 13's dash 0.5.12-12 backports pipefail alone.
+      pf=$(lab_dash_pipefail)
+      case $(lab_dash_lineage) in
+        upstream-new) dsq=yes ;;
+        upstream-old | debian-patch) dsq=no ;;
+        *) false ;;
+      esac
       want="yes yes $pf no no no no $dsq no"
       ;;
     ksh93) want='yes no yes yes yes yes yes yes yes' ;;

@@ -75,8 +75,17 @@ static int watch(const char *ctl, int ms)
     p.fd = STDIN_FILENO;
     p.events = POLLIN;
     p.revents = 0;
-    if (poll(&p, 1, left) <= 0) {
-      break;
+    {
+      int pr = poll(&p, 1, left);
+      if (pr < 0 && errno == EINTR) {
+        continue;
+      }
+      if (pr < 0) {
+        return 1;
+      }
+      if (pr == 0) {
+        break;
+      }
     }
     n = read(STDIN_FILENO, buf + early, sizeof buf - (size_t)early);
     if (n < 0 && errno == EINTR) {

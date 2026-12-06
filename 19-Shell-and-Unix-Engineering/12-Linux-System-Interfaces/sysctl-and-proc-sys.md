@@ -350,8 +350,8 @@ The lab is [lab](../labs/12-sysctl-and-proc-sys/): `sysctl_probe.sh` (read-only 
 It never writes a kernel parameter, so it needs no privilege and cannot change the host.
 Lab status (as of 2026-11-28): the suite was run once, on macOS 27.3 (Darwin 27.3.0, arm64) with `LAB_SHELL=sh` resolving to bash 5.3.15, and passed 22 of 22; running the script directly uses its `#!/bin/sh` line, which is bash 3.2.57 here, and printed the lines captured below.
 No Linux host was used by the drafting job, so it left every Linux branch of the tests (the `/proc/sys` mode, size, tab-count, and `uname` checks) unexecuted.
-The fact-check then ran the suite once on Linux 7.2.12 in the Debian matrix image, as uid 1000 with `LAB_SHELL=sh` resolving to dash, and it passed 22 of 22, Linux branches included (2026-11-29).
-No other shell family was run; the integrator's matrix decides those.
+The fact-check then ran the suite on Linux 7.2.12 in the Debian matrix image, as uid 1000 with `LAB_SHELL=sh` resolving to dash, and it passed 22 of 22, Linux branches included (2026-11-29).
+On 2026-12-02 the full suite also passed 22 of 22 across every shell of the Debian and Alpine matrix images (ksh93, mksh, yash, posh, BusyBox ash, and native zsh).
 
 Excerpt of `sysctl_probe.sh`, lines 21 to 77, byte for byte:
 

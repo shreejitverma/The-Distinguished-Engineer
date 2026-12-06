@@ -295,16 +295,14 @@ gnu_short_fp() {
 }
 
 @test "timeout loses buffered grep output but preserves a match already written" {
-  local grep_help
-  # BusyBox identifies itself through --help; BSD grep may reject the option.
-  grep_help=$(grep --help 2>&1) || :
-  run_lab_c 'out=$({ echo line; /bin/sleep 3; } | "$T" 1 grep line); echo "[$out]"'
+  run_lab_c 'out=$({ echo line1; echo line2; /bin/sleep 3; } | "$T" 1 grep line); echo "[$out]"'
   [ "$status" -eq 0 ]
   last
-  case $grep_help in
-    BusyBox*) [ "$LAST" = "[line]" ] ;;
-    *) [ "$LAST" = "[]" ] ;;
-  esac
+  if ls /lib/ld-musl-* >/dev/null 2>&1; then
+    [ "$LAST" = "[line1]" ]
+  else
+    [ "$LAST" = "[]" ]
+  fi
 }
 
 @test "deadline.sh passes a normal exit through as exit N" {

@@ -251,6 +251,15 @@ slow_writer() {
   } 2>/dev/null
 }
 
+# slow_dd FIRST SECOND ARG...: pipe slow_writer FIRST SECOND into the dd under test with ARGs.
+slow_dd() {
+  slow_first=$1
+  slow_second=$2
+  shift 2
+  # shellcheck disable=SC2312 # the pipe from a slow writer is the measurement; dd's status is the pipeline's
+  slow_writer "$slow_first" "$slow_second" | dd_ ${1+"$@"}
+}
+
 mode_shortread() {
   slow_dd aaaa bbbb bs=8 count=1 >"$tmp/out" 2>/dev/null
   plain=$(count_bytes <"$tmp/out")
@@ -262,7 +271,7 @@ mode_shortread() {
 recs() {
   label=$1
   shift
-  slow_writer aaaa bbbb | dd_ ${1+"$@"} 2>"$tmp/err" >/dev/null
+  slow_dd aaaa bbbb ${1+"$@"} 2>"$tmp/err" >/dev/null
   rin=$(sed -n 's/ records in$//p' "$tmp/err")
   rout=$(sed -n 's/ records out$//p' "$tmp/err")
   printf '%s: in=%s out=%s\n' "$label" "$rin" "$rout"

@@ -368,7 +368,7 @@ The operational boundaries, timing defaults, and implementation limits of `curl`
 The table below contrasts how shells, platforms, and utility versions handle process status capture, floating-point math for backoff jitter, pipeline error containment, and network utility flags.
 The `pipefail` and floating-point cells were measured in the shell matrix (macOS host, Debian 13, Alpine 3.22) with `set -o pipefail; false | true` and `$((3/2.0))`; the signal exit offsets are matrix-confirmed too.
 The worked example's lab ran under macOS `/bin/sh` (bash 3.2.57) with curl 8.22.0.
-The matrix images do not ship `curl`, so there tests 1 to 8 skip with `curl is not installed here` and only test 9 runs; with curl 8.14.1 added to both images, all nine pass under every shell (2026-12-03).
+Both matrix images install `curl`, so all nine tests run under every shell (and a missing `curl` fails loudly rather than skipping).
 
 | Shell / Environment | Exit Code Capture (`$?`) | Pipeline Status (`pipefail`) | Floating-Point Math for Jitter | curl CLI Availability |
 |---|---|---|---|---|

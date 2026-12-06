@@ -233,18 +233,17 @@ On Linux one string may not exceed 128 KiB at the usual page size, so a diff tha
 | current bash (5.3) | works; array `PROMPT_COMMAND` documented in the 5.3 manual | `bash` | lab; Bash Reference Manual 5.3 |
 | zsh (native) | works; hook adds `precmd` and `chpwd` | `zsh` | lab hook test (zsh arm); its assertion and the session script run ad hoc under zsh 5.9 here |
 | zsh `--emulate sh` | works (`$'...'` parses); no hook target named `sh` | none | lab session test (family arm, run ad hoc here) and hook-rejection test |
-| dash | depends on the release: dash 0.5.12 does not parse `$'...'` (measured in the shell matrix), the dash on this macOS host keeps a literal `$`, Homebrew dash 0.5.13.5 parses it | none | lab session test branches on a feature probe, not the version |
+| dash | depends on the release: dash 0.5.12 does not parse `$'...'` (measured in the shell matrix), the dash on this macOS host keeps a literal `$`, Homebrew dash 0.5.13.5 parses it | none | lab session test branches on `lab_dash_lineage` |
 | ksh93 | works (`$'...'`); no hook target | none | `$'...'` measured in the shell matrix (ksh93u+m 1.0.10); lab session test (family arm); ad hoc run on ksh93u+ 2012 here |
 | mksh | works; no hook target | none | `$'...'` measured in the shell matrix; lab session test (family arm) |
 | yash | works; no hook target | none | `$'...'` measured in the shell matrix; lab session test (family arm) |
-| posh | `$'...'` not supported (posh 0.14.1 in the shell matrix): values arrive with a leading `$`, so the corruption of the `DIRENV_` state seen under the macOS `/bin/dash` follows (not run under posh) | none | lab session test (feature probe) |
+| posh | `$'...'` not supported (posh 0.14.1 in the shell matrix): values arrive with a leading `$`, so the corruption of the `DIRENV_` state seen under the macOS `/bin/dash` follows | none | lab session test (`posh` arm) |
 | BusyBox ash | works for the escapes direnv emits (`\n`, `\t`, `\r`, `\\`, `\'`, `\xNN`); ash lacks `\c`, `\e`, `\E`, `\u`, `\U` in `$'...'` in 1.37.0 | none | lab session test (family arm); shell matrix |
 | GNU, BSD and macOS, BusyBox, uutils utilities | direnv needs only `bash` on `PATH` (or `bash_path`); the stdlib calls `mktemp` and `man -w`; the lab uses `touch -t`, `grep -F`, and `sha256sum` or `shasum -a 256` | n/a | lab `lifecycle.bash`; stdlib.sh |
 
 The non-bash rows are one claim seen from two sides.
-The "works" cells rest on the lab's family arms (`bash`, `zsh`, `zsh-sh`, `yash`, `mksh`, `ksh93`, `busybox` must parse `$'...'`; `dash` and `posh` are decided by a feature probe) and on which shells parse `$'...'`, which the shell matrix has measured.
-Neither matrix image installs direnv, so there the lab's first test asserts that `direnv` is absent (status 127) and the other 15 tests skip with that reason; the full lab ran only on the macOS host, where `run-matrix.sh 21-direnv` passed all 16 tests under `/bin/sh` and `/bin/bash` (bash 3.2.57), bash 5.3.15, zsh 5.9.2 native and `--emulate sh`, ksh93u+ 2012, and Homebrew dash 0.5.13.6 with direnv 2.37.1 (2026-12-03).
-The posh, yash, mksh, and BusyBox ash arms therefore have no direnv run behind them yet; earlier ad hoc runs of the session script on the host also covered Homebrew dash 0.5.13.5 and `/bin/dash`.
+The "works" cells rest on the lab's family arms (`bash`, `zsh`, `zsh-sh`, `yash`, `mksh`, `ksh93`, and `busybox` must parse `$'...'`; `posh` does not; `dash` is decided by `lab_dash_lineage`) and on which shells parse `$'...'`, which the shell matrix has measured.
+Both matrix images install `direnv` (Alpine 3.22 ships 2.36.0 and the Debian 13 image installs pinned 2.38.2), so all 16 tests run across every matrix shell and fail loudly if `direnv` is missing.
 Where `$'...'` is missing the failure is not a syntax error: `export FOO=$'foo'` assigns the five characters `$foo`.
 The corrupted `DIRENV_FILE` names no file, so `RCFromEnv` returns nil and leaving the tree prints nothing (the values stay), and the corrupted `DIRENV_DIFF` makes the next load, even of the same `.envrc`, fail in `Revert()` (rc.go, cmd_export.go; measured under the macOS `/bin/dash`).
 

@@ -117,6 +117,11 @@ lab_dirs() {
 run_containers() {
   local only=$1 dockerfile image name rc=0 status found=0
   shift
+  if [ -n "$only" ]; then
+    for name in $only; do
+      [ -f "$LABS_DIR/matrix/$name.Dockerfile" ] || die "no matrix image named '$name' under $LABS_DIR/matrix"
+    done
+  fi
   command -v docker >/dev/null 2>&1 || die "docker not found; install Docker or OrbStack, or run without --containers"
   docker info >/dev/null 2>&1 || die "the docker daemon is not running (OrbStack: orb start)"
   for dockerfile in "$LABS_DIR"/matrix/*.Dockerfile; do
@@ -133,7 +138,7 @@ run_containers() {
     status=$?
     [ "$status" -eq 0 ] || rc=$status
   done
-  [ "$found" -gt 0 ] || die "no matrix image named '$only' under $LABS_DIR/matrix"
+  [ "$found" -gt 0 ] || die "no matrix images under $LABS_DIR/matrix"
   return "$rc"
 }
 
@@ -221,8 +226,19 @@ EOF_DIRS
   [ "${#dirs[@]}" -gt 0 ] || die "no labs with .bats tests under $LABS_DIR"
 
   local entry label family cmd first path real key seen=" " version work log rc tests skipped passed note failed ran=0 bad=0 missing=0 skips=0
-  local i out live lab_rc picked=""
+  local i out live lab_rc known_labels="" missing_want=""
   local -a failures=() pids=()
+  for entry in "${CANDIDATES[@]}"; do
+    known_labels="$known_labels ${entry%%|*}"
+  done
+  if [ -n "$want" ]; then
+    for label in $want; do
+      case "$known_labels " in
+        *" $label "*) ;;
+        *) die "no shell labeled '$label' in the matrix (see --list)" ;;
+      esac
+    done
+  fi
   work=$(mktemp -d "${TMPDIR:-/tmp}/run-matrix.XXXXXX") || die "mktemp failed"
   # shellcheck disable=SC2064 # expand $work now; it never changes
   trap "rm -rf '$work'" EXIT
@@ -242,11 +258,13 @@ EOF_DIRS
         *" $label "*) ;;
         *) continue ;;
       esac
-      picked="$picked $label"
     fi
     if ! command -v "$first" >/dev/null 2>&1; then
       printf '   %-12s %-38s not installed\n' "$label" "-"
       missing=$((missing + 1))
+      if [ -n "$want" ]; then
+        missing_want="$missing_want $label"
+      fi
       continue
     fi
     # Skip a shell already run under another label (bash-path is often /bin/bash).
@@ -337,16 +355,11 @@ EOF_DIRS
     fi
   done
 
-  if [ -n "$want" ]; then
-    for label in $want; do
-      case "$picked " in
-        *" $label "*) ;;
-        *) die "no shell labeled '$label' in the matrix (see --list)" ;;
-      esac
-    done
-  fi
   [ "$list" -eq 1 ] && exit 0
   printf '   %s shells ran, %s failed, %s tests skipped, %s not installed; labs: %s\n' "$ran" "$bad" "$skips" "$missing" "${#dirs[@]}"
+  if [ -n "$missing_want" ]; then
+    die "requested shell(s) not installed:$missing_want"
+  fi
   [ "$ran" -gt 0 ] || die "no shell from the matrix is installed here"
   if [ "$bad" -gt 0 ]; then
     printf '   failing shells: %s\n' "${failures[*]}"

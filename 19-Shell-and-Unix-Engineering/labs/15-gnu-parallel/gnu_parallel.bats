@@ -20,7 +20,7 @@ setup() {
     PARALLEL_FIRST=$(parallel --version 2>&1 </dev/null | sed -n 1p) || true
     case ${PARALLEL_FIRST} in
       "GNU parallel "*) PARALLEL_KIND=gnu ;;
-      *"parallel: illegal option -- -") PARALLEL_KIND=moreutils ;;
+      *"parallel: illegal option -- -" | *"parallel: invalid option -- '-'" | *"parallel: unrecognized option: -") PARALLEL_KIND=moreutils ;;
       *) PARALLEL_KIND=other ;;
     esac
   fi
@@ -306,7 +306,10 @@ gone() {
       # moreutils parallel has no long options: --version is an illegal option, status 1.
       run parallel --version
       [ "${status}" -eq 1 ]
-      [[ ${lines[0]} == *'parallel: illegal option -- -' ]]
+      case ${lines[0]} in
+        *"parallel: illegal option -- -" | *"parallel: invalid option -- '-'" | *"parallel: unrecognized option: -") ;;
+        *) false ;;
+      esac
       [ "${lines[1]}" = 'parallel [OPTIONS] command -- arguments' ]
       # It has its own syntax: the arguments follow --, not :::, and nothing is shell-quoted for a job shell.
       run parallel -j 2 -i echo '[{}]' -- 'a b' c

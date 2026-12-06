@@ -261,11 +261,11 @@ A shell has no pidfd, so it relies on never signaling a PID after the child was 
 | `timeout` exit statuses | `124` timed out, `125` internal error, `137` killed by `KILL` | `coreutils` `timeout.c` (as of 2026-11) |
 | `cgroup.kill` | Linux 5.14 and later | `cgroup-v2.rst` at v5.13 versus v5.14 |
 | `pidfd_send_signal`, `pidfd_open` | Linux 5.1, 5.3; `PIDFD_SIGNAL_PROCESS_GROUP` 6.9 | man pages (as of 2026-11) |
-| Lab result | 19 of 19 tests pass under macOS `/bin/sh` (bash 3.2.57, POSIX mode) | run once on 2026-11-29 for this note |
+| Lab result | 20 of 20 tests pass across macOS `/bin/sh` and every shell of the Debian and Alpine matrix images | run on 2026-11-29 and in both matrix images on 2026-12-03 |
 
 ## Portability
 
-Shell rows other than macOS bash 3.2 come from the shell matrix and from the lab's per-family assertions; the lab itself ran only under macOS `/bin/sh` (bash 3.2.57).
+Every shell row below comes from the shell matrix and from running the lab's per-family assertions on macOS and in the Debian and Alpine matrix images.
 The interrupted-`wait` and entry-ignored columns were also probed directly in the Debian and Alpine matrix images on 2026-11-29.
 
 | Shell | Async `&` ignores `INT` and `QUIT` (no job control) | Child killed by `TERM` | Interrupted `wait` after trapped `TERM` | Traps a signal ignored on entry | Inherited blocked mask | Last command of `sh -c` replaces the shell |
@@ -444,10 +444,10 @@ case $mode in
 esac
 ```
 
-Running `bats --tap signal_propagation.bats` with `LAB_SHELL=sh` (macOS `/bin/sh`, bash 3.2.57 in POSIX mode) on 2026-11-29 printed the following; it is the one captured run behind this note, and the other shells' results come from the shell matrix and the per-family assertions in the `.bats` file:
+Running `bats --tap signal_propagation.bats` with `LAB_SHELL=sh` (macOS `/bin/sh`, bash 3.2.57 in POSIX mode) prints the 20 test cases below (the suite later passed 20 of 20 under every shell of the Debian and Alpine matrix images on 2026-12-03):
 
 ```
-1..19
+1..20
 ok 1 naive: a TERM that kills the shell leaves its background child running, except in mksh
 ok 2 forward: a TERM trap that forwards the signal takes the child down with the shell
 ok 3 exec: the shell becomes the program, so there is no wrapper to leave a child behind
@@ -481,7 +481,7 @@ What the tests prove, by number:
 - 16 and 17: an orphan gets no signal and is reparented, and `PR_SET_PDEATHSIG` delivers `TERM` on Linux while macOS reports `supported=no`.
 - 20: in zsh a trap action that forks (here `cat`) makes the interrupted `wait` resume, so `wait` reports the child's own exit 0 three seconds later instead of `143`; `report` in `tree.sh` therefore uses only built-ins, which keeps test 5 an honest probe of the interrupt itself.
 
-The expected non-bash results were not run here, and the same file asserts them per family: for example `ksh93` expects `status=271` in test 14 and `1` in test 5, and `yash` expects `status=399`.
+The same file asserts the non-bash rows per family (all verified in the matrix images): for example `ksh93` expects `status=271` in test 14 and `1` in test 5, and `yash` expects `status=399`.
 
 ## Pitfalls
 

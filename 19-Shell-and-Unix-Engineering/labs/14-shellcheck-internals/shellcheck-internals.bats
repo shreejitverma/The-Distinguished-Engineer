@@ -19,18 +19,6 @@ setup() {
   mkdir -p "$W"
 }
 
-# sc_missing: succeed only where ShellCheck is not installed (the Alpine matrix image ships none),
-# after asserting that the shell under test cannot find it either. A test that needs ShellCheck starts
-# with `sc_missing && return 0`, so it proves the absence there and ShellCheck's behavior elsewhere.
-sc_missing() {
-  command -v shellcheck >/dev/null 2>&1 && return 1
-  run_lab_c 'command -v shellcheck >/dev/null || echo absent'
-  if [ "$output" != absent ]; then
-    printf 'shellcheck is not on the PATH of bats, yet the shell under test finds it: %s\n' "$output" >&2
-    exit 1
-  fi
-}
-
 # sc_version_ge MAJOR MINOR: the installed ShellCheck is at least MAJOR.MINOR.
 sc_version_ge() {
   local out version major minor
@@ -83,7 +71,6 @@ no_finding() {
 }
 
 @test "the installed ShellCheck is 0.9.0 or newer, the release that added dataflow analysis" {
-  sc_missing && return 0
   run_lab_c 'shellcheck --version'
   [ "$status" -eq 0 ]
   local version=${output#*version: }
@@ -95,7 +82,6 @@ no_finding() {
 }
 
 @test "the exit status separates clean, findings, unreadable input, bad usage, and bad option values" {
-  sc_missing && return 0
   fixture clean.sh <<'EOF'
 #!/bin/sh
 echo "$1"
@@ -121,7 +107,6 @@ EOF
 }
 
 @test "a syntax error stops the analysis: only parse codes appear until the script parses" {
-  sc_missing && return 0
   fixture broken.sh <<'EOF'
 #!/bin/sh
 echo $1
@@ -145,7 +130,6 @@ EOF
 }
 
 @test "a zsh shebang is refused with SC1071 and not analyzed, and a shell directive overrides it" {
-  sc_missing && return 0
   fixture z.sh <<'EOF'
 #!/bin/zsh
 echo $1
@@ -166,7 +150,6 @@ EOF
 }
 
 @test "the dialect comes from a shell directive, the shebang, then the extension, and -s beats the shebang" {
-  sc_missing && return 0
   fixture sh-shebang.sh <<'EOF'
 #!/bin/sh
 [[ -n $1 ]]
@@ -202,7 +185,6 @@ EOF
 }
 
 @test "only sh, ash, dash, bash, ksh, oksh (from 0.11.0), bats and busybox sh are accepted as shebang interpreters" {
-  sc_missing && return 0
   local pair interp expect got oksh=SC1008
   # "Recognize "oksh" executable name as ksh" (koalaman/shellcheck 944d879) first shipped in v0.11.0;
   # Debian 13 and Alpine 3.22 package 0.10.0.
@@ -218,7 +200,6 @@ EOF
 }
 
 @test "a directive before the first command is file-wide" {
-  sc_missing && return 0
   fixture wide.sh <<'EOF'
 #!/bin/bash
 
@@ -232,7 +213,6 @@ EOF
 }
 
 @test "a later directive covers one AND-OR list: a && b is covered, a; b only its first command" {
-  sc_missing && return 0
   fixture scope.sh <<'EOF'
 #!/bin/bash
 true
@@ -251,7 +231,6 @@ EOF
 }
 
 @test "a directive in front of an elif is a parse error, because directives bind to whole commands" {
-  sc_missing && return 0
   fixture elif.sh <<'EOF'
 #!/bin/bash
 true
@@ -268,7 +247,6 @@ EOF
 }
 
 @test "dataflow analysis treats a literal without blanks or glob characters as clean" {
-  sc_missing && return 0
   fixture lit.sh <<'EOF'
 #!/bin/sh
 a=hello
@@ -285,7 +263,6 @@ EOF
 }
 
 @test "dataflow analysis follows branches and function calls and keeps the last value on each path" {
-  sc_missing && return 0
   fixture branch.sh <<'EOF'
 #!/bin/sh
 if [ -n "$1" ]; then a="x y"; else a=1; fi
@@ -328,11 +305,9 @@ IFS=:
 set -- $v
 echo "$#"
 EOF
-  if ! sc_missing; then
-    scn -f gcc ifs.sh
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-  fi
+  scn -f gcc ifs.sh
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
   run_lab "$PROBE" ifs-split
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
@@ -343,7 +318,6 @@ EOF
 }
 
 @test "ShellCheck models the last pipeline stage as a subshell except for ksh and a lastpipe option anywhere" {
-  sc_missing && return 0
   local dialect
   for dialect in /bin/sh /bin/bash /bin/dash; do
     lines_to "$W/lp.sh" "#!$dialect" 'echo hi | read -r v' "echo \"\$v\""
@@ -380,7 +354,6 @@ EOF
 }
 
 @test "source following is off by default, and -x makes the sourced assignment count" {
-  sc_missing && return 0
   mkdir -p "$W/src"
   fixture src/lib.sh <<'EOF'
 #!/bin/bash
@@ -400,7 +373,6 @@ EOF
 }
 
 @test "directives silence or redirect a source without making ShellCheck read the file" {
-  sc_missing && return 0
   mkdir -p "$W/src"
   fixture src/lib.sh <<'EOF'
 #!/bin/bash
@@ -435,7 +407,6 @@ EOF
 }
 
 @test "a relative source is resolved from the working directory, and source-path SCRIPTDIR fixes that" {
-  sc_missing && return 0
   mkdir -p "$W/src"
   fixture src/lib.sh <<'EOF'
 #!/bin/bash
@@ -460,7 +431,6 @@ EOF
 }
 
 @test "only the nearest rc file is read, --norc ignores it, and --rcfile replaces the search" {
-  sc_missing && return 0
   mkdir -p "$W/proj/sub"
   printf 'disable=SC2086\n' >"$W/proj/.shellcheckrc"
   printf 'enable=add-default-case\n' >"$W/proj/sub/.shellcheckrc"
@@ -484,7 +454,6 @@ EOF
 }
 
 @test "optional checks are listed by name and stay off until enabled" {
-  sc_missing && return 0
   run_lab_c 'shellcheck --list-optional'
   [ "$status" -eq 0 ]
   local name
@@ -502,7 +471,6 @@ EOF
 }
 
 @test "ShellCheck knows the variables that bats' run sets, and before 0.12.0 a plain script does not" {
-  sc_missing && return 0
   # bats rewrites every line that starts with @test, even inside a heredoc, so the fixture spells
   # the keyword TEST and the real one is substituted when the file is written.
   local body
@@ -539,7 +507,6 @@ EOF
 }
 
 @test "command checks key on the literal command name, so a variable name hides the command" {
-  sc_missing && return 0
   fixture rm-literal.sh <<'EOF'
 #!/bin/bash
 d=$1
@@ -565,7 +532,6 @@ EOF
 }
 
 @test "fixes are emitted as a unified diff and as json1 replacements, and the fixed script is clean" {
-  sc_missing && return 0
   fixture dirty.sh <<'EOF'
 #!/bin/sh
 echo $1
@@ -585,7 +551,6 @@ EOF
 }
 
 @test "json1 counts a tab as one column and the legacy json format counts a tab stop of eight" {
-  sc_missing && return 0
   lines_to "$W/tab.sh" '#!/bin/sh' $'\techo '"\$1"
   scn -f json1 tab.sh
   [[ $output == *'"column":7'* ]]
@@ -602,14 +567,7 @@ EOF
   lines_to "$tree/lib/b" '#!/usr/bin/env bash' "echo \"\$1\""
   lines_to "$tree/noshebang.sh" "echo \$1"
   printf 'plain text\n' >"$tree/notes.txt"
-  local missing=no
-  sc_missing && missing=yes
   run_lab "$LINT" "$tree"
-  if [ "$missing" = yes ]; then
-    [ "$status" -eq 2 ]
-    [ "$output" = "lint-shell.sh: shellcheck not found on PATH" ]
-    return 0
-  fi
   [ "$status" -eq 1 ]
   [ "${#lines[@]}" -eq 8 ]
   [ "${lines[0]}" = "ok $tree/bin/tool" ]
@@ -625,14 +583,7 @@ EOF
 @test "lint-shell.sh exits 0 on a clean tree" {
   mkdir -p "$W/tree"
   lines_to "$W/tree/ok.sh" '#!/bin/sh' "echo \"\$1\""
-  local missing=no
-  sc_missing && missing=yes
   run_lab "$LINT" "$W/tree"
-  if [ "$missing" = yes ]; then
-    [ "$status" -eq 2 ]
-    [ "$output" = "lint-shell.sh: shellcheck not found on PATH" ]
-    return 0
-  fi
   [ "$status" -eq 0 ]
   [ "${lines[1]}" = "checked 1, failed 0, skipped 0" ]
 }

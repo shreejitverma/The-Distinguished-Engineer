@@ -286,18 +286,14 @@ class CheckApiLabsTest(unittest.TestCase):
             ],
         )
 
-    def test_pytest_workers_default_to_usable_cpus_and_reject_bad_values(self) -> None:
+    def test_pytest_workers_default_to_four_and_reject_bad_values(self) -> None:
         self.add_valid_workspace()
         self.install_fake_uv()
-        if hasattr(os, "sched_getaffinity"):
-            expected = len(os.sched_getaffinity(0))
-        else:
-            expected = os.cpu_count() or 1
         ok = self.run_tool("--only", "pytest")
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         self.assertEqual(
             self.calls("uv"),
-            [f"run --frozen pytest -n {expected} -m not serial --cov --cov-report=", SERIAL_PHASE],
+            ["run --frozen pytest -n 4 -m not serial --cov --cov-report=", SERIAL_PHASE],
         )
         for bad in ("0", "-2", "four", "1.5"):
             with self.subTest(LAB_PYTEST_WORKERS=bad):

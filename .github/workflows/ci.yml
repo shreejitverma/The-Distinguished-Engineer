@@ -40,6 +40,8 @@ jobs:
           OILS_VERSION: '0.38.0'
           OILS_SHA256: 'a33453722819b55ee552bfd7f3c2bab8f1940def55d5c8b46af16ce95bdf8803'
           # The same releases as the matrix images (labs/matrix/*.Dockerfile), so host and container runs agree.
+          DIRENV_VERSION: '2.38.2'
+          DIRENV_SHA256: '148820a187930d36ca6a204504e5cdb30d8396cd1a97e64c3b3f10d793c11247'
           DUCKDB_VERSION: '2.0.1'
           DUCKDB_SHA256: 'b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca'
           YQ_VERSION: '4.54.3'
@@ -65,7 +67,10 @@ jobs:
           tar -xzf bats.tar.gz
           "bats-core-${BATS_VERSION}/install.sh" "$prefix"
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh libreadline-dev socat xmlstarlet tshark jq bind9-dnsutils openssh-server strace fzf zoxide lsof ripgrep tzdata-legacy
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh libreadline-dev socat xmlstarlet tshark jq bind9-dnsutils openssh-server strace fzf zoxide lsof ripgrep miller tzdata-legacy
+          curl -fsSL -o direnv "https://github.com/direnv/direnv/releases/download/v${DIRENV_VERSION}/direnv.linux-amd64"
+          echo "${DIRENV_SHA256}  direnv" | sha256sum -c -
+          install -m 755 direnv "$prefix/bin/direnv"
           curl -fsSL -o oils.tar.gz "https://oils.pub/download/oils-for-unix-${OILS_VERSION}.tar.gz"
           echo "${OILS_SHA256}  oils.tar.gz" | sha256sum -c -
           tar -xzf oils.tar.gz

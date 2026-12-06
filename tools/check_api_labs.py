@@ -24,9 +24,9 @@ Checks, in execution order:
     pytest        two phases sharing one `LAB_SUITE_TIMEOUT` budget (default 900 seconds; the
                   running phase's process group is killed on expiry):
                   `uv run --frozen pytest -n N -m "not serial" --cov --cov-report=`, spread over N
-                  pytest-xdist workers (`LAB_PYTEST_WORKERS`, default one per CPU this process may
-                  run on), then `uv run --frozen pytest -m serial --cov --cov-append
-                  --cov-report=term-missing --cov-fail-under=95` in one process, so the modules
+                  pytest-xdist workers (`LAB_PYTEST_WORKERS`, default 4), then `uv run --frozen
+                  pytest -m serial --cov --cov-append --cov-report=term-missing --cov-fail-under=95`
+                  in one process, so the modules
                   marked `serial` (wall-clock or CPU-parallelism assertions) run on an otherwise
                   idle machine and the 95% floor applies to the combined coverage; on Linux
                   `TMPDIR` is a fresh directory on the `/dev/shm` tmpfs, so the SQLite commits in
@@ -79,6 +79,7 @@ ALL_CHECKS = (
 UV_CHECKS = frozenset({"lock", "format", "lint", "types", "contracts", "pytest"})
 ASCII_EXTS = frozenset({".py", ".toml", ".yaml", ".yml", ".md"})
 SUITE_TIMEOUT_DEFAULT = "900"
+PYTEST_WORKERS_DEFAULT = "4"
 PYTEST = ("uv", "run", "--frozen", "pytest")
 SHM = Path("/dev/shm")
 UV_INSTALL_HINT = (
@@ -315,13 +316,6 @@ def run_bounded(
         return rc, out.read().strip() + note
 
 
-def default_workers() -> int:
-    """One pytest-xdist worker per CPU this process may run on."""
-    if hasattr(os, "sched_getaffinity"):
-        return max(1, len(os.sched_getaffinity(0)))
-    return max(1, os.cpu_count() or 1)
-
-
 @contextlib.contextmanager
 def suite_tmpdir() -> Iterator[str | None]:
     """A fresh TMPDIR on the Linux /dev/shm tmpfs for the suite, removed afterwards.
@@ -366,17 +360,14 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    workers_raw = os.environ.get("LAB_PYTEST_WORKERS", "")
-    if workers_raw:
-        if not workers_raw.isdigit() or int(workers_raw) < 1:
-            print(
-                f"error: LAB_PYTEST_WORKERS must be a positive integer, not {workers_raw!r}",
-                file=sys.stderr,
-            )
-            return 2
-        workers = int(workers_raw)
-    else:
-        workers = default_workers()
+    workers_raw = os.environ.get("LAB_PYTEST_WORKERS", PYTEST_WORKERS_DEFAULT)
+    if not workers_raw.isdigit() or int(workers_raw) < 1:
+        print(
+            f"error: LAB_PYTEST_WORKERS must be a positive integer, not {workers_raw!r}",
+            file=sys.stderr,
+        )
+        return 2
+    workers = int(workers_raw)
 
     files = tracked(repo)
     lab_files = [p for p in files if p.startswith(f"{LABS}/")]

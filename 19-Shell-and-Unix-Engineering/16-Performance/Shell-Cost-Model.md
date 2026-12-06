@@ -356,8 +356,6 @@ ok 16 where the forks sit: a brace group as a pipeline stage
 ok 17 the last pipeline stage runs in the current shell only in native zsh and ksh93 (bash with lastpipe)
 ```
 
-After this capture the lab gained three things, each run once on its own under bash 5.3 and passing: an `empty`-loop baseline assertion in test 4, the `subshell-trap` and `comsub-trap` assertions in test 13, and a seventeenth test for the last pipeline stage.
-
 Reading it with the model: a loop of 1,000,000 iterations that runs one external command each takes about 2,500 seconds on this host, 42 minutes, while the same loop with a builtin takes about 4 seconds.
 
 ## Pitfalls

@@ -191,7 +191,7 @@ The real programs are written for Linux, so the first table is about platforms a
 The lab models keep the control flow but build on macOS, which is why some cells say "model".
 
 | Concern | Linux glibc | Linux musl | macOS and BSD | Source |
-| --- | --- | --- | --- |
+| --- | --- | --- | --- | --- |
 | tini builds as shipped | yes (needs `sys/prctl.h` and `sigtimedwait`) | yes (Alpine ships a package, `/sbin/tini`) | no, the model falls back to `sigwait` and has no `-s` | tini README and `src/tini.c`; lab test "subreaper option exists" |
 | `-s` subreaper option | present when `PR_SET_CHILD_SUBREAPER` is defined | same | absent from the model | `src/tini.c` `OPT_STRING`; lab |
 | `getopt()` without `--` | permutes, so the child's `-c` is parsed by tini | stops at the first non-option, the child runs | stops at the first non-option (measured), the child runs | `getopt(3)`; musl `getopt.c`; lab test "without --" |

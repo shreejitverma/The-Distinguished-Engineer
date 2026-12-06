@@ -238,7 +238,7 @@ That is the subject of [[Background-Jobs-and-wait]] and [[wait-n-and-wait-p]]; h
 | bash 5.3.15 | works, same refusal message | same schedule output |
 | zsh 5.9 native | no: `no such file or directory: /dev/tcp/127.0.0.1/1` | same schedule output |
 | zsh 5.9 `--emulate sh` | no: fails against an open port too (`no such file or directory`, Debian and Alpine images) | `-S 4 -i 2 -b -m 5` printed `2 4 5 5`; the two schedule lines below matched in both images |
-| dash (Homebrew 0.5.13.5; Debian 0.5.12) | no: `cannot create /dev/tcp/127.0.0.1/1: Directory nonexistent`, also against an open port on Debian | full lab: 16 of 16 tests passed (the captured run); schedule lines matched on Debian |
+| dash (Homebrew 0.5.13.5; Debian 0.5.12) | no: `cannot create /dev/tcp/127.0.0.1/1: Directory nonexistent`, also against an open port on Debian | full lab: 17 of 17 tests passed (the captured run); schedule lines matched on Debian |
 | ksh93u+ 2012-08-01 (macOS `/bin/ksh`) | works: the failure text is `cannot create [Connection refused]`, and an open port succeeded | same schedule output |
 | ksh93u+m 1.0.10 (Debian) | works: an open port succeeded, a closed one fails with `cannot create [Connection refused]` | `1 2 4 8 8 8` and `5 5 5` |
 | yash 2.58.1 (Alpine) | works ("socket redirection", also under `-o posix`); a closed port fails with `Connection refused` | `1 2 4 8 8 8` and `5 5 5` |
@@ -249,7 +249,7 @@ That is the subject of [[Background-Jobs-and-wait]] and [[wait-n-and-wait-p]]; h
 | `sleep` | POSIX: integer only; macOS accepts `0.2` (exit 0) and rejects `1x` with "invalid time interval"; GNU coreutils 9.7 and BusyBox 1.37.0 accept `0.2` | POSIX.1-2024 `sleep`; measured on macOS 27.3 and in the Debian and Alpine images |
 | `timeout` | in POSIX.1-2024; GNU coreutils source fetched; macOS 27.3 ships `/usr/bin/timeout` (exit 124 on limit); BusyBox options vary per `wait-for-it.sh` comment, and BusyBox 1.37.0 prints `timeout [-s SIG] [-k KILL_SECS] SECS PROG ARGS` (no `-t`) | POSIX.1-2024 `timeout`; `timeout.c`; measured; `wait-for-it.sh` |
 | `date +%s` | not in POSIX.1-2024 `date`; used by `wait-for-it.sh` and eficode `wait-for`; works on macOS 27.3 | `date` page; scripts; measured |
-| `nc -z -w` | defined by the OpenBSD page; macOS `nc -z -w 1` reached an open loopback port ("succeeded!", exit 0); Alpine's BusyBox 1.37.0 `nc` lists `-z` and `-w`, but Debian's BusyBox 1.37.0 build rejects `-z` ("invalid option") and the Debian image has no other `nc` | OpenBSD `nc(1)`; measured in the images |
+| `nc -z -w` | defined by the OpenBSD page; macOS `nc -z -w 1` reached an open loopback port ("succeeded!", exit 0); Alpine's BusyBox 1.37.0 `nc` lists `-z` and `-w`, while Debian's BusyBox 1.37.0 build rejects `-z` ("invalid option") and the Debian image installs `netcat-openbsd` for `nc` | OpenBSD `nc(1)`; measured in the images |
 | `awk` with `srand(seed)` | repeat guarantee is POSIX; the lab loops over every awk installed (macOS: the one true awk 20200816); `srand(42)` repeated its first draw in mawk, gawk, original-awk, and BusyBox awk, but not in Ubuntu 24.04's `arc4random` mawk | POSIX.1-2024 `awk`; lab test 11; measured in the Debian and Alpine images and the CI-host replica |
 | `curl` flags | `--retry`, `--retry-connrefused`, `--max-time`, `-f` as documented; the manual fetched is current, so flag availability by older versions is not claimed | curl manual |
 

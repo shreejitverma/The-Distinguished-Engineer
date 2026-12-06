@@ -130,7 +130,7 @@ The implementations visibly follow it:
 
 `wait` returns the same kind of number in two different situations: its own interruption (child still running) and the child's death by signal (POSIX.1-2024 XCU 2.8.2 assigns "an exit status greater than 128" to a command terminated by a signal, and says implementations may exceed 255).
 Conflating them gives a service that believes its job is done while it is still running, or the reverse.
-The robust loop, used verbatim by the lab, is:
+The robust loop (in simplified form; the lab's `wait_job` also handles the second-signal `forcing` kill) is:
 
 ```sh
 while kill -0 "$child" 2>/dev/null; do
@@ -138,6 +138,10 @@ while kill -0 "$child" 2>/dev/null; do
   rc=$?
 done
 wait "$child" 2>/dev/null   # collect the real status once the child is gone
+last=$?
+if [ "$last" -ge 0 ] && [ "$last" -ne 127 ]; then
+  rc=$last
+fi
 ```
 
 `kill -0` tests existence and permission without delivering anything.

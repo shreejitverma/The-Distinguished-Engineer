@@ -464,10 +464,9 @@ ok 24 an unknown subcommand and a wrong argument count print usage and exit 64
 
 bats also printed two BW01 warnings that a `run` command exited 127: the `[[` probe and the `hello-tilde` lookup, which is the behavior under test (dash has no `[[` and does not expand `~` in `PATH`).
 The run above used an upstream 0.5.12 build, before the lab gained its Debian column.
-The lab now tells 0.5.13 from the 0.5.12 family by whether `$'a\tb'` has length 3, and Debian's package from upstream by whether `set -o pipefail` succeeds; the Debian column pins `pipefail` and `-nt` as accepted.
-The empty `$LINENO` is not a column property: Ubuntu 24.04's dash lacks `pipefail`, so it lands in the upstream column, yet it is built without `LINENO`, so that one test asks `lab_dash_lineage` instead.
-After that change the 24 tests were run once, under dash 0.5.13.5 (Homebrew), and all passed; the Debian column itself was not run on the Debian 13 image, so its cells rest on the hand measurements listed in the Portability section.
-The lab has since gained pinned columns for ksh93u+m, BusyBox ash, yash, mksh and posh (the second table in the Portability section), and the whole suite passes under every shell of both matrix images.
+The lab selects the dash column independently through `lab_dash_lineage` and `lab_dash_pipefail` in `labs/lib/lab.bash`: `upstream-new` selects `dash13`, `debian-patch` with `pipefail` selects `dash12deb` (pinning `pipefail` and `-nt` as accepted), and `upstream-old` or `debian-patch` without `pipefail` (such as Ubuntu 24.04's `0.5.12-6ubuntu5`) selects `dash12`.
+The empty `$LINENO` test also asks `lab_dash_lineage` directly, since Ubuntu 24.04's dash is built without `LINENO` even though it lands in the `dash12` column.
+The lab also pins columns for ksh93u+m, BusyBox ash, yash, mksh, and posh (the second table in the Portability section), and all 24 tests pass under dash 0.5.13.5 on macOS and under every shell of both the Debian 13 and Alpine 3.22 matrix images.
 
 ## Pitfalls
 

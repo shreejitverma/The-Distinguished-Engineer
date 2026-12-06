@@ -172,7 +172,7 @@ probe_unset() {
   out=$( (BASHPID=5 && if [ "$BASHPID" = 5 ]; then echo stored; else echo ignored; fi) 2>/dev/null) || out="fatal, status $?"
   echo "BASHPID=5: $out"
   out=$( (
-    unset BASHPID 2>/dev/null || {
+    command unset BASHPID 2>/dev/null || {
       echo "unset refused"
       exit 0
     }

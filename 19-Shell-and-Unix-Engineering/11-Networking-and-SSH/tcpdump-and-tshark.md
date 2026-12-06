@@ -299,13 +299,12 @@ Cells marked "lab" are assertions in the lab's `.bats` files; "verified here" me
 |---|---|---|
 | tcpdump 4.99.7, libpcap 1.11.1 (Homebrew, macOS) | `--count` prints `10 packets` for the lab file; `--lengths` is rejected with status 1; `-r file -d expr` works without privileges | lab, measured as of 2026-11 |
 | Apple tcpdump 4.99.1 (Apple version 161), libpcap 1.10.1 (`/usr/sbin/tcpdump`) | `--count` prints `0 packets` for the same 10-packet file; `--lengths` is rejected; reading, filtering, `-v`, `-K` and the ten printed lines matched 4.99.7 | run by hand as of 2026-11; the lab asserts the `--count` and `--lengths` results whenever the first `tcpdump` on `PATH` is this build |
-| Linux tcpdump | Both prebuilt matrix images lack `tcpdump` and `tshark`, so the lab asserts their absence and exercises the shell-built capture and decoder. | lab, measured as of 2026-12-04 |
+| Linux tcpdump and tshark | Both matrix images install `tcpdump` and `tshark`, so all capture-reading tests run across the matrix rather than asserting absence. | `alpine.Dockerfile`, `debian.Dockerfile`, `tcpdump.bats`, `tshark.bats` |
 | `tshark` 4.6.10 | `-Y` rejects capture-filter syntax; `-2` refuses standard input; `-G fields` lists the field names the note uses | lab, measured as of 2026-11 |
 | `tshark` 5.0.0 (Homebrew, macOS) | `tsfields.sh` selects warning-level logging to suppress the informational JSON dictionary notice on stderr while keeping filter and file errors. | lab, measured as of 2026-12-04 |
 | GNU, BSD, BusyBox and uutils `od`, `cut`, `tr`, `wc` | the lab uses `od -An -v -tu1`, `od -An -v -tx1 -N 24`, `cut -c`, `tr -d`, `wc -c` and `wc -l`; POSIX defines `od` with `-v`, `-A n`, `-N` and `-t`; the other implementations are not run here | POSIX.1-2024 `od`; lab |
 
-The lab requires both capture tools on the host.
-On a matrix image that lacks them, the tool-specific tests assert the absence and verify that `pcapfilter.sh` exits 1 and `tsfields.sh` exits 127.
+The lab requires both capture tools on the host and in both matrix images, failing loudly if either is missing.
 
 ## Worked example
 

@@ -11,9 +11,10 @@ setup() {
   RUN="$LAB/run-make.sh"
   GEN="$LAB/gen-makefile.sh"
   export LAB_SHELL="${LAB_SHELL:-sh}"
-  # Where no make is installed (the matrix images do not install it yet) every test is reported as
-  # skipped with the reason, never as a pass; a make without the oneshell feature still fails (run-make.sh exits 99).
-  command -v gmake >/dev/null 2>&1 || command -v make >/dev/null 2>&1 || skip "GNU make is not installed here"
+  command -v gmake >/dev/null 2>&1 || command -v make >/dev/null 2>&1 || {
+    echo "GNU make is not installed" >&2
+    return 1
+  }
   cd "$BATS_TEST_TMPDIR" || return 1
 }
 
@@ -297,8 +298,14 @@ count_lines_with() {
   # A shell without pipefail dies at startup, which gives make the same status 2.
   [ "$pipefail_status" -eq 2 ]
   [[ $pipefail_output != *reached* ]]
-  run_lab_c "set -o pipefail"
-  if [ "$status" -eq 0 ]; then
+  local expect_pf
+  case $family in
+    posh) expect_pf=no ;;
+    dash) expect_pf=$(lab_dash_pipefail) ;;
+    bash | zsh | zsh-sh | ksh93 | mksh | yash | busybox) expect_pf=yes ;;
+    *) false ;;
+  esac
+  if [ "$expect_pf" = yes ]; then
     [[ $pipefail_output == *"Error 1"* ]]
   fi
 }

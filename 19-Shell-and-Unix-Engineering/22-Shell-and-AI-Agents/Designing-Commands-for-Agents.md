@@ -278,8 +278,7 @@ Reserving 3 for "I understood you and refuse, nothing changed" matters to an age
 
 ## Portability
 
-The lab ran on this macOS host with the shells below; every cell in the first four columns is a passing test, not an expectation.
-Shells outside the table were not run for this lab, so no cell is claimed for them.
+The lab ran on this macOS host with the shells in the table below (every cell in the first four columns is a passing test) and across both Linux matrix images.
 The shell matrix measured these divergences in other labs: Alpine's mksh has a `cat` builtin, so the lab names `/bin/cat`; yash reports signal statuses as 384 + N; posh 0.14.1 aborts on an empty `"$@"` under `set -u`, so the script avoids `set -u`.
 In this lab's own matrix run (2026-12-04) all 23 tests pass under every shell of the Debian 13 and Alpine 3.22 images (bash 3.2.57 to 5.3.20, dash 0.5.12, ksh93u+m, mksh R59, yash 2.58.1, posh 0.14.1, BusyBox ash, zsh native and `--emulate sh`); for posh three of them assert the permuting `getopts` described above instead of the POSIX outcome.
 

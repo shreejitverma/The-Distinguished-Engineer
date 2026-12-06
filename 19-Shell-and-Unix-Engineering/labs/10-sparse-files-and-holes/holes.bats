@@ -138,7 +138,8 @@ expect() {
     cat_major=${cat_version##* }
     cat_major=${cat_major%%.*}
   fi
-  if [ "$cat_impl" = gnu ] && [ "$cat_major" -ge 9 ]; then
+  kernel=$(uname -s)
+  if [ "$kernel" = Linux ] && [ "$cat_impl" = gnu ] && [ "$cat_major" -ge 9 ]; then
     # GNU cat 9.0 and later copies regular files with copy_file_range(2), so the filesystem
     # decides: a reflink or sparse-aware copy keeps the holes, a splice fills them.
     # The same call made directly must allocate the same way.

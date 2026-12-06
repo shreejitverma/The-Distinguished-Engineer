@@ -377,7 +377,13 @@ echo after'
       esac
       ;;
     zsh | zsh-sh | ksh93 | yash | busybox) [ "$same" = yes ] ;;
-    dash) ;; # varies by build: upstream (Alpine 0.5.12, Homebrew 0.5.13) execs in place, Debian's 0.5.12-12 forks
+    dash)
+      case $(lab_dash_lineage) in
+        debian-patch) [ "$same" = no ] ;;
+        upstream-old | upstream-new) [ "$same" = yes ] ;;
+        *) false ;;
+      esac
+      ;;
     mksh | posh) [ "$same" = no ] ;;
     *) false ;;
   esac

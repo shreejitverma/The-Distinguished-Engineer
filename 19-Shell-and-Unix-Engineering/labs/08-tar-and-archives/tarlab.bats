@@ -19,12 +19,36 @@ flavor() {
   printf '%s\n' "$output"
 }
 
-# jailed_gnu_tar: succeed when the installed GNU tar package carries Ubuntu's CVE-2025-45582 backport
-# (tar 1.35+dfsg-3ubuntu0.2, 2026-06: "Backport openat2 support in order to jailify the extraction
-# directory"), so a planted symlink that leads out of the directory is refused. Upstream 1.35 and
-# Debian 13's package have no such patch; the package changelog is the record of it.
+# jailed_gnu_tar: succeed when the GNU tar on PATH jails extraction via openat2 (upstream 1.36+,
+# or the system dpkg tar package on Ubuntu with the CVE-2025-45582 backport in 1.35+dfsg-3ubuntu0.2).
 jailed_gnu_tar() {
-  local log=/usr/share/doc/tar/changelog.Debian.gz text
+  local tar_path tar_real ver major minor pkg log=/usr/share/doc/tar/changelog.Debian.gz text
+  tar_path=$(command -v tar) || return 1
+  tar_real=$(readlink -f "$tar_path" 2>/dev/null) || tar_real=$tar_path
+  ver=$("$tar_path" --version 2>/dev/null) || return 1
+  ver=${ver%%$'\n'*}
+  ver=${ver##* }
+  if [[ $ver =~ ^([0-9]+)\.([0-9]+) ]]; then
+    major=${BASH_REMATCH[1]}
+    minor=${BASH_REMATCH[2]}
+    if [ "$major" -gt 1 ] || { [ "$major" -eq 1 ] && [ "$minor" -ge 36 ]; }; then
+      return 0
+    fi
+  fi
+  case $tar_real in
+    /bin/tar | /usr/bin/tar) ;;
+    *) return 1 ;;
+  esac
+  if command -v dpkg-query >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # ${Version} is the dpkg-query format field
+    pkg=$(dpkg-query -W -f='${Version}' tar 2>/dev/null) || pkg=
+    case $pkg in
+      *ubuntu*)
+        dpkg --compare-versions "$pkg" ge "1.35+dfsg-3ubuntu0.2" && return 0
+        ;;
+      *) ;;
+    esac
+  fi
   [ -r "$log" ] || return 1
   text=$(gzip -dc "$log") || return 1
   [[ $text == *"CVE-2025-45582"* ]]

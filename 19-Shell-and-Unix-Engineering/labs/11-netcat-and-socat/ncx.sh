@@ -1,8 +1,7 @@
 #!/bin/sh
 # ncx.sh: identify the netcat on PATH and drive it the way each flavor needs.
 #
-#   ncx.sh flavor              print apple, openbsd, ncat, busybox, traditional, unknown, or none
-#                              (none: no such command, so every other mode exits 127)
+#   ncx.sh flavor              print apple, openbsd, ncat, busybox, traditional, or unknown
 #   ncx.sh send PORT SECS      copy stdin to 127.0.0.1:PORT and the reply to stdout, asking the
 #                              flavor to half-close after stdin EOF (OpenBSD needs -N)
 #   ncx.sh send-plain PORT SECS  the same with no EOF option, the way most one-liners are written
@@ -14,10 +13,7 @@ set -u
 nc=${NC:-nc}
 
 flavor() {
-  command -v "${nc}" >/dev/null 2>&1 || {
-    echo none
-    return 0
-  }
+  need_nc
   out=$(
     "${nc}" -h 2>&1 </dev/null
     "${nc}" --version 2>&1 </dev/null

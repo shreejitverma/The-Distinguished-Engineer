@@ -83,13 +83,16 @@ r=$(printf 'one\ntwo\n' | FZF_DEFAULT_OPTS="--filter='o n'" fzf)
 show env_quoted "${r}"
 r=$(printf 'one\ntwo\n' | FZF_DEFAULT_OPTS='--filter=zzz' fzf -f one)
 show env_overridden "${r}"
-bad=$(printf 'one\n' | FZF_DEFAULT_OPTS='--filter="o n' fzf 2>&1)
-printf 'env_unterminated_status=%s\n' "$?"
-printf 'env_unterminated_message=%s\n' "${bad}"
 # The same broken value with a complete command line: from 0.47.0 the error still wins,
 # before it the unparsable FZF_DEFAULT_OPTS was dropped without a word and the command line ran.
 dropped=$(printf 'one\n' | FZF_DEFAULT_OPTS='--filter="o n' fzf -f one 2>&1)
-printf 'env_unterminated_cli_status=%s\n' "$?"
+dropped_status=$?
+if [ "${dropped_status}" -ne 0 ]; then
+  bad=$(printf 'one\n' | FZF_DEFAULT_OPTS='--filter="o n' fzf 2>&1)
+  printf 'env_unterminated_status=%s\n' "$?"
+  printf 'env_unterminated_message=%s\n' "${bad}"
+fi
+printf 'env_unterminated_cli_status=%s\n' "${dropped_status}"
 printf 'env_unterminated_cli_output=%s\n' "${dropped}"
 
 # 8. --select-1 and --exit-0 decide before any UI exists, so they work with no terminal.

@@ -30,7 +30,9 @@ while :; do
   # the PID is no longer known and wait returns 127, so the status in hand is the child's.
   wait "$child" 2>/dev/null
   last=$?
-  [ "$last" -eq 127 ] || rc=$last
+  if [ "$last" -ge 0 ] && [ "$last" -ne 127 ]; then
+    rc=$last
+  fi
   break
 done
 exit "$rc"

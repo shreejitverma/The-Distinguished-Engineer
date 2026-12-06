@@ -161,7 +161,8 @@ setup() {
       # yash exec.c exec_fall_back_on_sh: itself through /proc/self/exe when the build chose that path,
       # else the system sh; Alpine's 2.58.1 binary does not contain the path and runs /bin/sh.
       yash_bin=$(command -v "${LAB_SHELL_WORDS[0]}")
-      if [ -e /proc/self/exe ] && grep -q /proc/self/exe "$yash_bin"; then
+      # shellcheck disable=SC2312 # the pipeline checks whether the binary embeds /proc/self/exe
+      if [ -e /proc/self/exe ] && LC_ALL=C tr '\0' '\n' <"$yash_bin" | grep -Fq /proc/self/exe; then
         expect=yash
       else
         expect=$sh_tag

@@ -170,27 +170,23 @@ static int do_nonblock_atomic(int pipe_buf) {
 
     char *buf = malloc((size_t)pipe_buf + 1);
     if (!buf) return 1;
-    size_t drained = 0;
-    while (drained < (size_t)pipe_buf) {
-        ssize_t n = read(p[0], buf, (size_t)pipe_buf - drained);
-        if (n <= 0) {
-            perror("drain");
-            free(buf);
-            return 1;
-        }
-        drained += (size_t)n;
+    if (read_exact(p[0], buf, (size_t)pipe_buf) < 0) {
+        perror("drain");
+        free(buf);
+        return 1;
     }
+    size_t drained = (size_t)pipe_buf;
     if (write(p[1], &one, 1) != 1) {
         perror("refill");
         free(buf);
         return 1;
     }
 
+    memset(buf, 'A', (size_t)pipe_buf);
+    buf[pipe_buf] = '\n';
     errno = 0;
     ssize_t atomic_ret = write(p[1], buf, (size_t)pipe_buf);
     int atomic_err = errno;
-    memset(buf, 'A', (size_t)pipe_buf);
-    buf[pipe_buf] = '\n';
     ssize_t big_ret = write(p[1], buf, (size_t)pipe_buf + 1);
     int torn = 0;
     if (atomic_ret == -1 && big_ret > 0 && big_ret < pipe_buf) {
@@ -205,18 +201,26 @@ static int do_nonblock_atomic(int pipe_buf) {
         }
         char *observed = malloc((size_t)pipe_buf + 3);
         if (!observed) return 1;
+        size_t prefix = (size_t)big_ret;
+        size_t remaining = (size_t)pipe_buf + 1 - prefix;
+        if (read_exact(p[0], observed, prefix) < 0) {
+            free(observed);
+            return 1;
+        }
         pid_t other = fork();
-        if (other < 0) return 1;
+        if (other < 0) {
+            free(observed);
+            return 1;
+        }
         if (other == 0) {
             _exit(write(p[1], "B\n", 2) == 2 ? 0 : 1);
         }
         int child_status;
-        size_t prefix = (size_t)big_ret;
-        size_t remaining = (size_t)pipe_buf + 1 - prefix;
         if (waitpid(other, &child_status, 0) != other || !WIFEXITED(child_status) ||
-            WEXITSTATUS(child_status) != 0 || read_exact(p[0], observed, prefix + 2) < 0 ||
+            WEXITSTATUS(child_status) != 0 || read_exact(p[0], observed + prefix, 2) < 0 ||
             write(p[1], buf + prefix, remaining) != (ssize_t)remaining ||
             read_exact(p[0], observed + prefix + 2, remaining) < 0) {
+            free(observed);
             return 1;
         }
         torn = memcmp(observed, buf, prefix) == 0 &&

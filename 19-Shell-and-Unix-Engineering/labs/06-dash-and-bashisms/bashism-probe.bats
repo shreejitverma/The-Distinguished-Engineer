@@ -49,20 +49,21 @@ TABLE
 }
 
 # pin_column: print which column of pin_table describes the shell under test.
-# dash 0.5.13 is told apart from the 0.5.12 family by $'...', which no 0.5.12 build parses; inside the
-# 0.5.12 family, Debian's package (0.5.12-7 and later) is told apart from upstream by set -o pipefail.
+# dash lineage and pipefail support come from lab_dash_lineage and lab_dash_pipefail in labs/lib/lab.bash.
 # ksh93u+m is told apart from ksh93u+ 2012 by its version string.
 pin_column() {
+  local pf
   case $(lab_shell_family) in
     dash)
-      # shellcheck disable=SC2016 # the expansion belongs to the shell under test
-      run_lab_c "x=\$'a\\tb'; echo \"\${#x}\""
-      if [ "$status" -eq 0 ] && [ "$output" = 3 ]; then
-        echo dash13
-      else
-        run_lab_c 'set -o pipefail'
-        if [ "$status" -eq 0 ]; then echo dash12deb; else echo dash12; fi
-      fi
+      case $(lab_dash_lineage) in
+        upstream-new) echo dash13 ;;
+        debian-patch)
+          pf=$(lab_dash_pipefail) || return 1
+          if [ "$pf" = yes ]; then echo dash12deb; else echo dash12; fi
+          ;;
+        upstream-old) echo dash12 ;;
+        *) return 1 ;;
+      esac
       ;;
     ksh93)
       case $(lab_shell_version) in

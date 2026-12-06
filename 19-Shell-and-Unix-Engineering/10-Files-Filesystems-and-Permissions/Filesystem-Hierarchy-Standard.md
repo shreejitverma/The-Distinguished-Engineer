@@ -299,7 +299,7 @@ Platform layout, from the cited release notes and the lab's `layout` and `standa
 ## Worked example
 
 The [lab](../labs/10-filesystem-hierarchy-standard/) has one probe, `fhs_probe.sh`, with eight modes and thirteen bats tests.
-This verbatim excerpt (lines 76 to 113 of `fhs_probe.sh`) is the POSIX installer idea done right: ask the C library for the standard path through `command -p`, split it without `IFS` so native zsh behaves, and refuse relative entries.
+This verbatim excerpt (lines 86 to 125 of `fhs_probe.sh`) is the POSIX installer idea done right: ask the C library for the standard path through `command -p`, split it without `IFS` so native zsh behaves, and refuse relative entries.
 
 ```sh
 first_in_list() {
@@ -335,10 +335,12 @@ fallback_path() {
     /*) ;;
     *) die 'fallback-path needs an absolute shell path (env -i leaves no PATH to search)' ;;
   esac
+  # command -p prints without altering PATH, so yash (which looks up regular built-ins in PATH)
+  # can still report its untouched fallback PATH and test command -v ls against it.
   # shellcheck disable=SC2016 # the expansions belong to the shell started with env -i
   /usr/bin/env -i "$@" -c '
-    printf "path=%s\n" "${PATH-<unset>}"
-    if command -v ls >/dev/null 2>&1; then echo search=found; else echo search=notfound; fi'
+    command -p printf "path=%s\n" "${PATH-<unset>}"
+    if command -v ls >/dev/null 2>&1; then command -p echo search=found; else command -p echo search=notfound; fi'
 }
 ```
 

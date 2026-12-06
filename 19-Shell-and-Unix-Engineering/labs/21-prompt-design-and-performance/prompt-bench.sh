@@ -3,8 +3,8 @@
 #   subst:  d=$(BASENAME "$PWD")   one fork and one exec of an external program per iteration
 #   expand: d=${PWD##*/}           parameter expansion inside the shell, no process created
 # Usage: prompt-bench.sh subst|expand N BASENAME_PATH [CLK_PATH]
-# Prints "MODE RESULT" (or "MODE RESULT ELAPSED_NS" when CLK_PATH is given), where RESULT is what
-# the last iteration computed and ELAPSED_NS brackets only the loop so harness overhead is excluded.
+# Prints "MODE RESULT" (or "MODE RESULT T0_NS T1_NS" when CLK_PATH is given), where RESULT is what
+# the last iteration computed and T0_NS..T1_NS bracket only the loop so harness overhead is excluded.
 set -eu
 
 mode=$1
@@ -37,7 +37,7 @@ case $mode in
 esac
 if [ -n "$clk" ]; then
   t1=$("$clk")
-  printf '%s %s %s\n' "$mode" "$d" "$((t1 - t0))"
+  printf '%s %s %s %s\n' "$mode" "$d" "$t0" "$t1"
 else
   printf '%s %s\n' "$mode" "$d"
 fi

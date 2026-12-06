@@ -283,11 +283,11 @@ The cells for the shell columns are the two probes in the lab (`probe.sh ifs-spl
 | yash (Alpine) | SC1008, analyzed as Bash | 2, measured in the shell matrix | `unset`, measured in the shell matrix; one fork per stage, except that the last stage is run in the shell itself when the shell is about to exit with no job control, no traps, and either a single command or `pipefail` off (yash `exec.c`, `exec_commands`) |
 | posh 0.14.1 (Debian) | SC1008, analyzed as Bash | 2, measured in the shell matrix | `unset`, measured in the shell matrix; the last stage also goes through `exchild`, as in mksh (posh 0.14.1 `exec.c`, `TPIPE`) |
 | BusyBox ash (1.37.0, Debian and Alpine) | `busybox sh` is BusyboxSh; `busybox ash` is SC1008 | 2, measured in the shell matrix | `unset`, measured in the shell matrix; every stage goes through `forkshell` (BusyBox `shell/ash.c`, `evalpipe`) |
-| GNU, BSD and macOS, BusyBox, and uutils utilities | not involved: ShellCheck is one binary that never runs the script or its commands | `lint-shell.sh` needs only POSIX `find -type f` and `LC_ALL=C sort`; lab tests 27 and 28 (a stub `shellcheck` and usage errors) need no ShellCheck, while tests 25 and 26 need a real one, which the matrix images do not install, so as of 2026-11 those two have run only on the macOS host | not applicable |
+| GNU, BSD and macOS, BusyBox, and uutils utilities | not involved: ShellCheck is one binary that never runs the script or its commands | `lint-shell.sh` needs only POSIX `find -type f` and `LC_ALL=C sort`; both matrix images install ShellCheck 0.10.0 so all 28 tests run across the matrix | not applicable |
 
 Two portability facts sit outside the table.
-The Debian matrix image installs Debian trixie's ShellCheck 0.10.0, against the 0.11.0 the gate pins, and the Alpine image installs none (Alpine 3.22 does package 0.10.0), so any lab assertion about ShellCheck behavior must hold for 0.9.0 or newer, which is what the lab's own version test requires, or branch on the version, as the `oksh` row does.
-Where ShellCheck is missing, each test that needs it asserts instead that the shell under test cannot find it, and the `lint-shell.sh` tests assert the driver's `shellcheck not found on PATH` and exit status 2.
+Both the Debian 13 and Alpine 3.22 matrix images install their packaged ShellCheck 0.10.0, against the 0.11.0 the gate pins, so any lab assertion about ShellCheck behavior must hold for 0.9.0 or newer (which the lab's version test requires) or branch on the version, as the `oksh` row does.
+If ShellCheck is missing from `PATH`, the suite fails loudly rather than skipping.
 The dialect names a script declares are about the interpreter that will run it, and the table shows why that matters: a script that relies on `echo hi | read -r v` setting `v` is correct under ksh93 and native zsh and silently wrong under bash, dash, mksh, yash, posh, BusyBox ash, and `zsh --emulate sh`, and ShellCheck only warns for the dialect you told it.
 
 ## Worked example
@@ -434,7 +434,7 @@ The first run failed 15 of 27 tests, mostly because of the `finding` bug above.
 The second run failed 1 of 27, a fixture that bats itself had rewritten (see Pitfalls).
 The third run passed 27 of 27, and the fourth passed 28 of 28 after I added the shebang-table test.
 A fifth host run during review passed 28 of 28 again, and `probe.sh` alone has since been run under every shell in the Debian and Alpine matrix images with the values in the Portability table.
-On 2026-12-04 the whole suite passed 28 of 28 under every shell of both matrix images, with ShellCheck 0.10.0 on Debian and the absence assertions on Alpine.
+The whole suite runs all 28 tests under every shell of both matrix images with their packaged ShellCheck 0.10.0.
 ShellCheck 0.12.0 (released 2026-12-02) changed one result: "fix(bats): treat run as setting status, output and lines" (commit 2be06cc, first in v0.12.0) makes any script that calls `run` count `status`, `output` and `lines` as assigned, so the plain-script half of the test "ShellCheck knows the variables that bats' run sets ..." now expects no SC2154 from 0.12.0 on; the suite passes 28 of 28 on the macOS host with both 0.11.0 and 0.12.0 (2026-12-04).
 That run found two portability bugs the macOS host had hidden: native zsh refused `lint-shell.sh` with `read-only variable: status`, because `status` is a read-only special parameter there (the driver now names its variable `rc`), and the `oksh` expectation held only for 0.11.0 and later.
 

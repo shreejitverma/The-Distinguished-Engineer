@@ -237,16 +237,9 @@ $ bash count_execs.sh sum-awk 200 DIR
 sum=20100 execs=1
 ```
 
-The structural probes, run the same way, print what each limit looks like (the `csv` and `errexit` blocks are byte-identical excerpts of `probe.sh`):
+The structural probes, run the same way, print what each limit looks like (the `errexit` and `csv` blocks are byte-identical excerpts of `probe.sh`):
 
 ```sh
-  csv)
-    line='1,"x,y",3'
-    IFS=, read -r a b c <<EOF
-$line
-EOF
-    echo "a=<$a> b=<$b> c=<$c>"
-    ;;
   errexit)
     set -e
     f() {
@@ -257,6 +250,7 @@ EOF
     if f; then echo if-true; fi
     false && true
     echo and-or-continued
+    # shellcheck disable=SC2312 # the masked status of false is what this line demonstrates
     false | cat
     echo pipe-continued
     (
@@ -264,6 +258,13 @@ EOF
       echo subshell-continued
     )
     echo after-subshell
+    ;;
+  csv)
+    line='1,"x,y",3'
+    IFS=, read -r a b c <<EOF
+$line
+EOF
+    echo "a=<$a> b=<$b> c=<$c>"
     ;;
 ```
 

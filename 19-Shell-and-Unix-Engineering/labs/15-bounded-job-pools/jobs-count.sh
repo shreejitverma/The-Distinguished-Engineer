@@ -18,7 +18,26 @@ rp1=$(count jobs -rp)
 p1=$(count jobs -p)
 printf '%s\n' 'done' >"$dir/second"
 # Give the shell a chance to collect the child without consuming its status with wait.
-while kill -0 "$second" 2>/dev/null; do :; done
+tries=0
+zombies=0
+while kill -0 "$second" 2>/dev/null; do
+  if [ -r "/proc/$second/status" ]; then
+    state=$(awk '$1 == "State:" { print $2; exit }' "/proc/$second/status" 2>/dev/null)
+  else
+    state=$(ps -o stat= -p "$second" 2>/dev/null)
+  fi
+  case $state in
+    "") break ;;
+    Z*)
+      zombies=$((zombies + 1))
+      [ "$zombies" -lt 2 ] || break
+      ;;
+    *) ;;
+  esac
+  tries=$((tries + 1))
+  [ "$tries" -lt 100 ] || break
+  sleep 0.1
+done
 rp2=$(count jobs -rp)
 p2=$(count jobs -p)
 printf '%s\n' 'done' >"$dir/first"

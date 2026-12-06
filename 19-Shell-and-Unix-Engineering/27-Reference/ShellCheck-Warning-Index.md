@@ -357,7 +357,7 @@ For mksh, yash and posh the lab accepts either pipeline result, because XCU 2.13
 | posh 0.14.1 | no (measured, matrix) | no (matrix) | yes (matrix) | no (matrix) | no (matrix) | no (matrix) | yes (matrix) |
 | BusyBox ash 1.37.0 | no (matrix, wiki SC2031 lists Ash) | yes (matrix) | yes (matrix) | yes (matrix) | yes (matrix) | no (matrix) | yes (matrix) |
 
-dash 0.5.13.5 is the Homebrew build on the authoring host; the shell matrix uses dash 0.5.12, and the one construct known to differ between them is `$'...'`, which 0.5.13.5 accepts and 0.5.12 does not (the matrix records that dash and posh lack it), so the lab asserts no `$'...'` cell for dash.
+dash 0.5.13.5 is the Homebrew build on the authoring host; the shell matrix uses dash 0.5.12, and the one construct known to differ between them is `$'...'`, which 0.5.13.5 accepts and 0.5.12 does not (the matrix records that dash 0.5.12 and posh lack it), so the lab asserts `ansi-c` for dash via `lab_dash_lineage`.
 On Alpine, `[[ a = a ]]` succeeds in dash, because BusyBox installs a `[[` applet as `/usr/bin/[[` and dash runs it as an external `test`; a dash script that uses `[[ ]]` therefore runs on Alpine and fails on Debian, and the lab asserts dash's `[[` failure only when no external `[[` is on `PATH`.
 Native zsh rejects `==` in `[`, and `zsh --emulate sh` accepts it; both are lab measurements and neither is a documented guarantee.
 Neither ksh93u+ 2012 nor ksh93u+m 1.0.10 has `local` (ksh93 spells it `typeset`), while dash, posh, mksh, yash and BusyBox ash all accept it.
@@ -372,7 +372,7 @@ Utilities used by the probes, and what is known about each implementation:
 | `find` | `-maxdepth` is used by the SC2012 repair fixture | not on the POSIX.1-2024 `find` page; macOS `find`, GNU findutils 4.10.0 and BusyBox 1.37.0 `find` accept it (run once by hand); uutils findutils (source reading, as of 2026-11): `-maxdepth` is in the predicate table (`src/find/matchers/mod.rs`) |
 | `tr`, `wc`, `mv` | the truncation probe uses only POSIX options | macOS (lab), GNU coreutils and BusyBox (matrix) |
 | `printf` (builtin) | the SC2059 probe uses `%s` and a backslash-t only | bash, dash, zsh, ksh93u+ (lab); ksh93u+m, mksh, yash, posh, BusyBox ash (matrix) |
-| ShellCheck | 0.11.0 pinned by the gate and CI | `brew install shellcheck`; the Debian 13 matrix image carries the packaged 0.10.0, the Alpine 3.22 image none (matrix, 2026-12-03) |
+| ShellCheck | 0.11.0 pinned by the gate and CI | `brew install shellcheck`; both the Debian 13 and Alpine 3.22 matrix images carry their packaged 0.10.0, and the lab fails loudly if ShellCheck is missing |
 
 ## Worked example
 

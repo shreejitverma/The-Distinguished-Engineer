@@ -427,19 +427,26 @@ bash_at_least() {
 
   # Time only the loop inside prompt-bench.sh (excluding bats's own subshell overhead) across
   # three paired back-to-back trials, taking each loop's best time on this machine.
+  local t0 t1
   for _ in 1 2 3; do
     run_lab "$BENCH" subst 100 "$ext" "$clk"
     [ "$status" -eq 0 ]
-    case $output in "subst work "[0-9]*) ;; *) false ;; esac
-    sub_ns=${output##* }
+    [[ $output =~ ^subst\ work\ ([0-9]+)\ ([0-9]+)$ ]]
+    t0=${BASH_REMATCH[1]}
+    t1=${BASH_REMATCH[2]}
+    sub_ns=$((t1 - t0))
+    [ "$sub_ns" -ge 0 ]
     if [ -z "$best_sub" ] || [ "$sub_ns" -lt "$best_sub" ]; then
       best_sub=$sub_ns
     fi
 
     run_lab "$BENCH" expand 100 "$ext" "$clk"
     [ "$status" -eq 0 ]
-    case $output in "expand work "[0-9]*) ;; *) false ;; esac
-    exp_ns=${output##* }
+    [[ $output =~ ^expand\ work\ ([0-9]+)\ ([0-9]+)$ ]]
+    t0=${BASH_REMATCH[1]}
+    t1=${BASH_REMATCH[2]}
+    exp_ns=$((t1 - t0))
+    [ "$exp_ns" -ge 0 ]
     if [ -z "$best_exp" ] || [ "$exp_ns" -lt "$best_exp" ]; then
       best_exp=$exp_ns
     fi

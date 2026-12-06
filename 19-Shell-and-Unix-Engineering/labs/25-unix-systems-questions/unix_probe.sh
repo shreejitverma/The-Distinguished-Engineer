@@ -36,7 +36,11 @@ leak_case() {
   : >"$log"
   if [ "$1" = leak ]; then
     {
-      (echo bg-exit >>"$log") &
+      (
+        exec 3>&1
+        echo bg-exit >>"$log"
+        exec 3>&-
+      ) &
       echo hi
     } | {
       cat >/dev/null

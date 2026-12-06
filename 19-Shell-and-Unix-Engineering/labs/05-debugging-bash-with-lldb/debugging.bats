@@ -249,22 +249,25 @@ ran" ]
 }
 
 @test "LINENO counts script lines in every shell that sets it; Debian's dash leaves it unset" {
+  local lineno_set=yes
   # shellcheck disable=SC2016 # the dollar sign is part of the literal grep pattern
   first=$(grep -n 'echo "first \$LINENO"' "$HOOKS")
   first=${first%%:*}
-  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
-  run_lab_c 'echo "${LINENO+set}"'
-  lineno_set=$output
+  if [ "$FAMILY" = dash ]; then
+    case $(lab_dash_lineage) in
+      debian-patch) lineno_set=no ;;
+      upstream-old | upstream-new) lineno_set=yes ;;
+      *) false ;;
+    esac
+  fi
   run_lab "$HOOKS" lineno
   [ "$status" -eq 0 ]
   got_first=$(field first)
   got_second=$(field second)
-  if [ "$lineno_set" = set ]; then
+  if [ "$lineno_set" = yes ]; then
     [ "$got_first" = "$first" ]
     [ "$got_second" = "$((first + 1))" ]
   else
-    # Only Debian's dash package (0.5.12-12) lacks LINENO; upstream dash (Alpine 0.5.12, Homebrew 0.5.13) has it.
-    [ "$FAMILY" = dash ]
     [ -z "$got_first" ]
     [ -z "$got_second" ]
   fi

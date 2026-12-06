@@ -364,14 +364,15 @@ snap() {
     printf 'snapdiff: a file name under %s contains a newline\n' "$dir" >&2
     exit 3
   fi
-  find "$dir" -type f -exec cksum {} + | LC_ALL=C sort -k 3
+  sums=$(find "$dir" -type f -exec cksum {} +)
+  [ -z "$sums" ] || printf '%s\n' "$sums" | LC_ALL=C sort -k 3
 }
 
 diff_snaps() {
   # Key = everything after the second field (the path, spaces included).
   # FILENAME, not FNR == NR, picks the old snapshot: FNR == NR is true for every line of
   # NEW when OLD is empty (an empty directory), which would lose every addition.
-  LC_ALL=C awk '
+  changes=$(LC_ALL=C awk '
     function key(line) {
       sub(/^[^ ]+ [^ ]+ /, "", line)
       return line
@@ -388,7 +389,8 @@ diff_snaps() {
       seen[k] = 1
     }
     END { for (k in old) if (!(k in seen)) print "D " k }
-  ' "$1" "$2" | LC_ALL=C sort -k 2
+  ' "$1" "$2")
+  [ -z "$changes" ] || printf '%s\n' "$changes" | LC_ALL=C sort -k 2
 }
 
 [ "$#" -ge 1 ] || usage

@@ -90,7 +90,7 @@ uv run --frozen pytest -m serial --cov --cov-append --cov-report=term-missing --
 ```
 
 The gate runs pytest in two phases that share one time budget.
-First every test not marked `serial` runs with `-n N` through `pytest-xdist` (pinned in the `dev` group), one worker per CPU the gate may run on, and `pytest-cov` combines the workers' coverage.
+First every test not marked `serial` runs with `-n N` through `pytest-xdist` (pinned in the `dev` group), four workers by default, and `pytest-cov` combines the workers' coverage.
 Then the `serial` tests run in one process on an otherwise idle machine and append their coverage, and the 95% floor is checked on the combined data.
 Set `LAB_PYTEST_WORKERS` to override the worker count and `LAB_SUITE_TIMEOUT` (default 900 seconds) to change the time limit for both phases together.
 On Linux the gate also points `TMPDIR` at a fresh directory on the `/dev/shm` tmpfs and removes it afterwards.

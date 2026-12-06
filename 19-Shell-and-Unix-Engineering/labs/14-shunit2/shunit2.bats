@@ -448,16 +448,17 @@ EOF
       [[ $output == *$'\nASSERT:['"$line"'] two words expected:<x> but was:<y>'* ]]
       ;;
     dash)
-      # Debian's dash 0.5.12-12 leaves LINENO unset, so the macro passes an empty line number and
+      # Debian's dash 0.5.12 leaves LINENO unset, so the macro passes an empty line number and
       # shUnit2 prints no prefix; a dash with LINENO (Alpine, macOS) reports a negative offset inside eval.
-      local report=$output
-      # shellcheck disable=SC2016 # LINENO belongs to the shell under test
-      run_lab_c 'echo "${LINENO+set}"'
-      if [ "$output" = set ]; then
-        grep -Eq '^ASSERT:\[-[0-9]+\] two words expected:<x> but was:<y>$' <<<"$report"
-      else
-        grep -Eq '^ASSERT:two words expected:<x> but was:<y>$' <<<"$report"
-      fi
+      case $(lab_dash_lineage) in
+        debian-patch)
+          grep -Eq '^ASSERT:two words expected:<x> but was:<y>$' <<<"$output"
+          ;;
+        upstream-old | upstream-new)
+          grep -Eq '^ASSERT:\[-[0-9]+\] two words expected:<x> but was:<y>$' <<<"$output"
+          ;;
+        *) false ;;
+      esac
       ;;
     zsh | zsh-sh)
       grep -Eq '^ASSERT:\[1\] two words expected:<x> but was:<y>$' <<<"$output"
