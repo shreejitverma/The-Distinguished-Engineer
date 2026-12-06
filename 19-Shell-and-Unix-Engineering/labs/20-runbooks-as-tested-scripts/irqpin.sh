@@ -16,6 +16,12 @@ LC_ALL=C
 export LC_ALL
 unset IFS
 
+# Native zsh aborts on an unmatched glob; these scans allow an empty input set.
+case ${ZSH_VERSION-} in
+  '') ;;
+  *) setopt NO_NOMATCH ;;
+esac
+
 RB_SYS=${RB_SYS:-/sys}
 RB_PROC=${RB_PROC:-/proc}
 RB_STATE=${RB_STATE:-/var/tmp/irqpin}
@@ -37,8 +43,10 @@ cleanup() {
     rmdir "$RB_STATE/lock"
     locked=0
   fi
+  # Preserve the incoming status explicitly, including after a signal trap in mksh.
+  exit "$1"
 }
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 trap 'echo "irqpin: interrupted by TERM"; exit 143' TERM
 trap 'echo "irqpin: interrupted by INT"; exit 130' INT
 trap 'echo "irqpin: interrupted by HUP"; exit 129' HUP
@@ -47,15 +55,15 @@ err() {
   printf 'irqpin: %s\n' "$*" >&2
 }
 
-# end CODE STATUS: print the machine-readable last line and exit; the EXIT trap releases the lock.
-end() {
+# finish CODE STATUS: print the machine-readable last line and exit; the EXIT trap releases the lock.
+finish() {
   printf 'RESULT mode=%s drift=%s changed=%s status=%s\n' "${mode:-none}" "$drift" "$changed" "$2"
   exit "$1"
 }
 
 usage() {
   err 'usage: irqpin.sh check|plan|apply|rollback [--yes] [--max-changes N]'
-  end 2 usage
+  finish 2 usage
 }
 
 yes=0
@@ -85,7 +93,7 @@ esac
 acquire() {
   mkdir -p "$RB_STATE" || {
     err "cannot create $RB_STATE"
-    end 4 state-dir
+    finish 4 state-dir
   }
   if mkdir "$RB_STATE/lock" 2>/dev/null; then
     locked=1
@@ -95,10 +103,10 @@ acquire() {
   holder=$(cat "$RB_STATE/lock/pid" 2>/dev/null) || holder=
   if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
     err "lock held by pid $holder"
-    end 6 lock-held
+    finish 6 lock-held
   fi
   err "stale lock (holder ${holder:-unknown} is gone); inspect it, then rmdir $RB_STATE/lock"
-  end 6 lock-stale
+  finish 6 lock-stale
 }
 
 # write_irq IRQ LIST: write one affinity list and read it back into got.
@@ -110,28 +118,28 @@ write_irq() {
 do_rollback() {
   if [ ! -f "$RB_STATE/undo" ]; then
     echo "nothing to roll back"
-    end 0 nothing-to-roll-back
+    finish 0 nothing-to-roll-back
   fi
   # The first line per IRQ holds the value from before the first change.
   # shellcheck disable=SC2016 # an awk program, not shell
-  firsts=$(${CPULIST_AWK:-awk} '!seen[$1]++' "$RB_STATE/undo") || end 4 journal-read
+  firsts=$(${CPULIST_AWK:-awk} '!seen[$1]++' "$RB_STATE/undo") || finish 4 journal-read
   while read -r irq old new; do
     [ -n "$irq" ] || continue
     write_irq "$irq" "$old" || {
       err "cannot restore irq $irq"
-      end 4 rollback-failed
+      finish 4 rollback-failed
     }
     [ "$got" = "$old" ] || {
       err "irq $irq reads $got after restore, wanted $old"
-      end 4 verify-failed
+      finish 4 verify-failed
     }
     echo "rollback: irq $irq $new -> $old"
     changed=$((changed + 1))
   done <<EOF
 $firsts
 EOF
-  mv "$RB_STATE/undo" "$RB_STATE/undo.done" || end 4 journal-archive
-  end 0 rolled-back
+  mv "$RB_STATE/undo" "$RB_STATE/undo.done" || finish 4 journal-archive
+  finish 0 rolled-back
 }
 
 case $mode in
@@ -143,22 +151,22 @@ if [ "$mode" = rollback ]; then do_rollback; fi
 # Observe: read only. Everything below is shared by check, plan and apply.
 iso=$(cat "$RB_SYS/devices/system/cpu/isolated" 2>/dev/null) || {
   err "cannot read $RB_SYS/devices/system/cpu/isolated"
-  end 3 no-isolated-file
+  finish 3 no-isolated-file
 }
 online=$(cat "$RB_SYS/devices/system/cpu/online" 2>/dev/null) || {
   err "cannot read $RB_SYS/devices/system/cpu/online"
-  end 3 no-online-file
+  finish 3 no-online-file
 }
-iso=$("$CPULIST" norm "$iso") || end 3 bad-isolated-list
-online=$("$CPULIST" norm "$online") || end 3 bad-online-list
+iso=$("$CPULIST" norm "$iso") || finish 3 bad-isolated-list
+online=$("$CPULIST" norm "$online") || finish 3 bad-online-list
 if [ -z "$iso" ]; then
   err "no CPU is isolated; refusing to guess a target"
-  end 3 nothing-isolated
+  finish 3 nothing-isolated
 fi
-house=$("$CPULIST" sub "$online" "$iso") || end 3 bad-list
+house=$("$CPULIST" sub "$online" "$iso") || finish 3 bad-list
 if [ -z "$house" ]; then
   err "every online CPU is isolated; there is no housekeeping CPU to move IRQs to"
-  end 3 no-housekeeping
+  finish 3 no-housekeeping
 fi
 echo "isolated=$iso housekeeping=$house"
 
@@ -182,11 +190,11 @@ echo "irqs=$total"
 
 case $mode in
   check)
-    if [ "$drift" -gt 0 ]; then end 1 drift; fi
-    end 0 clean
+    if [ "$drift" -gt 0 ]; then finish 1 drift; fi
+    finish 0 clean
     ;;
   plan)
-    end 0 planned
+    finish 0 planned
     ;;
   *) ;;
 esac
@@ -194,33 +202,33 @@ esac
 # Act: apply only.
 if [ "$drift" -eq 0 ]; then
   echo "nothing to do"
-  end 0 nothing-to-do
+  finish 0 nothing-to-do
 fi
 if [ "$yes" -ne 1 ]; then
   err "apply changes $drift IRQ(s); rerun with --yes after reading the plan"
-  end 2 needs-yes
+  finish 2 needs-yes
 fi
 if [ "$drift" -gt "$max" ]; then
   err "plan changes $drift IRQ(s), more than --max-changes $max; nothing was written"
-  end 5 too-many-changes
+  finish 5 too-many-changes
 fi
 while read -r irq old new; do
   [ -n "$irq" ] || continue
   # Write-ahead journal: the undo record exists before the change does.
-  printf '%s %s %s\n' "$irq" "$old" "$new" >>"$RB_STATE/undo" || end 4 journal-write
+  printf '%s %s %s\n' "$irq" "$old" "$new" >>"$RB_STATE/undo" || finish 4 journal-write
   write_irq "$irq" "$new" || {
     err "cannot write irq $irq"
-    end 4 write-failed
+    finish 4 write-failed
   }
   logger -t irqpin "irq $irq $old -> $new" 2>/dev/null || :
   got=$(cat "$RB_PROC/irq/$irq/smp_affinity_list") || got=
   if [ "$got" != "$new" ]; then
     err "irq $irq reads '$got' after the write, wanted '$new'"
-    end 4 verify-failed
+    finish 4 verify-failed
   fi
   echo "applied irq $irq"
   changed=$((changed + 1))
 done <<EOF
 $plan
 EOF
-end 0 applied
+finish 0 applied

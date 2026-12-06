@@ -26,12 +26,15 @@ total=$((8 * block))
 
 case $mode in
   cpu)
+    # shellcheck disable=SC2312 # iotool timed records each stage's exit status in STAGETIME_LOG
     "$t" timed gen "$t" gen "$total" "$block" | "$t" timed filter "$t" filter 100 0 "$block" | "$t" timed sink cat >/dev/null
     ;;
   io)
+    # shellcheck disable=SC2312 # iotool timed records each stage's exit status in STAGETIME_LOG
     "$t" timed gen "$t" gen "$total" "$block" | "$t" timed filter "$t" filter 0 125 "$block" | "$t" timed sink cat >/dev/null
     ;;
   balanced)
+    # shellcheck disable=SC2312 # iotool timed records each stage's exit status in STAGETIME_LOG
     "$t" timed gen "$t" gen "$total" "$block" | "$t" timed filter1 "$t" filter 100 0 "$block" \
       | "$t" timed filter2 "$t" filter 100 0 "$block" | "$t" timed sink cat >/dev/null
     ;;
@@ -52,6 +55,7 @@ case $mode in
     wait
     ;;
   early-exit)
+    # shellcheck disable=SC2312 # the producer is meant to die of SIGPIPE when dd leaves; iotool timed records its status
     "$t" timed gen "$t" gen 0 "$block" | dd bs=1 count=1 of=/dev/null 2>/dev/null
     ;;
   *)
@@ -59,4 +63,7 @@ case $mode in
     exit 2
     ;;
 esac
+# ksh93 (u+ 2012 and u+m 1.0.10) moves on as soon as a pipeline's last stage exits and reaps the
+# earlier stages later, so early-exit's producer may not have logged yet; wait for every stage.
+wait
 "$here/classify.sh" "$STAGETIME_LOG"

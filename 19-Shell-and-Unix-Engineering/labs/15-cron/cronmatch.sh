@@ -10,6 +10,12 @@ set -u
 
 here=${0%/*}
 awkcmd=${CRON_AWK:-awk}
+# CRON_AWK is a command plus arguments.
+case ${ZSH_VERSION-} in
+  '') ;;
+  *) setopt SH_WORD_SPLIT ;;
+esac
+set -f
 
 mode=${1-}
 case $mode in

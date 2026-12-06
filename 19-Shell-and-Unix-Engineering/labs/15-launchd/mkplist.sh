@@ -84,14 +84,23 @@ printf '  </array>\n'
 [ -z "$errpath" ] || key_string StandardErrorPath "$errpath"
 if [ -n "$calendar" ]; then
   printf '  <key>StartCalendarInterval</key>\n  <array>\n'
-  printf '%s\n' "$calendar" | while IFS= read -r spec; do
-    printf '    <dict>\n'
-    printf '%s\n' "$spec" | tr ' ' '\n' | while IFS= read -r pair; do
-      [ -n "$pair" ] || continue
-      printf '      <key>%s</key>\n      <integer>%s</integer>\n' "${pair%%=*}" "${pair#*=}"
-    done
-    printf '    </dict>\n'
-  done
+  awk '
+    {
+      print "    <dict>"
+      n = split($0, pairs, / +/)
+      for (i = 1; i <= n; i++) {
+        pair = pairs[i]
+        if (pair == "") continue
+        eq = index(pair, "=")
+        key = eq ? substr(pair, 1, eq - 1) : pair
+        value = eq ? substr(pair, eq + 1) : pair
+        printf "      <key>%s</key>\n      <integer>%s</integer>\n", key, value
+      }
+      print "    </dict>"
+    }
+  ' <<EOF
+$calendar
+EOF
   printf '  </array>\n'
 fi
 if [ -n "$envs" ]; then

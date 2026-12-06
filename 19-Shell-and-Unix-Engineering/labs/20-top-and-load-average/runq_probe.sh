@@ -21,19 +21,21 @@ if [ ! -r /proc/loadavg ]; then
   exit 0
 fi
 
-pids=
+# The busy children live in the positional parameters, so every shell (native zsh included)
+# sees one word per PID; ${1+"$@"} keeps posh's set -u from rejecting an empty "$@".
 cleanup() {
-  for p in $pids; do
+  for p in ${1+"$@"}; do
     kill -9 "$p" || true
   done
   wait || true
 }
-trap '{ cleanup; } 2>/dev/null' EXIT
+set --
+trap 'cleanup ${1+"$@"} 2>/dev/null' EXIT
 
 i=0
 while [ "$i" -lt "$n" ]; do
   awk 'BEGIN { for (i = 0; i < 4000000000; i++) ; }' &
-  pids="$pids $!"
+  set -- ${1+"$@"} "$!"
   i=$((i + 1))
 done
 

@@ -80,7 +80,7 @@ fi
 # The command the shell runs. It computes what it reports from $-.
 # shellcheck disable=SC2016 # the expansions belong to the shell under test
 body='case $- in *i*) i=yes ;; *) i=no ;; esac
-printf "%s\n" "interactive=$i"'
+printf "%s\n" "lab-decision-body: interactive=$i"'
 
 # Start with the shell and its fixed arguments, then add the mode's options.
 set -- "$shell" "$@"
@@ -152,7 +152,9 @@ join() {
 }
 
 traced=$(join "$trace") || traced="?"
-printed=$(join "$sandbox/out") || printed="?"
+# Some interactive shells also print a startup banner on stdout.
+printed=$(sed -n 's/^lab-decision-body: //p' "$sandbox/out") || printed="?"
+printed=${printed:--}
 printf 'trace: %s\n' "$traced"
 printf 'body: %s\n' "$printed"
 printf 'status: %s\n' "$rc"

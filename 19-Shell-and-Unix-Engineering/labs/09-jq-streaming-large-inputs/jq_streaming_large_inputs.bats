@@ -140,13 +140,14 @@ peak_bytes() {
   build_peak
   run_lab_c '"$1/gen-array.sh" 50000 >"$2/s.json"; "$1/gen-array.sh" 200000 >"$2/l.json"' inline "$LAB_DIR" "$W"
   [ "$status" -eq 0 ]
-  peak_bytes -n --stream 'reduce (inputs | select(length == 2)) as $e (0; . + 1)' "$W/s.json"
+  # Keep both parsers' full input work and omit per-record computation or output.
+  peak_bytes --stream empty "$W/s.json"
   stream_small=$PEAK_BYTES
-  peak_bytes -n --stream 'reduce (inputs | select(length == 2)) as $e (0; . + 1)' "$W/l.json"
+  peak_bytes --stream empty "$W/l.json"
   stream_large=$PEAK_BYTES
-  peak_bytes -c '.[]' "$W/s.json"
+  peak_bytes length "$W/s.json"
   dom_small=$PEAK_BYTES
-  peak_bytes -c '.[]' "$W/l.json"
+  peak_bytes length "$W/l.json"
   dom_large=$PEAK_BYTES
   # streaming: small and large inputs differ by under 4 MiB and the large run stays under 64 MiB
   [ "$stream_large" -lt $((64 * 1024 * 1024)) ]
@@ -166,15 +167,17 @@ peak_bytes() {
 
 # --- early exit and incremental reading ------------------------------------------------------
 
+# The marker, not the producer's diagnostics, shows the cut-off: ksh93u+m joins pipeline stages
+# with sockets, and there awk can report "write failure (Connection reset by peer)" on stderr.
 @test "first(inputs) stops reading: the producer dies before it finishes" {
-  run_lab_c '"$1/producer.sh" ndjson "$2/marker" 400000 | jq -cn "first(inputs)"
+  run_lab_c '"$1/producer.sh" ndjson "$2/marker" 400000 2>/dev/null | jq -cn "first(inputs)"
     if [ -e "$2/marker" ]; then echo producer-finished; else echo producer-cut-off; fi' inline "$LAB_DIR" "$W"
   [ "$status" -eq 0 ]
   [ "$output" = $'{"a":0}\nproducer-cut-off' ]
 }
 
 @test "--stream emits events from a never-closed array, where a parsed read would wait for EOF" {
-  run_lab_c '"$1/producer.sh" open-array "$2/streamed" 400000 | jq -cn --stream "first(inputs)"
+  run_lab_c '"$1/producer.sh" open-array "$2/streamed" 400000 2>/dev/null | jq -cn --stream "first(inputs)"
     if [ -e "$2/streamed" ]; then echo producer-finished; else echo producer-cut-off; fi
     "$1/producer.sh" open-array "$2/parsed" 400000 | jq -cn "first(inputs)" 2>/dev/null
     echo "parsed_rc=$?"

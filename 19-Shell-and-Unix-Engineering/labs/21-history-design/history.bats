@@ -16,6 +16,9 @@ setup() {
   mkdir -p "$HOME_DIR"
   : >"$HOME_DIR/.zshrc" # stops zsh from offering its new-user wizard
   family=$(lab_shell_family)
+  if [ "$family" = busybox ]; then
+    busybox_persists=$(probe_busybox_persistence)
+  fi
 }
 
 # session LINES [VAR=VALUE...]: type LINES (newline separated) into an interactive shell of the
@@ -38,10 +41,29 @@ session() {
   [ "$status" -eq 0 ]
 }
 
+# probe_busybox_persistence: print yes when the BusyBox binary under test was built with
+# FEATURE_EDITING_SAVEHISTORY, no otherwise. ash reads the HISTFILE variable, and defaults it to
+# $HOME/.ash_history, only inside that option's #if (busybox-1.37.0 shell/ash.c), so the name
+# is present in the binary exactly when the build can save history (Alpine yes, Debian no).
+# This reads the build, not a session, so the tests below still check the behavior itself.
+probe_busybox_persistence() {
+  local bin
+  lab_shell_words
+  bin=$(command -v "${LAB_SHELL_WORDS[0]}") || return 2
+  if LC_ALL=C grep -q -a -F HISTFILE "$bin"; then
+    printf '%s\n' yes
+  else
+    printf '%s\n' no
+  fi
+}
+
 # count PATTERN: set n to the number of entries of the history file matching the extended regex.
 # NUL bytes become newlines first, because mksh separates its binary records with NUL only.
 count() {
-  n=$(tr '\000' '\n' <"$HF" | grep -a -c -E -- "$1" || true)
+  local records rc=0
+  records=$(LC_ALL=C tr '\000' '\n' <"$HF") || return 1
+  n=$(LC_ALL=C grep -a -c -E -- "$1" <<<"$records") || rc=$?
+  [ "$rc" -le 1 ]
 }
 
 # prefill LINES...: write a plain-text history file with mode 0600, because yash refuses a file
@@ -62,10 +84,7 @@ first2() {
 keeps_history() {
   case $family in
     dash | posh) return 1 ;;
-    busybox)
-      run_lab_c 'command -v history >/dev/null 2>&1'
-      [ "$status" -eq 0 ]
-      ;;
+    busybox) [ "$busybox_persists" = yes ] ;;
     bash | zsh | zsh-sh | ksh93 | mksh | yash) return 0 ;;
     *) false ;;
   esac

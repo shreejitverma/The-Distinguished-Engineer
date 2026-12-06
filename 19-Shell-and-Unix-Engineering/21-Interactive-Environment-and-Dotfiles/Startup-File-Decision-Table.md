@@ -329,6 +329,8 @@ The bridge, as the lab runs it with `PROBE_BRIDGE=1`, gives bash `bash_profile b
 
 ## Pitfalls
 
+The startup probe identifies the `-c` command's output by a marker because Debian's BusyBox ash can print an interactive banner on standard output.
+
 > [!warning] A login bash never reads ~/.bashrc
 > Trigger: aliases, `PS1`, and completion live in `~/.bashrc`, and the shell is started as an interactive login shell (a console login, `ssh host`, `sudo -i`, `su -`, a tmux pane).
 > Symptom: the settings are missing in that shell and present in a new non-login terminal.

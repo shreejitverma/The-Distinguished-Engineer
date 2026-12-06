@@ -428,6 +428,7 @@ When evaluating concurrency architectures, apply the following decision framewor
 > > When the loop finishes, the parent shell executes the final `wait`, but knows zero child processes, terminating prematurely while workers are still running.
 > > Bug 2: `set -e` is active, so if the worker that `wait -n` reaps exited non-zero, the script immediately crashes, orphaning all running workers (the final bare `wait` always exits 0, so it hides failures instead).
 > > Bug 3: `jobs -r | wc -l` runs inside a command substitution `$(...)`, which executes in another subshell where the job table is frequently unpopulated or non-portable: in the shell matrix only bash and yash counted running jobs correctly, while dash, zsh, mksh, and ksh93 gave other counts.
+> > The lab's `jobs-count.sh DIR` holds two jobs at FIFOs and releases one before the second count, so a scheduling delay cannot finish both jobs.
 > >
 > > Follow-up: Rewrite this loop to be robust in Bash without using pipelines.
 

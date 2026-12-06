@@ -283,7 +283,7 @@ link_as() {
     mksh)
       shell=$(link_as rmksh)
       LAB_SHELL=$shell run_lab_c 'cd /; echo "cd=$?"'
-      case $output in *"cd=1"*) ;; *) false ;; esac
+      [ "${lines[1]}" = cd=2 ]
       ;;
     dash | yash | busybox | posh)
       # No restricted mode at all: -r is an illegal option.

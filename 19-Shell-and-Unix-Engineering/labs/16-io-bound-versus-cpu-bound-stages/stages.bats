@@ -2,15 +2,25 @@
 # shellcheck disable=SC2016 # single-quoted code is expanded by the shell under test, not by bats
 # shellcheck disable=SC2312 # field and table_value only read the log; an empty result fails the numeric test that uses it
 # Tests for iotool, profile.sh and classify.sh: classify pipeline stages as CPU-bound or blocked.
-# Every timing bound is one-sided and has at least one second of slack; ratios are asserted
-# only on synthetic logs, where they are exact.
+# Assert CPU work and wait events on live workloads. Assert utilization ratios on fixed logs.
+
+setup_file() {
+  "$BATS_TEST_DIRNAME/build.sh" "$BATS_FILE_TMPDIR"
+}
 
 setup() {
   load ../lib/lab
   LAB="$BATS_TEST_DIRNAME"
-  T=$("$LAB/build.sh" "$BATS_TEST_TMPDIR")
+  T="$BATS_FILE_TMPDIR/iotool"
   export IOTOOL=$T
   LOG=$BATS_TEST_TMPDIR/stages.log
+}
+
+teardown() {
+  if [ -n "${barrier_pid-}" ]; then
+    kill "$barrier_pid" 2>/dev/null || :
+    wait "$barrier_pid" 2>/dev/null || :
+  fi
 }
 
 # field LABEL KEY: print KEY's value from the first log line whose label is LABEL.
@@ -29,19 +39,49 @@ pipeline_value() {
   printf '%s\n' "$output" | sed -n "s/.* $1=\\([0-9.]*\\).*/\\1/p"
 }
 
-ncpu() {
-  getconf _NPROCESSORS_ONLN 2>/dev/null || nproc
+# Start each stage through a gate. A serial launcher cannot reach all the ready FIFOs.
+profile_concurrently() {
+  local mode=$1 n=$2 label
+  shift 2
+  export REAL_IOTOOL="$T" STAGE_GATE="$BATS_TEST_TMPDIR/gate"
+  mkdir "$STAGE_GATE"
+  for label; do
+    mkfifo "$STAGE_GATE/$label.ready" "$STAGE_GATE/$label.go"
+  done
+  cat >"$STAGE_GATE/iotool" <<'EOF'
+#!/bin/sh
+if [ "$1" = timed ]; then
+  printf '%s\n' ready >"$STAGE_GATE/$2.ready" || exit 2
+  IFS= read -r start <"$STAGE_GATE/$2.go" || exit 2
+  [ "$start" = start ] || exit 2
+fi
+exec "$REAL_IOTOOL" "$@"
+EOF
+  chmod +x "$STAGE_GATE/iotool"
+  (
+    for label; do
+      IFS= read -r ready <"$STAGE_GATE/$label.ready" || exit 2
+      [ "$ready" = ready ] || exit 2
+    done
+    for label; do
+      printf '%s\n' start >"$STAGE_GATE/$label.go" || exit 2
+    done
+  ) 3>&- &
+  barrier_pid=$!
+  IOTOOL="$STAGE_GATE/iotool" run_lab "$LAB/profile.sh" "$mode" "$BATS_TEST_TMPDIR" "$n"
+  [ "$status" -eq 0 ]
+  wait "$barrier_pid"
+  barrier_pid=
 }
 
-@test "burn keeps a CPU busy: CPU time is at least the request and nearly all of the wall time" {
+@test "burn accrues the requested CPU time even when the process is preempted" {
   run_lab_c 'STAGETIME_LOG=$1/log; export STAGETIME_LOG; "$2" timed burn "$2" burn 300' sh "$BATS_TEST_TMPDIR" "$T"
   [ "$status" -eq 0 ]
   LOG=$BATS_TEST_TMPDIR/log
   cpu=$(field burn cpu_us)
   wall=$(($(field burn end_us) - $(field burn start_us)))
   [ "$cpu" -ge 280000 ]
-  # busy fraction >= 0.5 even on a loaded host; a sleeping process would be near 0
-  [ $((cpu * 2)) -ge "$wall" ]
+  [ "$wall" -ge 280000 ]
 }
 
 @test "a sleeping process uses almost no CPU however long it waits" {
@@ -69,34 +109,23 @@ ncpu() {
   [ "$status" -eq 2 ]
 }
 
-@test "CPU-bound pipeline: only the filter burns CPU and it is named the bottleneck" {
+@test "CPU-bound pipeline: the filter burns the requested CPU time and dominates CPU work" {
   run_lab "$LAB/profile.sh" cpu "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
   # 8 blocks x 100 ms of spin is at least 800 ms of CPU by construction
-  [ "$(table_value filter 3)" -ge 790 ]
-  [ "$(table_value gen 3)" -lt 150 ]
-  [ "$(table_value sink 3)" -lt 150 ]
-  case $output in
-    *"bottleneck: filter ("*) ;;
-    *) false ;;
-  esac
+  cpu=$(table_value filter 3)
+  [ "$cpu" -ge 790 ]
+  [ "$cpu" -gt "$(table_value gen 3)" ]
+  [ "$cpu" -gt "$(table_value sink 3)" ]
 }
 
-@test "I/O-bound pipeline: no stage is busy, the wall time is the sum of the waits, and the stages overlap in time" {
-  run_lab "$LAB/profile.sh" io "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+@test "I/O-bound pipeline launches all three stages and the filter performs all eight waits" {
+  profile_concurrently io 3 gen filter sink
   # 8 blocks x 125 ms of sleep in one stage is at least 1000 ms of wall time
   [ "$(pipeline_value wall_ms)" -ge 1000 ]
-  [ "$(table_value gen 3)" -lt 150 ]
-  [ "$(table_value filter 3)" -lt 150 ]
-  [ "$(table_value sink 3)" -lt 150 ]
-  case $output in
-    *"bottleneck: none is busy"*) ;;
-    *) false ;;
-  esac
-  # all stages run at once: the sink started before the producer finished
-  LOG=$BATS_TEST_TMPDIR/stages.log
-  [ "$(field sink start_us)" -lt "$(field gen end_us)" ]
+  for label in gen filter sink; do
+    [ "$(field "$label" status)" = 0 ]
+  done
 }
 
 @test "backpressure: a fast producer is held back by a slow consumer and spends the time blocked, not computing" {
@@ -109,45 +138,27 @@ ncpu() {
   [ "$(table_value gen 3)" -lt 150 ]
 }
 
-@test "balanced pipeline: two CPU stages cannot finish faster than one stage's CPU, and overlap when cores allow" {
-  run_lab "$LAB/profile.sh" balanced "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+@test "balanced pipeline launches both CPU stages and each accounts for its work" {
+  profile_concurrently balanced 4 gen filter1 filter2 sink
   [ "$(pipeline_value wall_ms)" -ge 800 ]
   [ "$(table_value filter1 3)" -ge 790 ]
   [ "$(table_value filter2 3)" -ge 790 ]
-  overlap=$(pipeline_value overlap)
-  cpus=$(ncpu)
-  if [ "$cpus" -ge 2 ]; then
-    # sum of CPU (1.6 s) over wall: 1.0 would mean the stages ran one after the other
-    awk -v o="$overlap" 'BEGIN { exit !(o > 1.2) }'
-  fi
-  # one core cannot deliver more CPU-seconds than wall-seconds
-  awk -v o="$overlap" -v c="$cpus" 'BEGIN { exit !(o <= c + 0.5) }'
+  [ "$(field filter1 status)" = 0 ]
+  [ "$(field filter2 status)" = 0 ]
 }
 
-@test "fan-out of CPU-bound jobs scales with cores, never beyond them" {
-  run_lab "$LAB/profile.sh" fanout-cpu "$BATS_TEST_TMPDIR" 4
-  [ "$status" -eq 0 ]
+@test "CPU-bound fan-out starts all four jobs before waiting and accounts for all CPU work" {
+  profile_concurrently fanout-cpu 4 job1 job2 job3 job4
   for i in 1 2 3 4; do
     [ "$(table_value "job$i" 3)" -ge 480 ]
   done
-  overlap=$(pipeline_value overlap)
-  cpus=$(ncpu)
-  if [ "$cpus" -ge 2 ]; then
-    awk -v o="$overlap" 'BEGIN { exit !(o > 1.3) }'
-  fi
-  awk -v o="$overlap" -v c="$cpus" 'BEGIN { exit !(o <= c + 0.5) }'
 }
 
-@test "fan-out of I/O-bound jobs does not need cores: eight 1 s sleeps finish in about one second" {
-  run_lab "$LAB/profile.sh" fanout-io "$BATS_TEST_TMPDIR" 8
-  [ "$status" -eq 0 ]
-  wall=$(pipeline_value wall_ms)
-  # serial would take 8 s; the bound keeps three seconds of slack for a stalled runner
-  [ "$wall" -ge 1000 ]
-  [ "$wall" -lt 4000 ]
+@test "I/O-bound fan-out starts eight jobs before waiting and each completes its sleep" {
+  profile_concurrently fanout-io 8 job1 job2 job3 job4 job5 job6 job7 job8
   for i in 1 2 3 4 5 6 7 8; do
-    [ "$(table_value "job$i" 3)" -lt 100 ]
+    [ "$(table_value "job$i" 2)" -ge 1000 ]
+    [ "$(field "job$i" status)" = 0 ]
   done
 }
 

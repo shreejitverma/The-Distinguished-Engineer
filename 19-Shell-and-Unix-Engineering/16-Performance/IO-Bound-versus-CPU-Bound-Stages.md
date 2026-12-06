@@ -289,14 +289,17 @@ total=$((8 * block))
 
 case $mode in
   cpu)
+    # shellcheck disable=SC2312 # iotool timed records each stage's exit status in STAGETIME_LOG
     "$t" timed gen "$t" gen "$total" "$block" | "$t" timed filter "$t" filter 100 0 "$block" | "$t" timed sink cat >/dev/null
     ;;
   io)
+    # shellcheck disable=SC2312 # iotool timed records each stage's exit status in STAGETIME_LOG
     "$t" timed gen "$t" gen "$total" "$block" | "$t" timed filter "$t" filter 0 125 "$block" | "$t" timed sink cat >/dev/null
     ;;
   balanced)
-    "$t" timed gen "$t" gen "$total" "$block" | "$t" timed filter1 "$t" filter 100 0 "$block" |
-      "$t" timed filter2 "$t" filter 100 0 "$block" | "$t" timed sink cat >/dev/null
+    # shellcheck disable=SC2312 # iotool timed records each stage's exit status in STAGETIME_LOG
+    "$t" timed gen "$t" gen "$total" "$block" | "$t" timed filter1 "$t" filter 100 0 "$block" \
+      | "$t" timed filter2 "$t" filter 100 0 "$block" | "$t" timed sink cat >/dev/null
     ;;
   fanout-cpu)
     i=0
@@ -315,6 +318,7 @@ case $mode in
     wait
     ;;
   early-exit)
+    # shellcheck disable=SC2312 # the producer is meant to die of SIGPIPE when dd leaves; iotool timed records its status
     "$t" timed gen "$t" gen 0 "$block" | dd bs=1 count=1 of=/dev/null 2>/dev/null
     ;;
   *)
@@ -322,6 +326,9 @@ case $mode in
     exit 2
     ;;
 esac
+# ksh93 (u+ 2012 and u+m 1.0.10) moves on as soon as a pipeline's last stage exits and reaps the
+# earlier stages later, so early-exit's producer may not have logged yet; wait for every stage.
+wait
 "$here/classify.sh" "$STAGETIME_LOG"
 ```
 
@@ -429,9 +436,13 @@ Reading the output: in `cpu`, the producer finishes 200 ms before the filter bec
 In `io`, no stage is busy and the 1048 ms wall time equals the eight 125 ms sleeps plus start-up, so the only way to go faster is to overlap the waits or remove them.
 In `balanced`, the slowest stage sets the wall time (about 800 ms plus fill and drain), not the 1609 ms sum, and `filter2` is slightly less busy because it waits for the first block to arrive.
 In `early-exit`, `gen` exits with 141 (128 + `SIGPIPE`) two milliseconds after `dd` reads one byte; on ksh93u+m the same producer may instead fail its write and exit 1, and the lab accepts either.
+ksh93 also does not wait for that producer: it runs the next command as soon as the pipeline's last stage (`dd`) exits, so without the `wait` after the `case` the classifier read an empty log in 33 of 200 runs under ksh93u+m 1.0.10 in the Debian image (2026-12-06).
+`ksh93 -c '(sleep 1; echo first-done >&2) | true; echo after >&2'` prints `after` first under ksh93u+m 1.0.10 and macOS ksh93u+ 2012, and `first-done` first under bash, dash, mksh, posh, and zsh; a bare `wait`, or `set -o pipefail`, makes ksh93 collect the earlier stage first (measured in the Debian image and on this macOS host, 2026-12-06).
 
-The tests (`stages.bats`) assert one-sided bounds with a second of slack (a stage's CPU is at least what it was told to spin, an idle pipeline's wall time is at least the sum of its sleeps, eight 1 s sleeps finish in under 4 s), and assert the busy ratio and verdict thresholds only on synthetic logs where they are exact.
-One test is machine-dependent by design: with two or more online processors it requires the two-stage overlap to exceed 1.2 and the four-job overlap to exceed 1.3, and on every host it requires overlap not to exceed the processor count plus 0.5.
+The tests (`stages.bats`) check that each stage accounts for its requested CPU work or sleep duration.
+For the balanced pipeline and both fan-out workloads, each worker reports readiness through a FIFO and waits at a gate until every worker arrives.
+The gate verifies concurrent launch even when the scheduler gives the lab only one CPU at a time.
+The synthetic logs verify the utilization calculation and classification thresholds with fixed inputs.
 
 ## Pitfalls
 
@@ -448,7 +459,8 @@ One test is machine-dependent by design: with two or more online processors it r
 > [!warning] Parallelising work that waits on one shared resource
 > Trigger: `xargs -P 32` over files on one disk, one NFS mount, or one rate-limited API.
 > Symptom: wall time stays flat or grows, because the queue at the device lengthened; CPU stays near zero.
-> Fix: fan out to the number the resource sustains, measured; fan-out helps sleeping stages only when the waits are independent (the lab's eight sleeps), and CPU-bound fan-out stops helping at the core count (the lab's `overlap <= processors` assertion).
+> Fix: measure how much parallel work the resource sustains.
+> Fan-out helps sleeping stages when the waits are independent, as in the lab's eight sleeps, and CPU-bound fan-out stops helping at the available core count.
 
 > [!warning] `xargs -P` without `-n` or `-L`, and interleaved output
 > Trigger: `printf '%s\n' *.log | xargs -P 8 gzip` style commands.

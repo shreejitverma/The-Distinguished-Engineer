@@ -10,24 +10,11 @@ probe=$2
 dir=$3
 shell=${LAB_SHELL:-sh}
 
-# proc_comm PID: the command name of PID (procfs on Linux, ps elsewhere).
-proc_comm() {
-  if [ -r "/proc/$1/comm" ]; then
-    /bin/cat "/proc/$1/comm"
-  else
-    ps -o comm= -p "$1"
-  fi
-}
-
-# wait_sleep PID: poll for up to 5 s until PID has exec'd sleep.
-wait_sleep() {
+# wait_ready PIDFILE: the worker writes its PID after its final exec.
+wait_ready() {
   tries=50
   while [ "$tries" -gt 0 ]; do
-    comm=$(proc_comm "$1" 2>/dev/null) || comm=
-    case $comm in
-      *sleep) return 0 ;;
-      *) ;;
-    esac
+    if [ -s "$1" ]; then return 0; fi
     tries=$((tries - 1))
     sleep 0.1
   done
@@ -102,7 +89,7 @@ case $mode in
     ;;
   hangup)
     # shellcheck disable=SC2086,SC2248 # LAB_SHELL is a command plus arguments
-    "$probe" pty-hangup READY 15 $shell "$0" hangup-child "$probe" "$dir"
+    "$probe" pty-hangup READY 15 $shell "$0" hangup-child "$probe" "$dir" || exit 1
     for name in plain nohup newsession; do
       pid=$(/bin/cat "$name.pid")
       if wait_gone "$pid"; then
@@ -114,21 +101,17 @@ case $mode in
     done
     ;;
   hangup-child)
-    # Session leader on the pty: three background sleeps, then wait for the hangup.
-    # The sleeps get /dev/null through the shell's own descriptors, not through a redirection
+    # Session leader on the pty: three background workers, then wait for the hangup.
+    # The workers get /dev/null through the shell's own descriptors, not through a redirection
     # on the async command: yash runs an async command that has a redirection in an extra
     # subshell, so $! would name that yash process instead of the sleep.
     exec 4>&1 5>&2 >/dev/null 2>&1
-    /bin/sleep 30 &
-    echo "$!" >plain.pid
-    nohup /bin/sleep 30 &
-    echo "$!" >nohup.pid
-    "$probe" newsession /bin/sleep 30 &
-    echo "$!" >newsession.pid
+    "$probe" hold plain.pid &
+    nohup "$probe" hold nohup.pid &
+    "$probe" newsession "$probe" hold newsession.pid &
     exec >&4 2>&5 4>&- 5>&-
     for name in plain nohup newsession; do
-      pid=$(/bin/cat "$name.pid")
-      wait_sleep "$pid" || exit 1
+      wait_ready "$name.pid" || exit 1
     done
     echo READY
     wait

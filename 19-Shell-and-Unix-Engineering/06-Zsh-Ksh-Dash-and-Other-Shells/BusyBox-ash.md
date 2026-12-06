@@ -149,10 +149,10 @@ shellexec(argv[0], argv, path, cmdentry.u.index);
 (BusyBox 1.37.0 `shell/ash.c`, `evalcommand`, quoted in abbreviated form.)
 So a command that carries `EV_EXIT` (the last command of a `-c` string, the last command of a subshell, a pipeline stage) is exec'd in place, unless `may_have_traps` is set.
 `trapcmd` sets `may_have_traps = 1` whenever a trap action is non-empty and non-`-`, and `clear_traps` resets it in a forked child.
-The matrix measured the visible effect: for `sh -c 'cmd1; cmd2'` BusyBox ash, zsh, ksh93, yash, and bash 5.1 and later exec the last command, so `$$` then names that command, while dash 0.5.12, mksh, posh, and bash 4.4 and older fork it (matrix).
+The matrix measured the visible effect: for `sh -c 'cmd1; cmd2'` BusyBox ash, zsh, ksh93, yash, and bash 5.1 and later exec the last command, so `$$` then names that command, while Debian's dash 0.5.12, mksh, posh, and bash 4.4 and older fork it (matrix).
 The `evalstring` expression is the one dash added on 2011-07-07 in its commit "Optimize dash -c "command" to avoid a fork", so the mechanism is shared lineage (dash git `ee5cbe9f`, which also passes `EV_EXIT` from `main` for a `-c` string).
-Dash's own `evalcommand` has the same test in both tags I read, `if (!(flags & EV_EXIT) || have_traps())`, and `main` passes `sflag ? 0 : EV_EXIT` to `evalstring` in both (dash `src/eval.c` and `src/main.c` at `v0.5.12` and `v0.5.13`), so those lines do not explain why Homebrew's dash 0.5.13.5 execs the last command (measured here) while Debian's 0.5.12 forked it in the matrix.
-I did not identify the cause as of 2026-11, so treat the dash cell as build-dependent and branch on behavior.
+Dash's own `evalcommand` has the same test in both tags I read, `if (!(flags & EV_EXIT) || have_traps())`, and `main` passes `sflag ? 0 : EV_EXIT` to `evalstring` in both (dash `src/eval.c` and `src/main.c` at `v0.5.12` and `v0.5.13`), so upstream dash execs the last command, as Homebrew's 0.5.13.6, macOS's `/bin/dash` and Alpine's unpatched 0.5.12-r3 do (measured here and in the Alpine image, 2026-12-06), while Debian's 0.5.12 package forks it (matrix).
+The fork is therefore a property of the Debian-patched build, which Ubuntu shares, not of the 0.5.12 release; I did not identify the specific Debian patch, so the lab branches on the build lineage (`lab_dash_lineage`) rather than on the version number.
 The lab reproduces it with `$$` against the child's `PPID`, and shows that an `EXIT` trap forces a fork in every family.
 
 `shellexec` maps `errno` to POSIX statuses: `ELOOP`, `ENAMETOOLONG`, `ENOENT`, and `ENOTDIR` give 127, anything else gives 126 (BusyBox 1.37.0 `shell/ash.c`, `shellexec`; POSIX.1-2024 XCU 2.8.2).
@@ -281,7 +281,9 @@ Cells marked "measured here" come from one-line probes on macOS on 2026-11-28; c
 | posh | literal `$` before a quoted word (matrix, measured in the images) | tab decoded, length 3; `echo -e` prints the `-e`, length 6 (posh `builtins.c`, measured in the images) | forks (matrix, measured in the images) | 127 for both (measured in the images) | `v` unset (posh `exec.c` forks every stage, measured in the images) |
 | BusyBox ash 1.37.0 | decodes `\x41\102`; `\e` stays 2 chars (source, matrix, measured in the images) | literal, length 4; `echo -e` gives 3 (source, measured in the images) | execs unless a trap is set (source, matrix, measured in the images) | `0` then `0` (source, measured in the images) | `v` unset (source, measured in the images) |
 
-The lab asserts the dash 0.5.12 and 0.5.13.5 columns by feature detection: the build that lacks `$'...'` is expected to fork the last command, the build that has it to exec, which matches the two measured builds and is not a claim about the releases between them.
+The lab expects a fork only from the Debian-patched dash lineage (`lab_dash_lineage` prints `debian-patch`), and an exec from every upstream build.
+Alpine's dash 0.5.12-r3 shows why the version number is not the predictor: it lacks dollar-single-quote like Debian's 0.5.12, yet it replaces itself with the last command.
+The `[[` probe clears the command search path so the standalone BusyBox `[[` applet cannot stand in for shell syntax.
 
 Dollar-single-quote details, as the lab's `squote-nul` probe reports them (the length of `a$'b\0c'd`):
 
@@ -321,7 +323,10 @@ case $mode in
     ;;
   dbracket-n)
     unset u
-    eval '[[ -n $u ]]' 2>/dev/null
+    (
+      PATH=/dev/null
+      eval '[[ -n $u ]]'
+    ) 2>/dev/null
     printf '%s\n' "$?"
     ;;
   pipe-read)

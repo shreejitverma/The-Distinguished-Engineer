@@ -170,6 +170,7 @@ The lab runs `dd if=/dev/zero bs=1024 count=102400 | head -c 10`: `dd` would wri
 
 The price is in the exit status.
 Without `pipefail` the pipeline's status is the last command's, so a producer killed by `SIGPIPE` is invisible; with `pipefail` it is the status of the rightmost failing command (POSIX.1-2024 XCU 2.9.2 table), which is 141 (128 + 13) in most shells, 397 in yash, 13 in macOS ksh93u+ 2012, and 269 in ksh93u+m 1.0.10 only when the writer actually dies of `SIGPIPE`.
+The lab uses `exec dd` inside the redirected producer subshell so yash can report the signal status of `dd` itself.
 ksh93u+m joins pipeline stages with sockets, so the writer often fails with `ECONNRESET` instead and exits 1: in the Debian image, `dd ... | head -c 10` under `pipefail` gave 269 once and 1 four times in five runs, and 269 every time under `set -o posix`, which switches it to `pipe(2)` (measured in the shell matrix, 2026-11); the lab asserts per-family values and accepts 269 or 1 for ksh93u+m.
 Under `set -e` that makes `producer | head -n 1` abort the script with a failure that is only the success of `head`; see [[SIGPIPE-and-EPIPE]] and [[errexit-Semantics-and-Exceptions]].
 

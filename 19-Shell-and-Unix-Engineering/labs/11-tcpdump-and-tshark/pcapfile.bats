@@ -3,10 +3,18 @@
 # The savefile layer: a pcap built by shell arithmetic and printf, and decoded again by hand.
 # Needs only od, printf, cut, tr and wc, no capture tool and no privileges.
 
+setup_file() {
+  load ../lib/lab
+  run_lab "$BATS_TEST_DIRNAME/mkpcap.sh" "$BATS_FILE_TMPDIR/t.pcap"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 setup() {
   load ../lib/lab
   LAB=$BATS_TEST_DIRNAME
   PCAP=$BATS_TEST_TMPDIR/t.pcap
+  FULL_PCAP=$BATS_FILE_TMPDIR/t.pcap
 }
 
 # build [SNAPLEN]: write the ten-frame savefile to $PCAP under the shell being tested.
@@ -17,16 +25,14 @@ build() {
 }
 
 @test "mkpcap writes 775 bytes that start with the little-endian classic file header" {
-  build
-  [ "$(wc -c <"$PCAP" | tr -d ' ')" -eq 775 ]
+  [ "$(wc -c <"$FULL_PCAP" | tr -d ' ')" -eq 775 ]
   # magic d4c3b2a1, version 2.4, zone 0, sigfigs 0, snaplen 262144, linktype 1
   want=d4c3b2a1"02000400""00000000""00000000""00000400""01000000"
-  [ "$(od -An -v -tx1 -N 24 "$PCAP" | tr -d " \n")" = "$want" ]
+  [ "$(od -An -v -tx1 -N 24 "$FULL_PCAP" | tr -d " \n")" = "$want" ]
 }
 
 @test "pcapinfo decodes the header and all ten records, with the real lengths" {
-  build
-  run_lab "$LAB/pcapinfo.sh" "$PCAP"
+  run_lab "$LAB/pcapinfo.sh" "$FULL_PCAP"
   [ "$status" -eq 0 ]
   expected='magic=d4c3b2a1 order=little resolution=micro version=2.4 snaplen=262144 linktype=1
 1 ts=1700000000.000000 caplen=42 len=42 ethertype=0806
@@ -74,8 +80,7 @@ packets=1 caplen_total=4 len_total=4" ]
 }
 
 @test "a savefile cut in the middle of a packet is refused with status 3" {
-  build
-  head -c 100 "$PCAP" >"$PCAP.cut"
+  head -c 100 "$FULL_PCAP" >"$PCAP.cut"
   run_lab "$LAB/pcapinfo.sh" "$PCAP.cut"
   [ "$status" -eq 3 ]
   [[ $output == *"packet 2 claims 58 bytes but the file ends first"* ]]

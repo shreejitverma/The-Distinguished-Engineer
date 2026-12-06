@@ -364,12 +364,17 @@ assert_deny_bypass() {
 # ---------------------------------------------------------------------------
 
 @test "brace expansion: {touch,pwned} is one inert-looking word that some shells run" {
-  run_lab_c 'echo {a,b}'
-  case $output in
-    "a b") expands=yes ;;
-    "{a,b}") expands=no ;;
-    *) false ;;
-  esac
+  # Native zsh can expand braces in an argument while treating them differently in command position.
+  # shellcheck disable=SC2016 # $1 belongs to the function in the shell under test
+  run_lab_c 'brace_probe() { printf "%s\n" "$1"; }; {brace_probe,probe_arg}'
+  if [ "$status" -eq 0 ]; then
+    [ "$output" = probe_arg ]
+    expands=yes
+  else
+    # The unexpanded word is looked up as one command name and is not found.
+    [ "$status" -eq 127 ]
+    expands=no
+  fi
   run_in_work '{touch,pwned}'
   if [ "$expands" = yes ]; then
     had_effect

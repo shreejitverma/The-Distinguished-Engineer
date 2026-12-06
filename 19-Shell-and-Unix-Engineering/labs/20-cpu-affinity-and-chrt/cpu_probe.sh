@@ -14,6 +14,12 @@
 set -u
 
 AWK=${AWK:-awk}
+# AWK is a command plus arguments.
+case ${ZSH_VERSION-} in
+  '') ;;
+  *) setopt SH_WORD_SPLIT ;;
+esac
+set -f
 
 usage() {
   echo "usage: cpu_probe.sh list2mask LIST | mask2list HEX" >&2

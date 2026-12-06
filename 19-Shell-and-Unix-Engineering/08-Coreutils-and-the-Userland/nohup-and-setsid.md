@@ -300,25 +300,22 @@ The Linux shell and util-linux cells were measured in the shell matrix images on
 ## Worked example
 
 The [lab](../labs/08-nohup-and-setsid/) compiles `hup_probe.c`, whose `pty-hangup` mode starts a command as the session leader of a fresh pseudo-terminal, copies its output, and closes the master side as soon as a marker line appears, which is exactly what a dropped `ssh` connection does to a login shell.
+The disposition and hangup tests start with default signal dispositions so an ignored `SIGHUP` from the caller cannot affect the result.
 The session leader is the shell under test running this mode of `nohup_lab.sh` (excerpt, byte-identical to the lab file):
 
 ```sh
   hangup-child)
-    # Session leader on the pty: three background sleeps, then wait for the hangup.
-    # The sleeps get /dev/null through the shell's own descriptors, not through a redirection
+    # Session leader on the pty: three background workers, then wait for the hangup.
+    # The workers get /dev/null through the shell's own descriptors, not through a redirection
     # on the async command: yash runs an async command that has a redirection in an extra
     # subshell, so $! would name that yash process instead of the sleep.
     exec 4>&1 5>&2 >/dev/null 2>&1
-    /bin/sleep 30 &
-    echo "$!" >plain.pid
-    nohup /bin/sleep 30 &
-    echo "$!" >nohup.pid
-    "$probe" newsession /bin/sleep 30 &
-    echo "$!" >newsession.pid
+    "$probe" hold plain.pid &
+    nohup "$probe" hold nohup.pid &
+    "$probe" newsession "$probe" hold newsession.pid &
     exec >&4 2>&5 4>&- 5>&-
     for name in plain nohup newsession; do
-      pid=$(/bin/cat "$name.pid")
-      wait_sleep "$pid" || exit 1
+      wait_ready "$name.pid" || exit 1
     done
     echo READY
     wait
@@ -326,11 +323,11 @@ The session leader is the shell under test running this mode of `nohup_lab.sh` (
     ;;
 ```
 
-The outer mode runs it on the pty, then checks which of the three sleeps survived (excerpt, byte-identical):
+The outer mode runs it on the pty, then checks which of the three workers survived (excerpt, byte-identical):
 
 ```sh
     # shellcheck disable=SC2086,SC2248 # LAB_SHELL is a command plus arguments
-    "$probe" pty-hangup READY 15 $shell "$0" hangup-child "$probe" "$dir"
+    "$probe" pty-hangup READY 15 $shell "$0" hangup-child "$probe" "$dir" || exit 1
     for name in plain nohup newsession; do
       pid=$(/bin/cat "$name.pid")
       if wait_gone "$pid"; then
@@ -342,10 +339,9 @@ The outer mode runs it on the pty, then checks which of the three sleeps survive
     done
 ```
 
-Waiting until each PID has exec'd `sleep` matters: before `nohup` reaches `execvp`, its `signal(SIGHUP, SIG_IGN)` may not have run yet, and a hangup in that window would kill it.
-The `exec` lines exist for yash: yash 2.58.1 runs an asynchronous command that carries a redirection, even `/bin/sleep 30 </dev/null &`, inside an extra yash subshell, so `$!` names that yash and never becomes `sleep`, while dash, bash, BusyBox ash, mksh, ksh93, posh and zsh (native and `--emulate sh`) exec the command in the forked child (measured in both matrix images, 2026-12-04, by reading `/proc/$!/comm`).
-Redirecting the shell's own descriptors first and starting the sleeps without a redirection gives every shell the same `$!`.
-Lab test 5 asserts this output, and it passed on a macOS 27.3 host under `/bin/sh` (bash 3.2) on 2026-11-15:
+Each worker records its own PID after its final exec, so all three are ready before the driver closes the terminal.
+The workers wait for a signal, with a backstop to retire any orphan if the test runner is killed.
+Yash uses an intermediate shell for an asynchronous command with an outer redirection, so the session leader sets up the shared descriptors before launching the workers.
 
 ```text
 READY

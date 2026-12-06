@@ -289,10 +289,10 @@ deny_mkdir() {
   dir=$2
   /bin/mkdir "$dir/control"
   "$probe" run-deny-mkdir /bin/mkdir "$dir/denied" 2>/dev/null
-  status=$?
+  rc=$?
   if [ -d "$dir/denied" ]; then denied=yes; else denied=no; fi
   if [ -d "$dir/control" ]; then control=yes; else control=no; fi
-  printf 'denied: status=%s dir_exists=%s control_exists=%s\n' "$status" "$denied" "$control"
+  printf 'denied: status=%s dir_exists=%s control_exists=%s\n' "$rc" "$denied" "$control"
 }
 ```
 

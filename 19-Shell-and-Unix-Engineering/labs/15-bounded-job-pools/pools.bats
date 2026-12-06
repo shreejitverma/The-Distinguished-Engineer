@@ -323,7 +323,7 @@ gone() {
 }
 
 @test "jobs-based counting is not portable: only bash and yash count a running job and drop a finished one" {
-  run_lab "${LABDIR}/jobs-count.sh"
+  run_lab "${LABDIR}/jobs-count.sh" "$BATS_TEST_TMPDIR"
   [ "${status}" -eq 0 ]
   case $(lab_shell_family) in
     bash | yash) [ "${output}" = "before rp=2 p=2 after rp=1 p=2" ] ;;

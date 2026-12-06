@@ -132,8 +132,6 @@ bash_echo_style() {
 }
 
 @test "the last command of a -c string replaces the shell in ash and forks in mksh" {
-  squote_supported || supported=no
-  supported=${supported-yes}
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'echo $$; /bin/sh -c "echo \$PPID"'
   [ "$status" -eq 0 ]
@@ -143,12 +141,18 @@ bash_echo_style() {
   else
     forked=no
   fi
-  # dash: the matrix measured a fork in Debian's 0.5.12 and an exec in Homebrew's 0.5.13.5; the shell has no
-  # version variable, so the build that lacks dollar-single-quote (0.5.12) stands for the forking one.
+  # dash: upstream source execs the last command of a -c string (Alpine 0.5.12, Apple, Homebrew
+  # 0.5.13 measured); only the Debian-patched 0.5.12 builds (Debian, Ubuntu) fork it.
   case $FAMILY in
     busybox | zsh | zsh-sh | yash | ksh93) want=no ;;
     mksh | posh) want=yes ;;
-    dash) if [ "$supported" = yes ]; then want=no; else want=yes; fi ;;
+    dash)
+      case $(lab_dash_lineage) in
+        debian-patch) want=yes ;;
+        upstream-old | upstream-new) want=no ;;
+        *) false ;;
+      esac
+      ;;
     bash)
       rc=0
       bash_execs_last || rc=$?

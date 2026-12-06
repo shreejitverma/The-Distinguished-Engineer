@@ -2,12 +2,16 @@
 # nohup and setsid: SIGHUP disposition, nohup.out, exit statuses, terminal hangup,
 # controlling terminals, and setsid(1)'s fork rule, under the shell under test.
 
+setup_file() {
+  "${CC:-cc}" -O2 -Wall -Wextra -pedantic "$BATS_TEST_DIRNAME/hup_probe.c" -o "$BATS_FILE_TMPDIR/hup_probe"
+  "${CC:-cc}" -O2 "$BATS_TEST_DIRNAME/../lib/detach.c" -o "$BATS_FILE_TMPDIR/detach"
+}
+
 setup() {
   load ../lib/lab
   LAB="$BATS_TEST_DIRNAME/nohup_lab.sh"
-  PROBE="$BATS_TEST_TMPDIR/hup_probe"
+  PROBE="$BATS_FILE_TMPDIR/hup_probe"
   WORK=$(mktemp -d "$BATS_TEST_TMPDIR/work.XXXXXX")
-  "${CC:-cc}" -O2 -Wall -Wextra -pedantic "$BATS_TEST_DIRNAME/hup_probe.c" -o "$PROBE"
 }
 
 teardown() {
@@ -17,6 +21,13 @@ teardown() {
     pid=$(cat "$f") || continue
     kill -KILL "$pid" 2>/dev/null || true
   done
+}
+
+# A direct bats run can inherit SIGHUP ignored, which a non-interactive shell may keep.
+run_with_default_signals() {
+  lab_shell_words
+  # shellcheck disable=SC2016 # the inner shell expands its own argv
+  run_lab_c 'exec "$@"' detached "$BATS_FILE_TMPDIR/detach" "${LAB_SHELL_WORDS[@]}" "$LAB" "$1" "$PROBE" "$WORK"
 }
 
 # nohup_flavor: the implementation behind nohup: gnu, uutils, busybox, bsd, or unknown.
@@ -66,7 +77,7 @@ setsid_flavor() {
 }
 
 @test "nohup execs the utility with SIGHUP ignored and leaves non-terminal output alone" {
-  run_lab "$LAB" hup-disposition "$PROBE" "$WORK"
+  run_with_default_signals hup-disposition
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "plain: SIGHUP=default" ]
   [ "${lines[1]}" = "nohup: SIGHUP=ignored" ]
@@ -117,7 +128,7 @@ setsid_flavor() {
 }
 
 @test "a terminal hangup kills a plain background job but not one under nohup or in a new session" {
-  run_lab "$LAB" hangup "$PROBE" "$WORK"
+  run_with_default_signals hangup
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "READY" ]
   [ "${lines[1]}" = "hangup-sent" ]
@@ -125,7 +136,7 @@ setsid_flavor() {
   # Linux signals the saved foreground group at the leader's exit whatever is still open.
   # XNU signals it only while the session keeps its terminal vnode: proc_exit closes the
   # leader's descriptors first, and the last close of the terminal clears the vnode.
-  # The sleeps keep the terminal open through the saved fds 4 and 5 unless the shell closes
+  # The workers keep the terminal open through the saved fds 4 and 5 unless the shell closes
   # descriptors that exec opened above 2 before running a program, as ksh93 and mksh do.
   local kernel inherited
   kernel=$(uname -s)

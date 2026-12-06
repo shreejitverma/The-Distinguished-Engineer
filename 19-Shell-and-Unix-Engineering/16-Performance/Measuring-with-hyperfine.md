@@ -282,11 +282,10 @@ $ bench.sh correct 0.002 0.005
 ```
 
 The lifecycle test logs one letter per step and asserts the string `S P C K P C K P C K P C K P C K Z` for `--warmup 2 --runs 3`; hyperfine 2.0.0 gave the same string on the same arguments.
-The first-run test uses a marker file so a cold execution sleeps for one second.
-Subsequent hot runs after iteration zero sleep for 0.1 s to give the first-outlier check a margin against millisecond-scale startup jitter.
+The first-run test uses a marker file and supplies a fixed sample of 1.0 s for a cold run and 0.1 s for a warm run.
 With no warmup the model reports `first_outlier=yes`.
-With `--warmup 1` it reports `no` and a maximum under 0.5 s.
-With `--prepare 'rm -f MARKER'` every run is cold and the minimum stays above 0.9 s.
+With `--warmup 1` it reports `no` and a maximum of 0.1 s.
+With `--prepare` clearing the marker, every sample is 1.0 s.
 
 Timing lines are not asserted exactly because they depend on the host.
 One captured run of the model (bash 5.3.15 as the shell, five runs of `/bin/sleep 0.2`), to show the shape:

@@ -158,15 +158,18 @@ expect_one_failure() {
   [ "$(leftovers)" -eq 0 ]
 }
 
-@test "a trapped signal exits 128+N, runs the EXIT cleanup, and stops do_work" {
+@test "a trapped signal exits 128+N, cleans up, and stops do_work" {
   local pair sig want
+  local detach="$BATS_TEST_TMPDIR/detach"
+  "${CC:-cc}" -O2 -o "$detach" "$LAB/../lib/detach.c"
+  lab_shell_words
   for pair in HUP:129 INT:130 TERM:143; do
     sig=${pair%%:*}
     want=${pair##*:}
     body '  [ -d "$workdir" ] || die "no work directory"' "  kill -$sig \"\$\$\"" '  printf "unreachable\n"'
     rm -f "sig-$sig"
     gen "sig-$sig" body
-    run_lab "sig-$sig"
+    run_lab_c 'exec "$@"' detached "$detach" "${LAB_SHELL_WORDS[@]}" "sig-$sig"
     [ "$status" -eq "$want" ]
     [[ $output != *unreachable* ]]
     [ "$(leftovers)" -eq 0 ]

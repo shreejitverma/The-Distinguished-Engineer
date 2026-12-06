@@ -259,34 +259,46 @@ num_cmp() {
 
 @test "an unwarmed first run is the outlier, a warmup removes it, and prepare keeps every run cold" {
   export WARM_MARKER="$BATS_TEST_TMPDIR/marker"
-  # Give the later hot runs a small fixed cost so startup jitter cannot make run zero
-  # look like a positive outlier after warmup. Every cold run still sleeps one second.
-  cmd='if [ ! -e "$WARM_MARKER" ]; then
-    /bin/sleep 1
-    : >"$WARM_MARKER"
-  elif [ "$HYPERFINE_ITERATION" != 0 ]; then
-    /bin/sleep 0.1
-  fi'
-  bench run --harness "$H" --shell "${LAB_SHELL:-sh}" --runs 4 -- "$cmd"
+  # Exercise the bench lifecycle with a harness that reports a fixed cost from the command.
+  harness="$BATS_TEST_TMPDIR/fixed-harness"
+  cmd="$BATS_TEST_TMPDIR/marker-command"
+  cat >"$harness" <<'EOF'
+#!/bin/sh
+[ "$1" = run ] && [ "$2" = -i ] && [ "$4" = -- ] || exit 2
+shift 4
+cost=$("$@") || exit 2
+printf 'wall_ns=%s exit=0 sig=0\n' "$cost"
+EOF
+  cat >"$cmd" <<'EOF'
+#!/bin/sh
+if [ -e "$WARM_MARKER" ]; then
+  printf '%s\n' 100000000
+else
+  : >"$WARM_MARKER" || exit 2
+  printf '%s\n' 1000000000
+fi
+EOF
+  chmod +x "$harness" "$cmd"
+  bench run --harness "$harness" --runs 4 -- "$cmd"
   [ "$status" -eq 0 ]
   first_outlier=$(kv "$output" first_outlier)
   [ "$first_outlier" = yes ]
   max_time=$(kv "$output" max)
-  num_cmp "$max_time" ge 0.9
+  [ "$max_time" = 1.000000 ]
 
   rm -f "$WARM_MARKER"
-  bench run --harness "$H" --shell "${LAB_SHELL:-sh}" --warmup 1 --runs 4 -- "$cmd"
+  bench run --harness "$harness" --warmup 1 --runs 4 -- "$cmd"
   [ "$status" -eq 0 ]
   first_outlier=$(kv "$output" first_outlier)
   [ "$first_outlier" = no ]
   max_time=$(kv "$output" max)
-  num_cmp "$max_time" lt 0.5
+  [ "$max_time" = 0.100000 ]
 
   rm -f "$WARM_MARKER"
-  bench run --harness "$H" --shell "${LAB_SHELL:-sh}" --runs 3 --prepare "rm -f \"$WARM_MARKER\"" -- "$cmd"
+  bench run --harness "$harness" --runs 3 --prepare 'rm -f "$WARM_MARKER"' -- "$cmd"
   [ "$status" -eq 0 ]
   min_time=$(kv "$output" min)
-  num_cmp "$min_time" ge 0.9
+  [ "$min_time" = 1.000000 ]
 }
 
 @test "shell calibration: the empty-shell mean is subtracted from every run" {
