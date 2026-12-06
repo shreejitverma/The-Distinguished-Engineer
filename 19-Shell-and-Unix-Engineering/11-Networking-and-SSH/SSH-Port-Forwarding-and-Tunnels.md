@@ -149,6 +149,11 @@ The string `0.0.0.0` is special only for a compatibility flag `SSH_OLD_FORWARD_A
 3. The server refuses the request if remote forwarding is disallowed, the key forbids it, `DisableForwarding` is set, or the request has port 0 with want-reply false `(serverloop.c, server_input_global_request)`.
 4. Otherwise `channel_setup_remote_fwd_listener` first applies `PermitListen` and the key's `permitlisten`, then binds as above.
 5. With port 0, the server allocates one port and reuses it for every address family, and replies `SSH_MSG_REQUEST_SUCCESS` with that port as a `uint32` (RFC 4254 7.1).
+   The kernel picks the number on the first address that binds (`::1` for loopback here, on macOS and in the matrix images), and sshd then binds that same number on the other family `(channels.c, channel_setup_fwd_listener_tcpip)`.
+   The number is guaranteed free only on the first family: if any socket already holds it on `127.0.0.1`, that bind fails, sshd only logs `bind [127.0.0.1]:PORT: Address in use`, and the client is still told the port.
+   On Linux a `::1` allocation ignores IPv4 use (with 2000 IPv4 loopback ports held, 259 of 2000 `::1` allocations were taken on `127.0.0.1`), and even a `TIME_WAIT` on `127.0.0.1:PORT` blocks sshd's `SO_REUSEADDR` bind; macOS avoided the IPv4 ports in 500 of 500 allocations.
+   The lab hit this without any load: 2 of about 200 probes of `127.0.0.1` were refused, with nothing listening on the port and sshd's log showing the failed bind; each target the lab starts closes first and so leaves such a `TIME_WAIT` on its own port.
+   The lab therefore probes the address sshd allocated on, read from the last `Local forwarding listening on ADDR port 0.` line before `Allocated listen port` in sshd's log.
 6. The client prints `Allocated port N for remote forward to HOST:PORT` at INFO level and patches its own permission entry with the allocated port so the later `forwarded-tcpip` opens match.
 7. On each remote connection the server sends `forwarded-tcpip` carrying the address that was connected, the port, and the originator; the client looks up its recorded forward and connects to the destination.
 
@@ -455,6 +460,7 @@ The lab needs `sshd`, `ssh-keygen`, and a C compiler on the machine, and fails l
   Use `ChannelTimeout` to close idle forwards.
 - Host keys still matter: the lab uses `StrictHostKeyChecking=no` and `UserKnownHostsFile=/dev/null` only because it talks to a throwaway local `sshd`; a production script must pin host keys, because a man-in-the-middle on a forward sees plaintext inside the tunnel.
 - Pick ports without a race: the lab picks a free port and then binds it, which can lose a race, so production code should ask the kernel (`-R 0`, a Unix socket, or a port-0 listener it controls) and read the result.
+  With `-R 0` and no bind address the port is reserved only on the first loopback family, so bind the forward to one family (`-R 127.0.0.1:0:...`) when clients will connect to `127.0.0.1`.
 - Supervise, do not trust: wrap the tunnel in a supervisor that restarts with backoff, bound every wait, and tear down with `ssh -O exit` on a control socket so no orphaned `ssh` remains (the lab kills only the PIDs it started and asserts the exit status).
 - Compression off, `Tunnel` off, and agent forwarding off are the safe defaults; none of them is needed for a plain port forward.
 
