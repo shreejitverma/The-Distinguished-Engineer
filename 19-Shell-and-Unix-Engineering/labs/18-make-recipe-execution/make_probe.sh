@@ -295,9 +295,17 @@ EOF
     printf 'target-after=%s\n' "$state"
     ;;
   argmax)
+    arg_max=$(getconf ARG_MAX)
     case $variant in
       small) n=100000 ;;
-      big) n=3000000 ;;
+      big)
+        # Exceed ARG_MAX so execve fails with E2BIG even when make splits arguments past
+        # MAX_ARG_STRLEN (Debian's 0005-Fix-large-command-line-on-POSIX-systems.patch)
+        # and on runners with a 16 MiB stack (4 MiB ARG_MAX), capped above Linux's 6 MiB limit.
+        n=$((arg_max + 262144))
+        [ "$n" -ge 3000000 ] || n=3000000
+        [ "$n" -le 6553600 ] || n=6553600
+        ;;
       *) bad_variant ;;
     esac
     head -c "$n" /dev/zero >zeros
@@ -308,7 +316,6 @@ EOF
     } >Makefile
     rm -f zeros
     run_make
-    arg_max=$(getconf ARG_MAX)
     printf 'arg_max=%s\n' "$arg_max"
     ;;
   *)

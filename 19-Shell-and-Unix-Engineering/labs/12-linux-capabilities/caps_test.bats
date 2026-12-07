@@ -403,6 +403,14 @@ line_is() {
     line_is 'exec_eff_equals_bnd=yes'
     line_is 'exec_eff_equals_prm=yes'
     [[ $output =~ exec_inh=0000000000000000\ exec_bnd=[0-9a-f]{16}\ exec_amb=0000000000000000 ]]
+  elif [[ $output =~ userns=partial\ step=(setgroups|gid_map|uid_map)\ errno=(EPERM|EACCES) ]]; then
+    # AppArmor's unprivileged_userns profile (Ubuntu 24.04) allows unshare(CLONE_NEWUSER)
+    # and grants the full capability mask inside it, then denies uid/gid mapping.
+    [[ $output =~ unshared_eff=([0-9a-f]{16})\ unshared_prm=([0-9a-f]{16})\ unshared_inh=([0-9a-f]{16}) ]]
+    [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]
+    [ "${BASH_REMATCH[3]}" = 0000000000000000 ]
+    [ "${BASH_REMATCH[1]}" != 0000000000000000 ]
+    line_is 'child_exit=1'
   else
     [[ $output =~ userns=denied\ errno=(EPERM|EINVAL|ENOSPC|EACCES) ]]
     line_is 'child_exit=0'

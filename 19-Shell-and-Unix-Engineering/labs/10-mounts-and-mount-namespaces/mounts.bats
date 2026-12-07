@@ -151,9 +151,9 @@ setup() {
         "failed_at="*" errno="*" parent_sees=no")
           [ "$status" -eq 3 ]
           case $output in
-            failed_at=unshare\ errno=EPERM* | failed_at=unshare\ errno=ENOSPC* | failed_at=unshare\ errno=EUSERS*) ;;
-            failed_at=uid_map\ errno=EPERM* | failed_at=setgroups\ errno=EPERM* | failed_at=gid_map\ errno=EPERM*) ;;
-            failed_at=make-rprivate\ errno=EPERM* | failed_at=mount\ errno=EPERM* | failed_at=mount\ errno=EACCES*) ;;
+            failed_at=unshare\ errno=EPERM* | failed_at=unshare\ errno=EACCES* | failed_at=unshare\ errno=ENOSPC* | failed_at=unshare\ errno=EUSERS*) ;;
+            failed_at=uid_map\ errno=EPERM* | failed_at=uid_map\ errno=EACCES* | failed_at=setgroups\ errno=EPERM* | failed_at=setgroups\ errno=EACCES* | failed_at=gid_map\ errno=EPERM* | failed_at=gid_map\ errno=EACCES*) ;;
+            failed_at=make-rprivate\ errno=EPERM* | failed_at=make-rprivate\ errno=EACCES* | failed_at=mount\ errno=EPERM* | failed_at=mount\ errno=EACCES*) ;;
             *) false ;;
           esac
           ;;

@@ -295,7 +295,7 @@ make_apple() {
   run_lab "$PROBE" argmax "$W/b" "" big
   [ "$status" -eq 0 ]
   [[ $output == *"/bin/sh: Argument list too long"* ]]
-  [[ $output != *"line-ran-3000000"* ]]
+  [[ $output != *"line-ran-"* ]]
   [[ $output == *"status=2"* ]]
   if make_apple; then
     # Measured with Apple's /usr/bin/make 3.81: Error 1 where the other makes measured say Error 127.

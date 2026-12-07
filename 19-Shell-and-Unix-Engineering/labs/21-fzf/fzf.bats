@@ -1,10 +1,15 @@
 #!/usr/bin/env bats
 # Tests for fzf: filter-mode semantics, option sources, and the bash key-binding script it generates.
 
+setup_file() {
+  "${CC:-cc}" -Wall -Wextra -Werror -o "${BATS_FILE_TMPDIR}/ctty" "${BATS_TEST_DIRNAME}/ctty.c"
+}
+
 setup() {
   load ../lib/lab
   PROBE="${BATS_TEST_DIRNAME}/fzf-probe.sh"
   HARNESS="${BATS_TEST_DIRNAME}/history-harness.sh"
+  CTTY="${BATS_FILE_TMPDIR}/ctty"
 }
 
 # has_line TEXT: fail unless TEXT is exactly one line of the last `run` output.
@@ -120,7 +125,11 @@ fixed_history_script() {
 }
 
 @test "select-1 and exit-0 finish before any interface exists" {
-  run_lab "${PROBE}"
+  # Without --filter, fzf opens /dev/tty inside NewTerminal before deferring UI startup.
+  # Give the probe a controlling terminal with no keyboard input so it works in detached containers.
+  lab_shell_words
+  run "${CTTY}" "${LAB_SHELL_WORDS[@]}" "${PROBE}"
+  [ "${status}" -eq 0 ]
   has_line 'select1=abc'
   has_line 'exit0_status=1'
 }

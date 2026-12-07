@@ -51,11 +51,19 @@ setup() {
       ;;
     ksh93)
       case $(lab_shell_version) in
-        # ksh93u+m carries an integer overflow into long double arithmetic, which holds 2^63 exactly
-        *93u+m*) [ "$output" = "9223372036854775808" ] ;;
+        *93u+m*)
+          # ksh93u+m carries integer overflow into long double; formatting depends on LDBL_DIG
+          # (33 digits / binary128 on aarch64 -> integer string; 18 digits / 80-bit on x86_64 -> scientific).
+          case $(uname -m) in
+            x86_64) [ "$output" = "9.22337203685477581e+18" ] ;;
+            aarch64) [ "$output" = "9223372036854775808" ] ;;
+            *) false ;;
+          esac
+          ;;
         *)
           [ -n "$output" ] # ksh93u+ 2012 saturates
           [ "$output" != "9223372036854775808" ]
+          [ "$output" != "9.22337203685477581e+18" ]
           ;;
       esac
       ;;

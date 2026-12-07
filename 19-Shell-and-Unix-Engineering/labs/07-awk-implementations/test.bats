@@ -60,8 +60,9 @@ mawk_arc4random() {
   [[ $info == *"random-funcs:"*arc4random* ]]
 }
 
-@test "rand() without srand() repeats in gawk, the one true awk, BusyBox, and Debian 13 mawk 20250131; other mawk builds seed from the clock or cannot be seeded" {
-  local a flavor date
+@test "rand() without srand() repeats in gawk, the one true awk, BusyBox, and arm64 Debian 13 mawk 20250131; other mawk builds seed from the clock or cannot be seeded" {
+  local a flavor date arch
+  arch=$(uname -m)
   for a in "${AWKS[@]}"; do
     # shellcheck disable=SC2086,SC2248 # split a multi-word command such as "busybox awk"
     flavor=$(lab_awk_flavor $a)
@@ -77,8 +78,8 @@ mawk_arc4random() {
         if mawk_arc4random $a; then
           # arc4random ignores the seed, so even srand(1) does not repeat (Ubuntu 24.04, CI host).
           [ "$output" = "seed: default=differs seeded=differs" ]
-        elif [ "$date" = 20250131 ]; then
-          # Debian 13's build: the documented clock seed did not take effect (shell matrix).
+        elif [ "$date" = 20250131 ] && { [ "$arch" = aarch64 ] || [ "$arch" = arm64 ]; }; then
+          # Debian 13 arm64 build: double-to-unsigned clock-seed conversion saturates to UINT_MAX (fixed in 20260129).
           [ "$output" = "seed: default=same seeded=same" ]
         else
           [ "$output" = "seed: default=differs seeded=same" ] # mawk(1): seeded from the clock

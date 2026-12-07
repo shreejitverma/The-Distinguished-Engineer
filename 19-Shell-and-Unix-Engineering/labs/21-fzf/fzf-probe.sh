@@ -95,7 +95,7 @@ fi
 printf 'env_unterminated_cli_status=%s\n' "${dropped_status}"
 printf 'env_unterminated_cli_output=%s\n' "${dropped}"
 
-# 8. --select-1 and --exit-0 decide before any UI exists, so they work with no terminal.
+# 8. --select-1 and --exit-0 open /dev/tty in NewTerminal, then decide before starting any UI.
 r=$(printf 'abc\nabd\n' | fzf -q abc -1 -0)
 show select1 "${r}"
 printf 'abc\nabd\n' | fzf -q zzz -0 >/dev/null

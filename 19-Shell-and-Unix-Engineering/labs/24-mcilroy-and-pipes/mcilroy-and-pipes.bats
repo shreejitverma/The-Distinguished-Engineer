@@ -191,11 +191,15 @@ pipe_kind() {
     run_lab_c 'yes | head -c 1 >/dev/null; echo $?'
     [ "${output}" = 0 ]
   elif [ "${PIPE_KIND}" = socket ]; then
-    # head -c 1 reads one byte and leaves the rest of the first write unread, so closing the socket
-    # resets the connection: yes gets ECONNRESET, not SIGPIPE, and exits 1 with a message.
+    # Over a socketpair, yes gets ECONNRESET (exit 1 with diagnostic) if head closes with unread
+    # bytes before yes enters write(2), or SIGPIPE (256 + 13 = 269) if yes is already inside
+    # write(2) when the peer shuts down.
     run_lab_c 'set -o pipefail; yes | head -c 1 >/dev/null; echo $?'
     [ "${status}" -eq 0 ]
-    [ "${output}" = $'yes: standard output: Connection reset by peer\n1' ]
+    case ${output} in
+      $'yes: standard output: Connection reset by peer\n1' | 269) ;;
+      *) false ;;
+    esac
     # A death by SIGPIPE itself is still encoded as 256 + 13 there.
     run_lab_c '/bin/sh -c "kill -s PIPE \$\$"; echo $?'
     [ "${output}" = 269 ]
