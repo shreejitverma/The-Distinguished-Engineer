@@ -78,11 +78,18 @@ make_awkward_dir() {
 @test "pipefail, where the shell has it, surfaces the upstream status; otherwise it is absent" {
   run_lab "$LAB/exitcodes.sh" pipefail
   [ "$status" -eq 0 ]
-  got=$output
-  if run_lab_c 'set -o pipefail'; then
-    [ "$got" = "supported 3" ]
+  # Predict support from the shell's identity rather than asking the shell, so a probe that
+  # wrongly fails or succeeds cannot pass the test.
+  case $(lab_shell_family) in
+    bash | zsh | zsh-sh | ksh93 | mksh | yash | busybox) want=yes ;;
+    posh) want=no ;;
+    dash) want=$(lab_dash_pipefail) ;;
+    *) false ;;
+  esac
+  if [ "$want" = yes ]; then
+    [ "$output" = "supported 3" ]
   else
-    [ "$got" = unsupported ]
+    [ "$output" = unsupported ]
   fi
 }
 

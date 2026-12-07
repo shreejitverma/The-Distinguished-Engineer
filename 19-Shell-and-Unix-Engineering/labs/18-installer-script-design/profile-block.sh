@@ -62,8 +62,8 @@ do_remove() {
     { print }
     END { if (inb) exit 3 }
   ' "$file" >"$tmp"
-  status=$?
-  if [ "$status" -ne 0 ]; then
+  awk_status=$? # not "status": native zsh keeps that name as a read-only alias of $?
+  if [ "$awk_status" -ne 0 ]; then
     rm -f "$tmp"
     fail "block $2 has no end marker in $file; edit it by hand" 1
   fi

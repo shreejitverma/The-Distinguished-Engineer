@@ -37,24 +37,28 @@ interactive_flags() {
 # --- The terminal: what the kernel does with the Enter key before any shell sees it ---
 
 @test "Enter is a CR on the wire; with ICRNL the line discipline turns it into NL and completes the line" {
+  # shellcheck disable=SC2016 # expansion belongs to the shell under test
   run_lab_c 'exec "$0" line icrnl' "$PTY_ENTER"
   [ "$status" -eq 0 ]
   [ "$output" = 'readable_before_enter=0 readable_after_enter=1 bytes=3 data=ls\n echo=ls\r\n' ]
 }
 
 @test "without ICRNL a typed CR does not complete the line, but a bare NL does" {
+  # shellcheck disable=SC2016 # expansion belongs to the shell under test
   run_lab_c 'exec "$0" line no-icrnl' "$PTY_ENTER"
   [ "$status" -eq 0 ]
   [ "$output" = 'readable_after_cr=0 readable_after_nl=1 bytes=4 data=ls\r\n' ]
 }
 
 @test "a canonical read(2) returns exactly one line even when two are queued and the buffer is large" {
+  # shellcheck disable=SC2016 # expansion belongs to the shell under test
   run_lab_c 'exec "$0" line two-lines' "$PTY_ENTER"
   [ "$status" -eq 0 ]
   [ "$output" = 'first_bytes=2 first=a\n second_bytes=2 second=b\n' ]
 }
 
 @test "Ctrl-D delivers the partial line without a newline, and at the start of a line it is end of file" {
+  # shellcheck disable=SC2016 # expansion belongs to the shell under test
   run_lab_c 'exec "$0" line eof' "$PTY_ENTER"
   [ "$status" -eq 0 ]
   [ "$output" = 'partial_bytes=1 partial=x then_bytes=0' ]
@@ -63,9 +67,11 @@ interactive_flags() {
 # --- The shell reads a line: nothing runs before Enter ---
 
 @test "the read builtin blocks until Enter and then returns the line" {
+  # shellcheck disable=SC2016 # expansion belongs to the shell under test
   pty_shell 'hi' -c 'read x; echo got:$x'
   [ "$status" -eq 0 ]
   [[ $output != *'got:'* ]]
+  # shellcheck disable=SC2016 # expansion belongs to the shell under test
   pty_shell 'hi\r' -c 'read x; echo got:$x'
   [ "$status" -eq 0 ]
   [[ $output == *'got:hi\r\n'* ]]
@@ -73,6 +79,7 @@ interactive_flags() {
 
 @test "an interactive shell runs a line only after Enter and then exits on the typed exit" {
   interactive_flags
+  # shellcheck disable=SC2016 # expansion belongs to the shell under test
   pty_shell 'echo $((6*7))\rexit\r' "${INTERACTIVE[@]}"
   [ "$status" -eq 0 ]
   [[ $output == *'42\r\n'* ]]

@@ -15,7 +15,7 @@ case $0 in
   */*) tool_dir=${0%/*} ;;
   *) tool_dir=. ;;
 esac
-# shellcheck source=cpulist.sh
+# shellcheck source=SCRIPTDIR/cpulist.sh
 . "$tool_dir/cpulist.sh"
 
 AWK=${AWK:-awk}
@@ -110,6 +110,7 @@ hk_get() {
     domain) HV=$HK_DOMAIN ;;
     managed_irq) HV=$HK_MIRQ ;;
     nohz) HV=$HK_NOISE ;;
+    *) ;;
   esac
 }
 
@@ -118,6 +119,7 @@ hk_put() {
     domain) HK_DOMAIN=$2 ;;
     managed_irq) HK_MIRQ=$2 ;;
     nohz) HK_NOISE=$2 ;;
+    *) ;;
   esac
 }
 
@@ -147,6 +149,7 @@ cmdline_list() {
       info "$1: CPU list '$2' uses the N or used/group syntax, which this tool does not model"
       return 1
       ;;
+    *) ;;
   esac
   if cpu_parse "$2"; then
     CL=$(cpu_fmt)
@@ -184,6 +187,7 @@ parse_isolcpus() {
         pi_s=${pi_s#managed_irq,}
         continue
         ;;
+      *) ;;
     esac
     pi_flag=${pi_s%%,*}
     case $pi_flag in
@@ -191,6 +195,7 @@ parse_isolcpus() {
         warn "isolcpus: invalid flag $pi_flag, the whole parameter is ignored"
         return 1
         ;;
+      *) ;;
     esac
     info "isolcpus: skipped unknown flag $pi_flag"
     case $pi_s in
@@ -239,6 +244,7 @@ parse_cmdline() {
           IRQAFF=$CL
         fi
         ;;
+      *) ;;
     esac
   done
 }
@@ -461,6 +467,7 @@ scan() {
           printf 'failed irq %s %s\n' "$sc_n" "$sc_name"
         fi
         ;;
+      *) ;;
     esac
   done <<EOF
 $sc_list
@@ -477,6 +484,7 @@ EOF
       printf 'apply: wrote=%s failed=%s stuck=%s\n' "$sc_wrote" "$sc_failed" "$sc_stuck"
       [ "$sc_failed" -eq 0 ]
       ;;
+    *) ;;
   esac
 }
 

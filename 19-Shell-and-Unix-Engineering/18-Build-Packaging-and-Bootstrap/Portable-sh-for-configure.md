@@ -38,7 +38,7 @@ Part of [Build, Packaging, and Bootstrap](README.md) in [Shell and Unix Engineer
 
 - Mechanism: the script starts under `#! /bin/sh`, runs a sanitizing prologue (enter POSIX mode, reset `IFS`, scrub the environment), probes the running shell for functions, `$(...)` command substitution, and `test -x`, and if a probe fails it searches for a better shell and `exec`s itself under it with `CONFIG_SHELL` exported.
 - Rule: write the body in the subset the Autoconf manual documents (`printf '%s\n'` instead of `echo`, `case` instead of `[[`, `.` with a slash, no `local`, which POSIX omits), and treat the prologue, not the body, as the place where per-shell differences are absorbed.
-- Trap: the sanitizing steps are themselves shell-dependent and change behavior (bash 3.2 in POSIX mode turns `echo` into the XSI form, native zsh needs `emulate sh` before `$x` splits, and `CDPATH` makes `cd` print), so a script that skips them works on the author's shell and fails on someone else's.
+- Trap: the sanitizing steps are themselves shell-dependent and change behavior (macOS `/bin/bash` 3.2 in POSIX mode turns `echo` into the XSI form, native zsh needs `emulate sh` before `$x` splits, and `CDPATH` makes `cd` print), so a script that skips them works on the author's shell and fails on someone else's.
 - Portability fact: as of Autoconf 2.70 (2020-12-08) the floor is "functions, `$(...)`, and `printf`", not 1977 Bourne; the 2026 manual still refuses `source`, `echo` options, brace expansion, and two-digit file descriptors, and the lab shows dash rejecting `==` in `test`.
 - When not to use it: when the script needs data structures, parsing, or more than a few hundred lines of logic, or when every target runs a known `bash`; then write Python or a compiled tool, or ship a fixed interpreter, instead of hand-polishing a lowest common denominator.
 
@@ -217,7 +217,7 @@ Beyond the table, five rules recur in the manual's builtin catalogue:
 | Signals and conditions trapped by `configure` | 0 (exit), 1, 2, 13, 15 | `lib/autoconf/general.m4` |
 | `test` argument count with defined behavior | 0 through 4; 5 or more unspecified | `(POSIX.1-2024 XCU test)` |
 | Fields in the `PATH` walk of `a::b:` | 3 in bash 5.3, bash 3.2, dash 0.5.13.5, ksh93u+ 2012-08-01, and (shell matrix) mksh, yash, posh 0.14.1, BusyBox ash 1.37.0, ksh93u+m 1.0.10; 4 in zsh 5.9.2 native and `--emulate sh` | lab `path-walk`, measured here; shell matrix (as of 2026-11) |
-| `echo '\n'` and `echo -n x` after the prologue (escape, option) | (literal, honored) in bash 5.3, zsh, and ksh93u+; (interpreted, honored) in dash 0.5.13.5; (interpreted, printed) in bash 3.2.57 | lab `echo-class`, measured here |
+| `echo '\n'` and `echo -n x` after the prologue (escape, option) | (literal, honored) in bash 5.3, zsh, and ksh93u+, and (matrix) upstream bash 3.2.57, mksh, BusyBox ash 1.37.0, and ksh93u+m 1.0.10; (interpreted, honored) in dash 0.5.13.5 and (matrix) posh 0.14.1; (interpreted, printed) in macOS `/bin/bash` 3.2.57 and (matrix) yash 2.58.1 | lab `echo-class`, measured here and in the shell matrix (2026-12-03) |
 | Highest portable file descriptor | 9 | lab `exec 10>&-`; Autoconf manual, File Descriptors |
 | Here-document buffer boundary that broke `${var}` in ksh93 M-12/28/93d descendants | 1024 or 4096 bytes; fixed in ksh93g (1998-04-30) | Autoconf manual, Here-Documents |
 | `sed` limits recorded in the manual | some 4000-byte buffers; HP-UX 99 commands and 48 labels; Solaris 10 `/usr/ucb/sed` about 6000 bytes of commands | Autoconf manual, `sed` (legacy systems, undated) |
@@ -238,14 +238,16 @@ Host for "lab" cells: macOS 27.3 arm64 with bash 5.3.15, macOS `/bin/bash` 3.2.5
 | zsh `--emulate sh` | reset (lab) | ok (lab) | 4 (lab) | no (lab) |
 | dash | reset (lab; `var.c`) | ok (lab) | 3 (lab) | no, status 2 (lab) |
 | ksh93 | reset (lab, 93u+) | ok (lab, 93u+) | 3 (lab, 93u+) | no (lab, 93u+) |
-| mksh | reset (matrix) | ok (matrix) | 3 (matrix) | - |
-| yash | reset (matrix) | ok (matrix) | 3 (matrix) | - |
-| posh | inherited (matrix) | aborts (matrix) | 3 (matrix) | - |
-| BusyBox ash | reset (matrix) | ok (matrix) | 3 (matrix) | - |
+| mksh | reset (matrix) | ok (matrix) | 3 (matrix) | no (matrix) |
+| yash | reset (matrix) | ok (matrix) | 3 (matrix) | no (matrix) |
+| posh | inherited (matrix) | aborts the expanding shell (matrix) | 3 (matrix) | no (matrix) |
+| BusyBox ash | reset (matrix) | ok (matrix) | 3 (matrix) | yes in the Alpine build, no in the Debian build, both 1.37.0 (matrix) |
 
 The second table holds language constructs the manual warns about; each row is a lab test with per-family arms.
 For mksh, yash, posh, and BusyBox ash the lab arms assert the values in that column, which were measured in the shell matrix (Alpine mksh, yash, and BusyBox ash 1.37.0; Debian posh 0.14.1 and mksh) (as of 2026-11).
-The `echo-class` mode and the bare `.` lookup were not measured for those four, so their lab arms accept a closed set of known outcomes and the notes make no per-shell claim for them.
+The `echo-class` mode and the bare `.` lookup were measured for those four in the shell matrix on 2026-12-03, and the lab arms assert exactly those values.
+Upstream bash 3.2.57 (the Alpine image's `bash-3.2`) keeps the bash `echo` in POSIX mode; the XSI `echo` is a property of Apple's `/bin/bash` build, so the bash 3.2.57 arm branches on `uname -s`.
+The two BusyBox ash 1.37.0 builds differ on the bare `.`: Alpine's falls back to the current directory after `PATH`, as bash 3.2 does, and Debian's fails, so that arm branches on `/etc/alpine-release`.
 
 | Construct | bash 5.3 | macOS bash 3.2 | zsh native | zsh `--emulate sh` | dash | ksh93u+ | mksh, yash, posh, BusyBox ash |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -377,8 +379,8 @@ s=<-e> exact=yes
 ```
 
 Verification state: the author ran the 23 tests under bash 5.3.15, `/bin/bash` 3.2.57, `/bin/sh` (bash 3.2.57), dash 0.5.13.5, zsh 5.9.2 native, zsh `--emulate sh`, and `/bin/ksh` (ksh93u+ 2012-08-01); all passed.
-The suite itself was not run under mksh, yash, posh, BusyBox ash, or ksh93u+m; the `IFS`, `set -u`, PATH walk, and construct values shown for those shells come from single commands run in the shell matrix, so the lab's own arms for them, which assert exactly those values, are still unproven.
-The ksh93u+m arms for `source`, `echo`, and `cd ./sub` with `CDPATH` were not measured, and the note claims nothing for ksh93u+m beyond the descriptor 10 row.
+On 2026-12-03 all 23 passed under every shell of both matrix images: Alpine BusyBox ash, bash 3.2.57, 4.4.23, 5.1.16, 5.2.37, and 5.3.20, dash, mksh, yash, zsh native and `--emulate sh`; Debian dash, bash 5.2.37, posh, ksh93u+m 1.0.10, mksh, BusyBox ash, zsh native and `--emulate sh`.
+That run also pinned the ksh93u+m arms: `source=0`, (literal, honored) for `echo`, and `cd sub` taking and printing the `CDPATH` directory while `cd ./sub` stays local.
 
 ## Pitfalls
 
@@ -396,7 +398,7 @@ The ksh93u+m arms for `source`, `echo`, and `cd ./sub` with `CDPATH` were not me
 > [!warning] `echo` after the prologue still varies
 > Trigger: `echo "$x"`, `echo -n`, or `echo -e`, with the prologue assumed to have fixed it.
 > Symptom: macOS `/bin/bash` 3.2.57 in POSIX mode prints `-n x` for `echo -n x` and interprets `\n`, while bash 5.3 in POSIX mode does neither; dash interprets `\n` but honors `-n`; the lab prints all three combinations.
-> Worse, `set -o posix` is what turned bash 3.2 into the XSI-echo build, so the shim has a side effect.
+> Worse, `set -o posix` is what turned Apple's bash 3.2 into the XSI-echo build, so the shim has a side effect; upstream bash 3.2.57 keeps the bash `echo` in POSIX mode (matrix).
 > Fix: never call `echo` on data; use `printf '%s\n'`, which the lab shows exact for nine tricky words in every shell run here.
 
 > [!warning] `emulate sh` is not scoped
@@ -406,7 +408,7 @@ The ksh93u+m arms for `source`, `echo`, and `cd ./sub` with `CDPATH` were not me
 
 > [!warning] `${1+"$@"}` is both obsolete and still needed
 > Trigger: copying the guard from an old script, or deleting it from a script that must run under posh with `set -u`.
-> Symptom: AIX 7.2 ksh93 drops a trailing empty argument from `${1+"$@"}`, so Autoconf stopped generating it in the 2.72.90 beta; posh 0.14.1 aborts on an empty `"$@"` under `set -u` although POSIX exempts `@` and `*` (matrix; lab: `args-nounset`).
+> Symptom: AIX 7.2 ksh93 drops a trailing empty argument from `${1+"$@"}`, so Autoconf stopped generating it in the 2.72.90 beta; posh 0.14.1 aborts on an empty `"$@"` under `set -u` although POSIX exempts `@` and `*`: it prints `@: parameter not set` and the shell doing the expansion exits, which in the lab's `plain=$(lab_count "$@")` is only the command substitution, so the script goes on with an empty `plain=` (matrix; lab: `args-nounset`).
 > Fix: pick the target.
 > Plain `"$@"` for POSIX shells and AIX ksh93, the guarded form for posh with `set -u`, and a unit test for both.
 
@@ -417,7 +419,7 @@ The ksh93u+m arms for `source`, `echo`, and `cd ./sub` with `CDPATH` were not me
 
 > [!warning] A bare name after `.` finds the wrong file
 > Trigger: `. helpers.sh` run from a directory an attacker or a stale checkout controls.
-> Symptom: bash 3.2 sources the current directory's file even in POSIX mode (lab, 3.2.57), and bash outside POSIX mode does too after `PATH` fails (bash manual, `.`); dash, zsh, and ksh93u+ abort (lab).
+> Symptom: bash 3.2 sources the current directory's file even in POSIX mode (lab, 3.2.57), as does Alpine's BusyBox ash 1.37.0 (matrix), and bash outside POSIX mode does too after `PATH` fails (bash manual, `.`); dash, zsh, ksh93, mksh, yash, posh, and Debian's BusyBox ash abort (lab and matrix).
 > Fix: always `. ./helpers.sh` or an absolute path; see [[Command-Search-and-PATH]].
 
 > [!warning] The `PATH` walk that loses the current directory

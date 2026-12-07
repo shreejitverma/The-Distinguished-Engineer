@@ -137,7 +137,8 @@ In `command_substitute` bash saves and clears `errexit` when `inherit_errexit` i
 "When inherit_errexit option is not enabled, command substitution does not inherit the -e flag."
 The next comment words say it "is enabled when Posix mode is enabled" (bash-5.3 `subst.c`, `command_substitute`, which sits next to the same comment in `function_substitute`).
 `inherit_errexit` arrived in bash 4.4 (bash-5.3 `NEWS`, bash-4.4 section).
-So `x=$(false; echo still)` leaves `x=still` in bash outside POSIX mode, while dash, zsh, ksh93, and bash in POSIX mode or with `shopt -s inherit_errexit` exit at `false`, and the failed substitution makes the assignment fail.
+So `x=$(false; echo still)` leaves `x=still` in bash outside POSIX mode, while dash, zsh, ksh93, mksh, yash, posh, and bash in POSIX mode or with `shopt -s inherit_errexit` exit at `false`, and the failed substitution makes the assignment fail.
+BusyBox ash 1.37.0 sides with default bash: it prints `x=still` (shell matrix, 2026-12).
 The lab asserts exactly that split (`errexit inside a command substitution...`).
 
 ### PATH, in detail
@@ -197,7 +198,10 @@ Cells marked "lab" were measured by running the lab on the author's Mac on 2026-
 | zsh 5.9 `--emulate sh` | yes (lab) | exits (lab) | yes (lab) | field splitting returns |
 | dash | macOS `/bin/dash`: no (`set: Illegal option -o pipefail`, status 2, measured); Homebrew dash 0.5.13.5: yes (lab); upstream 0.5.12 (2022-12-11): no, because dash gained `pipefail` with "jobs: Implement pipefail option" (2024-04-05), shipped from 0.5.13 (dash git history) | exits (lab) | yes (lab) | the unconditional `set -o pipefail` line is fatal where unsupported |
 | ksh93 | yes (lab, ksh93u+ 2012-08-01) | exits (lab) | no on 93u+ 2012 (lab); 93u+m: lab arm accepts either | with `pipefail`, `false \| cat` sets status 1 but `set -e` does not fire (lab) |
-| yash | yes (yash 2.58.1 reports `pipefail` statuses, measured in the shell matrix) | not settled | not settled | not run here |
+| mksh R59 | yes (matrix) | exits (matrix) | not reached: the lab script ends at `printf` first | no `printf` built-in, so with an empty `PATH` the script dies at `printf` with `inaccessible or not found`, status 127 (matrix, 2026-12) |
+| yash 2.58.1 | yes (yash 2.58.1 reports `pipefail` statuses, measured in the shell matrix) | exits (matrix, 2026-12) | not reached: the lab script ends at `printf` first | `echo`, `printf`, `test` and `[` are substitutive built-ins that run only when the external command is also on `PATH`, so with `inheritPath = false` even `echo` is `no such command` unless `runtimeInputs` provides it (matrix, 2026-12) |
+| BusyBox ash 1.37.0 | yes (matrix) | prints `x=still`, as bash outside POSIX mode (matrix, 2026-12) | lab arm accepts either | |
+| posh 0.14.1 | no (matrix) | exits (matrix, 2026-12) | not reached: the lab script ends at `printf` first | no `printf` built-in, so an empty `PATH` ends the script at `printf: not found`, status 127; `errexit` also ignores the last command of an AND-OR list, so `true && false` does not exit (matrix, 2026-12) |
 
 Utilities: `runtimeInputs` exists so that the implementation behind `tr`, `grep` or `sed` is the one in the store (GNU coreutils 9.12 in the captured build), not whatever BSD, macOS, BusyBox or uutils binary the caller's `PATH` finds; with `inheritPath = true` the declared directories win only for names they contain.
 One shell-level difference the lab hit by accident: `command -v` on a path containing a space prints the path single-quoted in ksh93u+ 2012-08-01 and bare in bash, dash and zsh (measured), so compare behavior (run the tool) rather than `command -v` output.

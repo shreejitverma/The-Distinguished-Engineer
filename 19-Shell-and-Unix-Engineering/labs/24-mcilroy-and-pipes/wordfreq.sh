@@ -8,6 +8,7 @@ LC_ALL=C
 export LC_ALL
 k=$1
 shift
+# shellcheck disable=SC2312 # McIlroy's six-stage pipeline is the subject of the lab, and sed q closes early
 cat -- "$@" \
   | tr -cs 'A-Za-z' '\n' \
   | tr '[:upper:]' '[:lower:]' \

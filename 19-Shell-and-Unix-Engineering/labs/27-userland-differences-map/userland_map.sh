@@ -26,7 +26,8 @@ impl_of() {
 
 # edited FILE: ok when the in-place edit turned the line "a" into "b", else fail.
 edited() {
-  if [ "$(cat "$1")" = b ]; then
+  contents=$(cat "$1") || return 1
+  if [ "$contents" = b ]; then
     echo ok
   else
     echo fail
@@ -54,6 +55,7 @@ case $mode in
     printf 'a:b\nc\n\nd\n' | "$@" 'BEGIN { RS = ""; FS = ":" } NR == 1 { print "nf=" NF }'
     exit 0
     ;;
+  *) ;;
 esac
 
 parent=${2:?usage: userland_map.sh MODE PARENT_DIR}
@@ -65,21 +67,26 @@ case $mode in
     # The same edit in the three spellings of -i, judged by the file content afterwards.
     printf 'a\n' >f
     sed -i 's/a/b/' f >/dev/null 2>&1 || true
-    echo "gnu_form=$(edited f)"
+    result=$(edited f)
+    echo "gnu_form=$result"
     printf 'a\n' >f
     sed -i '' 's/a/b/' f >/dev/null 2>&1 || true
-    echo "bsd_form=$(edited f)"
+    result=$(edited f)
+    echo "bsd_form=$result"
     printf 'a\n' >f
     sed -i.bak 's/a/b/' f >/dev/null 2>&1 || true
-    echo "suffix_form=$(edited f)"
+    result=$(edited f)
+    echo "suffix_form=$result"
     if [ -f f.bak ]; then
-      echo "suffix_backup=$(cat f.bak)"
+      result=$(cat f.bak)
+      echo "suffix_backup=$result"
     else
       echo "suffix_backup=none"
     fi
     printf 'a\n' >f
     sed 's/a/b/' f >f.new && mv f.new f
-    echo "redirect_mv=$(edited f)"
+    result=$(edited f)
+    echo "redirect_mv=$result"
     ;;
   sed_regex)
     if out=$(printf 'aa\n' | sed -E 's/a+/X/' 2>/dev/null); then echo "ere_E=$out"; else echo "ere_E=fail"; fi
@@ -91,10 +98,16 @@ case $mode in
     : >d/two
     touch -t 202001010000 old
     touch -t 202001020000 new
-    echo "newer=$(find . -name new -newer old -print | wc -l | tr -d ' ')"
-    echo "print0_names=$(find d -type f -print0 | tr '\000' '\n' | wc -l | tr -d ' ')"
+    find . -name new -newer old -print >newer.out
+    newer=$(awk 'END { print NR }' newer.out)
+    printf 'newer=%s\n' "$newer"
+    find d -type f -print0 >print0.out
+    tr -cd '\000' <print0.out >terminators
+    names=$(wc -c <terminators)
+    printf 'print0_names=%d\n' "$names"
     if out=$(find d -maxdepth 1 -type f 2>/dev/null); then
-      echo "maxdepth_files=$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
+      names=$(printf '%s\n' "$out" | awk 'END { print NR }')
+      printf 'maxdepth_files=%s\n' "$names"
     else
       echo "maxdepth_files=fail"
     fi
@@ -107,10 +120,15 @@ case $mode in
   base64)
     # 69 input bytes encode to 92 characters, so a 76-column wrap shows as a first line of 76.
     head -c 69 /dev/zero | tr '\000' a >in
-    echo "first_line=$(base64 <in | awk 'NR == 1 { print length($0) }')"
-    echo "decode_d=$(decodes -d)"
-    echo "decode_D=$(decodes -D)"
-    echo "decode_long=$(decodes --decode)"
+    base64 <in >encoded
+    width=$(awk 'NR == 1 { print length($0) }' encoded)
+    printf 'first_line=%s\n' "$width"
+    result=$(decodes -d)
+    echo "decode_d=$result"
+    result=$(decodes -D)
+    echo "decode_D=$result"
+    result=$(decodes --decode)
+    echo "decode_long=$result"
     ;;
   *)
     echo "unknown mode: $mode" >&2

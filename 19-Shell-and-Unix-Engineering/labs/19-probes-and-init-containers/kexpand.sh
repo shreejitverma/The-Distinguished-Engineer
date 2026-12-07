@@ -3,9 +3,13 @@
 # Source: third_party/forked/golang/expansion/expand.go (Expand, tryReadVariableName, MappingFuncFor),
 # read on 2026-11-29. The container's static env is given as KX_NAME=value environment variables.
 # Usage: KX_NAME=value ... kexpand.sh ARG...   prints each expanded argument as <arg>.
-# AWK may name another awk, for example "busybox awk"; it is split on purpose.
-# shellcheck disable=SC2086,SC2248 # AWK may hold a command plus arguments
-exec ${AWK:-awk} '
+# AWK may name another awk plus one argument, for example "busybox awk". read splits it into words
+# in every shell; an unquoted ${AWK} would not, because native zsh does not field-split expansions.
+IFS=' ' read -r awk_cmd awk_arg <<EOF
+${AWK:-awk}
+EOF
+# shellcheck disable=SC2016 # the awk scanner matches literal dollar signs
+exec "$awk_cmd" ${awk_arg:+"$awk_arg"} '
 function expand(input,    len, cursor, checkpoint, out, rest, r, j, name, advance) {
   len = length(input)
   checkpoint = 1

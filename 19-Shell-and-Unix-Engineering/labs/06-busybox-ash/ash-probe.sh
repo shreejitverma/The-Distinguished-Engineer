@@ -33,14 +33,22 @@ case $mode in
   dbracket-q)
     # shellcheck disable=SC2034 # p is read by the eval string below
     p='a*'
-    # shellcheck disable=SC2016 # the expansion belongs to the shell under test
-    eval '[[ abc == "$p" ]]' 2>/dev/null
+    (
+      # shellcheck disable=SC2123 # exclude the standalone BusyBox double-bracket executable
+      PATH=/dev/null
+      # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+      eval '[[ abc == "$p" ]]'
+    ) 2>/dev/null
     printf '%s\n' "$?"
     ;;
   dbracket-n)
     unset u
-    # shellcheck disable=SC2016 # the expansion belongs to the shell under test
-    eval '[[ -n $u ]]' 2>/dev/null
+    (
+      # shellcheck disable=SC2123 # exclude the standalone BusyBox double-bracket executable
+      PATH=/dev/null
+      # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+      eval '[[ -n $u ]]'
+    ) 2>/dev/null
     printf '%s\n' "$?"
     ;;
   pipe-read)

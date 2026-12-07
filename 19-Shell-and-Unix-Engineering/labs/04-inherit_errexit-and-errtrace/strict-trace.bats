@@ -24,6 +24,21 @@ needs_bash44() {
   return 1
 }
 
+# bash52_unwind_noise LINE...: print the diagnostics bash 5.2 adds when -e exits a command
+# substitution from inside functions while the ERR trap is itself a function: one
+# "pop_var_context" line per LINE (measured: 5.2.37 prints them; 4.4.23, 5.1.16 and 5.3.20 do not).
+bash52_unwind_noise() {
+  local line
+  case $(lab_shell_version) in
+    5.2.*)
+      for line in "$@"; do
+        printf '%s: line %s: pop_var_context: head of shell_variables not a function context\n' "$SCRIPT" "$line"
+      done
+      ;;
+    *) ;;
+  esac
+}
+
 @test "nested: errtrace carries the trap into read_config, and -e stops the script after one trace" {
   needs_bash44 || return 0
   run_lab "$SCRIPT" nested
@@ -39,25 +54,22 @@ needs_bash44() {
   needs_bash44 || return 0
   run_lab "$SCRIPT" comsub
   [ "$status" -eq 1 ]
-  [ "${lines[0]}" = "ERR status=1 subshell=1 command=false" ]
-  [ "${lines[1]}" = "  at read_config line 32" ]
-  [ "${lines[2]}" = "  at load line 37" ]
-  [ "${lines[3]}" = "  at main line 46" ]
+  noise=$(bash52_unwind_noise 37 46)
   # shellcheck disable=SC2016 # BASH_COMMAND holds the unexpanded source text
-  [ "${lines[4]}" = 'ERR status=1 subshell=0 command=value=$(load)' ]
-  [ "${lines[5]}" = "  at main line 46" ]
-  [ "${#lines[@]}" -eq 6 ]
+  expected=$(printf '%s\n' 'ERR status=1 subshell=1 command=false' '  at read_config line 32' \
+    '  at load line 37' '  at main line 46' ${noise:+"$noise"} \
+    'ERR status=1 subshell=0 command=value=$(load)' '  at main line 46')
+  [ "$output" = "$expected" ]
 }
 
 @test "masked: the substitution stops and traces, but echo discards its status and the script runs on" {
   needs_bash44 || return 0
   run_lab "$SCRIPT" masked
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "ERR status=1 subshell=1 command=false" ]
-  [ "${lines[3]}" = "  at main line 50" ]
-  [ "${lines[4]}" = "masked: []" ]
-  [ "${lines[5]}" = "end of script" ]
-  [ "${#lines[@]}" -eq 6 ]
+  noise=$(bash52_unwind_noise 37 50)
+  expected=$(printf '%s\n' 'ERR status=1 subshell=1 command=false' '  at read_config line 32' \
+    '  at load line 37' '  at main line 50' ${noise:+"$noise"} 'masked: []' 'end of script')
+  [ "$output" = "$expected" ]
 }
 
 @test "an unknown mode prints usage and exits 64" {

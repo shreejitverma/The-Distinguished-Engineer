@@ -436,7 +436,7 @@ async def serve_bytes(app: ASGIApp, request_bytes: bytes) -> bytes:
     transport.set_protocol(protocol)
     protocol.connection_made(transport)
     protocol.data_received(request_bytes)
-    ...  # yield to the loop until response_complete
+    ...  # await state.tasks under asyncio.timeout(SERVE_LIMIT_S), then drain close callbacks
     return bytes(transport.output)
 ```
 

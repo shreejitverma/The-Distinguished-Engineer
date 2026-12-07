@@ -88,5 +88,6 @@ EOF1
 lineB
 EOF2
 )
-t8_flat=$(printf '%s\n' "${t8_raw}" | tr '\n' ' ' | sed 's/ $//')
+t8_flat=$(printf '%s\n' "${t8_raw}" | tr '\n' ' ')
+t8_flat=${t8_flat% }
 printf '8_here_doc_interleave: <%s>\n' "${t8_flat}"

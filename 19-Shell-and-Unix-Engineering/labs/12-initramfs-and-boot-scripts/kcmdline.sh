@@ -16,8 +16,12 @@ if [ "$#" -ne 1 ]; then
 fi
 
 # The text travels in the environment: "awk -v" would interpret backslash escapes in it.
-# shellcheck disable=SC2086 # AWK may be a command plus an argument, such as "busybox awk"
-KCMDLINE=$1 ${AWK:-awk} '
+cmdline=$1
+case ${AWK:-awk} in
+  'busybox awk') set -- busybox awk ;;
+  *) set -- "${AWK:-awk}" ;;
+esac
+KCMDLINE=$cmdline "$@" '
 function isspace(c) { return c == " " || c == "\t" || c == "\n" || c == "\v" || c == "\f" || c == "\r" }
 BEGIN {
   s = ENVIRON["KCMDLINE"]

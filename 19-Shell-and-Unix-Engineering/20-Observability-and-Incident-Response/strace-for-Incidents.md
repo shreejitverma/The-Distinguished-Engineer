@@ -209,10 +209,10 @@ The facts that matter to a shell user are which process you are really tracing a
 | `zsh --emulate sh` | execs in place (lab, run here) | runs (lab, run here) | ignored (shell matrix) |
 | dash | release-dependent: 0.5.12 forks (shell matrix); 0.5.13.5 execs (lab, run here) | runs (lab, run here) | ignored (shell matrix) |
 | ksh93 (macOS 93u+ 2012) | execs in place (lab, run here); ksh93 in general per the shell matrix | runs (lab, run here) | ignored (shell matrix) |
-| mksh | forks (shell matrix) | not run here | ignored for R59 2025/04/26, default for R59 2020/10/31 (shell matrix) |
-| yash | execs in place (shell matrix) | not run here | ignored (shell matrix) |
-| posh | forks (shell matrix) | not run here | default, not ignored (shell matrix) |
-| BusyBox ash | execs in place (shell matrix) | not run here | ignored (shell matrix) |
+| mksh | forks (shell matrix) | runs (lab, shell matrix) | ignored for R59 2025/04/26, default for R59 2020/10/31 (shell matrix) |
+| yash | execs in place (shell matrix) | runs (lab, shell matrix) | ignored (shell matrix) |
+| posh | forks (shell matrix) | runs (lab, shell matrix) | default, not ignored (shell matrix) |
+| BusyBox ash | execs in place (shell matrix) | runs (lab, shell matrix) | ignored (shell matrix) |
 
 How to read it.
 "Execs in place" means `$$` and `$!` name the final command's process, so `strace -p $$` from outside traces that command, not a shell; "forks" means the shell stays the parent and a plain `strace` on the shell without `-f` would see `clone` and `wait4` but never the command.
@@ -225,7 +225,7 @@ The signal column matters less than it looks: `strace` installs its own handlers
 | `dtruss` | not applicable | `/usr/bin/dtruss`, a DTrace script by Gregg, "only users with root privileges can run" it (macOS `dtruss(1)`, version 0.80) | not applicable | no claim made about tracing under SIP |
 | `perf trace` | "strace inspired" (kernel `perf-trace.txt`); "buffered" per Gregg, 2014-05-11 | not applicable | not applicable | see [[perf-from-the-Shell]] |
 | `timeout` for bounding | GNU coreutils `timeout` | `/usr/bin/timeout` ships with macOS 27.3 (checked on the build host, as of 2026-11); older Macs may lack it | BusyBox 1.37.0 has a `timeout` applet (`busybox --list` in the Alpine matrix image) | the lab avoids it |
-| `awk` for log triage | gawk, mawk, one-true-awk agree on the lab fixture where the build host has them | one-true-awk 20200816 agreed with gawk on the fixture (run here) | BusyBox awk: not run here | the lab loops over every awk it finds |
+| `awk` for log triage | gawk, mawk, one-true-awk agree on the lab fixture where the build host has them | one-true-awk 20200816 agreed with gawk on the fixture (run here) | BusyBox awk agreed in both matrix images (lab, 2026-12-03) | the lab loops over every awk it finds |
 | uutils coreutils | not checked | not checked | not applicable | no claim made |
 
 BSD `truss` and `ktrace`/`kdump` are the native tools on the BSDs; this note did not fetch their pages and makes no claim about them.
@@ -235,6 +235,7 @@ BSD `truss` and `ktrace`/`kdump` are the native tools on the BSDs; this note did
 The [lab](../labs/20-strace-for-incidents/) holds two scripts and a test file.
 `strace-preflight.sh` decides whether an attach can succeed by reading `/proc`, and the tests run it against a fabricated `/proc` tree so every branch is exercised without ptrace.
 `strace-triage.sh` summarizes an `strace -f -T` log.
+Both run under every shell of both matrix images (2026-12-03), which forced two portability fixes: the preflight strips leading blanks with a loop instead of `${v%%[![:space:]]*}`, because posh 0.14.1 has no character classes in patterns and the class version left every `/proc` field empty, and the triage runs `$AWK` through `eval`, because native zsh does not split an unquoted `$AWK` such as `busybox awk` into a command and its argument.
 `fixtures/incident.strace` is a hand-written log in strace's documented text format (it is not captured from a real run), shaped like a service that cannot find its config, retries a missing cache socket, and stalls on `fsync`.
 
 Simplified excerpt of the preflight's capability test (the real function is in `strace-preflight.sh`); bit 19 is the top bit of the fifth hex digit from the right, so no arithmetic is needed:

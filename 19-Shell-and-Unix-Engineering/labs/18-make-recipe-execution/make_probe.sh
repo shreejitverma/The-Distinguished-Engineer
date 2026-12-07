@@ -233,12 +233,18 @@ EOF
       precious) makefile=precious.mk ;;
       *) bad_variant ;;
     esac
+    # The test signals make itself, so $! must be make's pid. yash forks a subshell for an
+    # asynchronous command that carries its own redirection and runs the command in a child of it,
+    # so $! would name that subshell and the TERM would never reach make. Redirecting the shell's
+    # own output around a plain "make &" gives every shell's $! the make process.
+    exec 4>&1 5>&2 >log 2>&1
     if [ -n "$recipe_shell" ]; then
-      "$make" "SHELL=$recipe_shell" -f "$makefile" >log 2>&1 &
+      "$make" "SHELL=$recipe_shell" -f "$makefile" &
     else
-      "$make" -f "$makefile" >log 2>&1 &
+      "$make" -f "$makefile" &
     fi
     pid=$!
+    exec 1>&4 2>&5 4>&- 5>&-
     tries=100
     while [ ! -s child.pid ] && [ "$tries" -gt 0 ]; do
       sleep 0.1
@@ -289,18 +295,27 @@ EOF
     printf 'target-after=%s\n' "$state"
     ;;
   argmax)
+    arg_max=$(getconf ARG_MAX)
     case $variant in
       small) n=100000 ;;
-      big) n=3000000 ;;
+      big)
+        # Exceed ARG_MAX so execve fails with E2BIG even when make splits arguments past
+        # MAX_ARG_STRLEN (Debian's 0005-Fix-large-command-line-on-POSIX-systems.patch)
+        # and on runners with a 16 MiB stack (4 MiB ARG_MAX), capped above Linux's 6 MiB limit.
+        n=$((arg_max + 262144))
+        [ "$n" -ge 3000000 ] || n=3000000
+        [ "$n" -le 6553600 ] || n=6553600
+        ;;
       *) bad_variant ;;
     esac
+    head -c "$n" /dev/zero >zeros
     {
       printf 'all:\n\t@: '
-      head -c "$n" /dev/zero | tr '\0' x
+      tr '\0' x <zeros
       printf '; echo line-ran-%s\n' "$n"
     } >Makefile
+    rm -f zeros
     run_make
-    arg_max=$(getconf ARG_MAX)
     printf 'arg_max=%s\n' "$arg_max"
     ;;
   *)

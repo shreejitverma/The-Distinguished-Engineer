@@ -30,6 +30,10 @@ from api_labs.f24_api_failure_case_studies.connection_pool_exhaustion import (
 )
 
 POOL = 3
+# Tests that study the pool timeout pass a short one; everywhere else a burst may queue for the
+# pool (nine released calls on three connections) and must not race a wall-clock limit: every
+# commit is an fsync on Linux, and a loaded host made some of the nine wait past 0.2 s.
+QUEUE_TIMEOUT_S = 30.0
 Mode = Literal["held", "split", "call-first"]
 
 
@@ -75,7 +79,7 @@ async def open_lab(
     *,
     pool_size: int = POOL,
     max_overflow: int = 0,
-    pool_timeout: float = 0.2,
+    pool_timeout: float = QUEUE_TIMEOUT_S,
     deadline_s: float | None = None,
     stream_gate: asyncio.Event | None = None,
     orders: int = 12,

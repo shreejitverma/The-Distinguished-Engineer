@@ -145,6 +145,7 @@ case $mode in
           tool >/dev/null &
           wait
           ;;
+        *) exit 2 ;;
       esac
       report_listing "$ctx" "$dir/A/tool"
     done

@@ -130,6 +130,7 @@ Its life cycle is init, open, transfer, and closing (man page, DESCRIPTION): the
 
 In `socat.c` (1.8.1.3, built and run for this note) the loop calls `xiopoll(fds, 4, to)` with `to` set to the closing timeout once `closing >= 1` and to the total-inactivity timeout otherwise.
 When a read returns 0, it logs the notice "socket 1 (fd N) is at EOF" and calls `xioshutdown(sock2, SHUT_WR)`.
+The log text itself changed in 1.8.0.3, which "reworked and harmonized ipapp client addresses" (`CHANGES`): with `-d -d` a refused `TCP:127.0.0.1:PORT` now logs `N opening connection to 127.0.0.1:PORT` and `E TCP:127.0.0.1:PORT: Connection refused`, while 1.8.0.0 (Ubuntu 24.04) logs the resolved socket address, `N opening connection to AF=2 127.0.0.1:PORT`, and the failed call, `E connect(5, AF=2 127.0.0.1:PORT, 16): Connection refused` (CI-host replica, 2026-12); the lab's log test asserts each form by `socat -V`.
 `xioshutdown()` (`xioshutdown.c`) switches on the address's `howtoshut`: `XIOSHUT_NONE` returns 0 without doing anything, `XIOSHUT_CLOSE` calls `close`, `XIOSHUT_DOWN` calls `shutdown(fd, how)`, and `XIOSHUT_NULL` writes a zero-length packet (the datagram case).
 The man page names the matching address options `shut-none`, `shut-close`, `shut-down`, and `shut-null`; since 1.8.1.0 UDP addresses default to `shut-null`, and `null-eof` on the receiver turns an empty datagram into EOF.
 
@@ -247,7 +248,7 @@ Simplified excerpt of the socat test that proves `shut-none` loses the reply:
 }
 ```
 
-Run it (set `NC` or `SOCAT` to test a specific binary; a missing `nc` or `socat` fails the test):
+Run it (set `NC` or `SOCAT` to test a specific binary; a missing `socat` fails the test, while with no `nc` at all `ncx.sh flavor` prints `none`, every mode that drives `nc` exits 127 with `ncx.sh: nc not found`, and the `nc` tests assert exactly that):
 
 ```sh
 bats --tap labs/11-netcat-and-socat/netcat-and-socat.bats
@@ -286,7 +287,9 @@ socat, default:         got 5            peer: EOF after 5 bytes
 socat -t 4 ...,shut-none: (no reply)     peer: no EOF after 5 bytes
 ```
 
-The OpenBSD, BusyBox, and traditional arms of tests 3, 5, 6, 7, and 8 were not run; their expectations rest on the source code cited above (OpenBSD `netcat.c`, BusyBox `nc.c`, and Debian's netcat-traditional `netcat.c`).
+The BusyBox arm of tests 3, 5, 6, 7, and 8 ran in the Alpine 3.22 matrix image (BusyBox 1.37.0 `nc`), where all 17 tests passed under every shell on 2026-12-05.
+The Debian 13 image installs netcat-openbsd 1.229, the flavor Debian and Ubuntu ship by default, so there the `nc` tests take the OpenBSD arm, and all 17 passed under every shell as well.
+The traditional arm was not run here; its expectations rest on the source code cited above (Debian's netcat-traditional `netcat.c`).
 
 ## Pitfalls
 

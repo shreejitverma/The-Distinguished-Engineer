@@ -135,7 +135,8 @@ The `FIONREAD` ioctl reports how many bytes are queued, and `/proc/PID/fdinfo/FD
 2. Otherwise the group's merge callback runs; for inotify that is `inotify_merge()`, which compares the new event only with the last queued event, and `event_compare()` returns true when mask, watch descriptor, and name are equal, except that it never merges `IN_IGNORED` or move events.
 3. Otherwise the event is appended and readers are woken.
 
-So the queue holds at most `max_queued_events` real events plus one overflow marker, and the lab's overflow mode asserts exactly `limit + 1` records with the overflow last.
+The queue holds at most `max_queued_events` real events plus one overflow marker.
+The lab generates two excess events by alternating writes and attribute changes on one open file, then asserts exactly `limit + 1` records with the overflow last.
 Merging is why five unread appends produce one `IN_MODIFY`, and why inotify(7) warns that "an application can't use inotify to reliably count file events."
 Memory pressure joins the same path: if allocating the event fails, `inotify_handle_inode_event()` calls `fsnotify_queue_overflow(group)` ("Treat lost event due to ENOMEM the same way as queue overflow"), and the allocation is charged to the watcher's memory cgroup (`set_active_memcg(group->memcg)`), not to the process doing the writes.
 
@@ -303,7 +304,8 @@ after rename over target: DELETE
 after rewriting the new target: none
 ```
 
-Output captured on Linux 7.2.12 (inotify backend, the shell matrix's Debian 13 image under OrbStack, `/tmp` on overlayfs), 2026-11-15; that kernel sets `max_queued_events` to 1048576 rather than the stock 16384, and the lab's assertions are written relative to whatever limit it reads:
+Output captured on Linux 7.2.12 (inotify backend, the shell matrix's Debian 13 image under OrbStack, `/tmp` on overlayfs), 2026-11-15; that kernel sets `max_queued_events` to 1048576 rather than the stock 16384, and the lab's assertions are written relative to whatever limit it reads.
+The overflow output was recaptured on the same kernel in the Alpine matrix image on 2026-12-06.
 
 ```text
 $ notify_probe dir d
@@ -322,7 +324,7 @@ $ notify_probe coalesce f
 2 writes, read after each: 2 event(s)
 $ notify_probe overflow d
 max_queued_events: 1048576
-generated: limit + 200
+generated: limit + 2
 read: limit + 1
 last: Q_OVERFLOW wd=-1
 $ notify_probe replace d
@@ -362,14 +364,15 @@ snap() {
     printf 'snapdiff: a file name under %s contains a newline\n' "$dir" >&2
     exit 3
   fi
-  find "$dir" -type f -exec cksum {} + | LC_ALL=C sort -k 3
+  sums=$(find "$dir" -type f -exec cksum {} +)
+  [ -z "$sums" ] || printf '%s\n' "$sums" | LC_ALL=C sort -k 3
 }
 
 diff_snaps() {
   # Key = everything after the second field (the path, spaces included).
   # FILENAME, not FNR == NR, picks the old snapshot: FNR == NR is true for every line of
   # NEW when OLD is empty (an empty directory), which would lose every addition.
-  LC_ALL=C awk '
+  changes=$(LC_ALL=C awk '
     function key(line) {
       sub(/^[^ ]+ [^ ]+ /, "", line)
       return line
@@ -386,7 +389,8 @@ diff_snaps() {
       seen[k] = 1
     }
     END { for (k in old) if (!(k in seen)) print "D " k }
-  ' "$1" "$2" | LC_ALL=C sort -k 2
+  ' "$1" "$2")
+  [ -z "$changes" ] || printf '%s\n' "$changes" | LC_ALL=C sort -k 2
 }
 
 [ "$#" -ge 1 ] || usage

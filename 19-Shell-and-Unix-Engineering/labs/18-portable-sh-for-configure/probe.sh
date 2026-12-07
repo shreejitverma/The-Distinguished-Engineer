@@ -7,7 +7,7 @@ case $0 in
   */*) lab_dir=${0%/*} ;;
   *) lab_dir=. ;;
 esac
-# shellcheck source=prologue.sh
+# shellcheck source=SCRIPTDIR/prologue.sh
 . "$lab_dir/prologue.sh"
 
 mode=${1-}
@@ -130,20 +130,28 @@ case $mode in
     # Source a file by bare name from the current directory with an empty search path.
     cd "$1" || exit 1
     printf 'lab_dotted=yes\n' >lab-dotted.sh
+    # The search path is empty only around the dot: mksh has no printf builtin, and yash runs a
+    # regular builtin such as printf only when PATH finds the utility, so printf needs the real PATH.
+    saved_path=$PATH
     # shellcheck disable=SC2123 # the empty search path is the experiment
     PATH=/nonexistent
     # shellcheck disable=SC1091,SC2154 # the file is created at run time
     . lab-dotted.sh
+    PATH=$saved_path
     # shellcheck disable=SC2154 # set by the sourced file
     printf 'sourced=%s\n' "$lab_dotted"
     ;;
   dot-anchored)
     cd "$1" || exit 1
     printf 'lab_dotted=yes\n' >lab-dotted.sh
+    # The search path is empty only around the dot: mksh has no printf builtin, and yash runs a
+    # regular builtin such as printf only when PATH finds the utility, so printf needs the real PATH.
+    saved_path=$PATH
     # shellcheck disable=SC2123 # the empty search path is the experiment
     PATH=/nonexistent
     # shellcheck disable=SC1091,SC2154 # the file is created at run time
     . ./lab-dotted.sh
+    PATH=$saved_path
     # shellcheck disable=SC2154 # set by the sourced file
     printf 'sourced=%s\n' "$lab_dotted"
     ;;

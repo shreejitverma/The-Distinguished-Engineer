@@ -229,7 +229,11 @@ A refresh, which rewrites the file with a new revision, also runs when the file 
 A file without the signature is imported as plain lines and rewritten in yash's format (history.c, `maybe_init_history`, `read_history_raw`), so yash is the one shell here that adopts a foreign file instead of deleting it; with mode 0600, `old1` and `old2` came back as `1 old1` and `2 old2` under a new `#$# yash history v0 r0` header (measured in the shell matrix, as of 2026-11).
 The bundled initialization script sets `HISTFILE` to `${XDG_STATE_HOME:-~/.local/state}/yash/history` unless `~/.yash_history` exists (yash 2.58.1 share/initialization/common).
 
-BusyBox ash has history only when built with it: the `history` builtin exists under `#if MAX_HISTORY`, and `HISTFILE` defaults to `$HOME/.ash_history` (busybox-1.37.0 shell/ash.c, `historycmd` and the `HISTFILE` default set just before the `cmdloop(1)` call).
+BusyBox ash can keep in-memory history without saving it to a file: saving needs `FEATURE_EDITING_SAVEHISTORY`, and only that option's code reads `HISTFILE` or sets its `.ash_history` default.
+Alpine's BusyBox 1.37.0 contains the string `HISTFILE` and writes the file; Debian's BusyBox 1.37.0 package contains neither `HISTFILE` nor `.ash_history` and writes no history file at all (both measured in the shell matrix images, 2026-12-06).
+The lab reads that build option from the binary under test, then asserts each session's file contents for a saving build and the absence of a file for the other.
+The history test reads binary records under the C locale so macOS `tr` can split on NUL without interpreting the format markers as UTF-8.
+BusyBox ash has its history builtin only when built with it: the `history` builtin exists under `#if MAX_HISTORY`, and `HISTFILE` defaults to `$HOME/.ash_history` (busybox-1.37.0 shell/ash.c, `historycmd` and the `HISTFILE` default set just before the `cmdloop(1)` call).
 Without `FEATURE_EDITING_SAVE_ON_EXIT` each command is appended with one `write` to an `O_APPEND` descriptor, and when the count since the last trim exceeds `4 * max_history` the file is reloaded (merging other shells' lines), written to `FILE.PID.new`, and renamed over the original (busybox-1.37.0 libbb/lineedit.c, `save_history`).
 With `SAVE_ON_EXIT` the same reload-and-rename runs once at exit.
 There is no lock, so two ash sessions can interleave a reload with another's append.
@@ -399,7 +403,7 @@ bash stores the expanded line: typing `!!` after `echo one` and `^one^two^` afte
 
 > [!warning] The leading-space convention is off by default
 > Trigger: pasting a command with a secret after a leading space, expecting it to be skipped.
-> Symptom: bash and zsh save it unless `HISTCONTROL` contains `ignorespace` or `HIST_IGNORE_SPACE` is set; ksh93 and BusyBox have no such option and always save it, while mksh always drops it and yash drops it only because its default initialization script sets `histspace`, so a user `~/.yashrc` that omits it saves the line (lab: the `echo hidden` line appears in the zsh, ksh93, and BusyBox files and not in the mksh and yash files; mksh R59 lex.c, `getsc_line`; yash 2.58.1 share/initialization/common).
+> Symptom: bash and zsh save it unless `HISTCONTROL` contains `ignorespace` or `HIST_IGNORE_SPACE` is set; ksh93 and BusyBox builds with file persistence save it, while mksh always drops it and yash drops it only because its default initialization script sets `histspace`, so a user `~/.yashrc` that omits it saves the line (lab: the `echo hidden` line appears in the zsh, ksh93, and BusyBox files and not in the mksh and yash files; mksh R59 lex.c, `getsc_line`; yash 2.58.1 share/initialization/common).
 > Fix: do not type secrets as arguments; use `read -s`, a prompt, a file descriptor, or an environment file with mode 0600.
 > Note that bash `ignorespace` tests only for a leading space character, not a tab (bash-5.3 bashhist.c, `check_history_control`: `*line == ' '`).
 

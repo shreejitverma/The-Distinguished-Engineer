@@ -69,7 +69,21 @@ Parameter expansion flags are defined in the Zsh manual section `Parameter Expan
 In POSIX.1-2024 XCU 2.6.2, parameter expansion syntax specifies `${parameter}` with optional colon modifiers or pattern strippers such as `${parameter:-word}` and `${parameter%pattern}`.
 POSIX specifies that parameter names consist of alphanumeric characters and underscores, or numeric and special parameters like `$1` and `$@`.
 An opening parenthesis immediately following an opening brace, as in `${(flags)name}`, is a single-character symbol that is neither a digit nor a special parameter, and XCU 2.6.2 states that the behavior is then unspecified.
-POSIX therefore neither requires an error nor forbids zsh's extension; in practice every non-zsh shell in the shell matrix reports `bad substitution`, and dash, mksh, posh, yash, and BusyBox ash abort the whole script even when the expansion runs inside `eval`, while bash and ksh93 fail only the `eval` (measured by the lab's `badflag.sh` test).
+The shell matrix's non-zsh shells reject this syntax.
+In `badflag.sh`, dash, mksh, posh, yash, and BusyBox ash abort the script when the expansion runs inside `eval`.
+Bash in its default mode and ksh93 return control to the script after `eval` fails, as does Apple Bash 3.2.57 invoked as `/bin/sh`.
+Starting with Bash 4.4, non-interactive Bash in POSIX mode treats the expansion error as fatal, including Bash 5.3.15 when invoked as `sh`.
+
+```text
+$ bash badflag.sh
+after status=1
+$ sh badflag.sh; echo "$?"
+1
+$ /bin/sh badflag.sh
+after status=1
+```
+
+Here `bash` and `sh` on PATH refer to Nix Bash 5.3.15, and `/bin/sh` refers to Apple Bash 3.2.57.
 
 When `paramsubst()` parses `${`, it checks whether the next token is an opening parenthesis `(` or internal token `Inpar`.
 If present, the shell enters a flag-parsing loop that processes characters up to the matching closing parenthesis `)`.
@@ -266,7 +280,7 @@ raw_data="${1:-$default_data}"
 
 if [ -n "${ZSH_VERSION-}" ]; then
   # Execute zsh in-process transformation pipeline
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016 # zsh expands these values inside eval
   eval '
     setopt localoptions noksharrays noshwordsplit
     lines=("${(@f)raw_data}")

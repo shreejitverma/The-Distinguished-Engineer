@@ -8,7 +8,10 @@ import h2.exceptions
 import h11
 import httpx
 import pytest
-from gunicorn.http.errors import InvalidHeader, InvalidHeaderName
+from gunicorn.http.errors import (  # type: ignore[import-untyped]  # No Gunicorn stubs.
+    InvalidHeader,
+    InvalidHeaderName,
+)
 from starlette.datastructures import Headers
 
 from api_labs.f17_api_gateways_proxies_and_edge_architecture.header_normalization import (

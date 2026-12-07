@@ -144,7 +144,12 @@ setup() {
 
 @test "zsh keeps csh's \$status and path array natively but not under --emulate sh" {
   # shellcheck disable=SC2016 # expansions belong to the shell under test
-  run_lab_c 'false; echo "status=[${status-unset}]"; PATH=/x:/y; echo "path=[${path-unset}]"'
+  run_lab_c 'false; echo "status=[${status-unset}]"
+    saved_path=$PATH
+    PATH=/x:/y
+    observed=${path-unset}
+    PATH=$saved_path
+    echo "path=[$observed]"'
   [ "${status}" -eq 0 ]
   case $(lab_shell_family) in
     zsh)

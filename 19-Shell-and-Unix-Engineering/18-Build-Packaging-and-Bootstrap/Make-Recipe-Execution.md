@@ -113,6 +113,7 @@ The manual gives the reason: `SHELL` in the environment is a personal interactiv
 `main` in `src/main.c` remembers the original environment value of `SHELL` in `shell_var` and marks it not exported, and `target_environment` appends it to each recipe's environment unless the makefile exported `SHELL` itself (GNU make 4.4.1, `main`, `target_environment`).
 So a recipe sees `$SHELL` equal to the user's login shell, not the shell that is running it, unless the makefile says `export SHELL` (measured, lab test 8; GNU make 3.81 NEWS records this as a change made for POSIX compatibility).
 `.SHELLFLAGS` defaults to `-c`, becomes `-ec` once `.POSIX` is seen (`check_specials` in `src/read.c` defines it), and `construct_command_argv`, only while `.SHELLFLAGS` still has its default origin and `posix_pedantic` is set, uses `-ec`, or `-c` for lines whose errors are ignored (GNU make 4.4.1, `check_specials`, `construct_command_argv`).
+That exception is new in 4.4.1: 3.82 through 4.4 expand `$(.SHELLFLAGS)` for every line (make-4.3 and make-4.4 `src/job.c`), so under `.POSIX` an ignored line also runs with `-ec`, its shell stops at the failing command, and make reports `Error 1 (ignored)`; Ubuntu 24.04's make 4.3 does exactly that (CI-host replica, 2026-12), and lab test 6 asserts both sides.
 Version 3.82 introduced `.SHELLFLAGS`, `.ONESHELL`, `.RECIPEPREFIX`, and the `-e` rule under `.POSIX`; its NEWS file marks the `-e` change "WARNING: Backward-incompatibility!" because POSIX.1-2008 made it mandatory and many existing makefiles relied on `-c` (GNU make NEWS, 3.82).
 A multi-word `SHELL` such as `busybox ash` or `zsh --emulate sh` works because the slow path builds a command line from it and re-parses it (GNU make 4.4.1, `construct_command_argv_internal`, comment "SHELL may be a multi-word command"); the lab relies on this.
 
@@ -236,6 +237,7 @@ Homebrew's `gmake` on the same host reports GNU Make 4.4.1, built for Darwin (me
 
 The first table covers make implementations and the second the shell that runs the recipe, selected with `SHELL=...` so the shell, not make, produces the result.
 Cells marked "not run here" are not asserted by this note: the lab will measure them in the matrix, and the entries for mksh, yash, posh, and BusyBox ash come from the shell matrix where stated and are otherwise left open.
+With GNU make 4.4.1 added to the matrix images, all 18 lab tests pass under every shell of both images (Debian 13 and Alpine 3.22, 2026-12-03); the matrix images themselves ship no make, so there `setup` skips every test with `GNU make is not installed here`, and the matrix row counts the 18 skips apart from passes.
 
 | Implementation | Default shell flags | `.POSIX` adds `-e` | `.SHELLFLAGS` honored | Shell per | Skips shell for plain lines | Backslash-newline inside `'...'` |
 |---|---|---|---|---|---|---|
@@ -353,7 +355,7 @@ shellflags=[-c]                         shellflags=[-ec]
 status=0                                status=0
 ```
 
-The `ignore` variant (`@-false; echo reached` under `.POSIX`) prints `reached` and `status=0`, because the `-` prefix puts that line back on `-c`.
+The `ignore` variant (`@-false; echo reached` under `.POSIX`) prints `reached` and `status=0`, because the `-` prefix puts that line back on `-c` (make 4.4.1 and later; make 4.3 prints `Error 1 (ignored)` instead of `reached`).
 
 The fourth is the cost of a half-written target and how `SIGTERM` and `.DELETE_ON_ERROR` treat it (bash 5.3 script interpreter, 4.4.1):
 
@@ -370,6 +372,8 @@ target-after=absent                          target-after=present
 deleting-message-lines=1                     deleting-message-lines=0
 recipe-process=gone                          recipe-process=gone
 ```
+
+The probe redirects its own output around a plain `make &` instead of writing `make >log 2>&1 &`, because yash runs an asynchronous command that carries its own redirection in a child of a forked subshell, so `$!` names the subshell and the `SIGTERM` never reaches make (target left behind, recipe still running; measured in the Alpine image, 2026-12-03).
 
 The last is the size limit: a 100000-byte line runs, and a 3000000-byte line fails before any shell starts.
 

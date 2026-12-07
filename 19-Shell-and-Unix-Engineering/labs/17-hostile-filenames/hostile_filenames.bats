@@ -42,7 +42,11 @@ setup() {
   # shellcheck disable=SC2086,SC2248 # testing unquoted expansion behavior
   run_lab_c 'cd "$1" && f="*" && "$2" $f' sh "$BATS_TEST_TMPDIR/glob_test" "$SHOWARGS"
   [ "$status" -eq 0 ]
-  [ "$output" = "2 args: <file1> <file2>" ]
+  case $(lab_shell_family) in
+    # Native zsh leaves GLOB_SUBST off, so a wildcard that came from a variable stays literal.
+    zsh) [ "$output" = "1 args: <*>" ] ;;
+    *) [ "$output" = "2 args: <file1> <file2>" ] ;;
+  esac
 
   # Quoted variable preserves literal wildcard character
   run_lab_c 'cd "$1" && f="*" && "$2" "$f"' sh "$BATS_TEST_TMPDIR/glob_test" "$SHOWARGS"

@@ -520,6 +520,7 @@ plan_sync() {
 ```
 
 The `set -n` test writes its probe as a script file with one command per line and runs it in the shell under test, because mksh, yash, and posh would run the rest of a one-line `-c` probe; the quoting test includes `~root` so that it fails if `~` ever returns to the unquoted safe set.
+The safety latch scans its flags with `for arg; do` rather than `for arg in "$@"`, because posh 0.14.1 treats an empty `"$@"` as an unset parameter under `set -u` and aborts with `@: parameter not set`, although POSIX.1-2024 exempts `@` and `*` from `set -u` (measured in the Debian shell matrix, 2026-12).
 The simulation-divergence test is the weakest of the seven: it proves only that writing into a skipped directory fails and that the plan file holds two records, not that a wrapper-based script diverges.
 Running the lab test suite via `bats labs/13-dry-run-and-apply/dry-run.bats` on the macOS host (`/bin/sh`, bash 3.2) on 2026-11-15 printed:
 

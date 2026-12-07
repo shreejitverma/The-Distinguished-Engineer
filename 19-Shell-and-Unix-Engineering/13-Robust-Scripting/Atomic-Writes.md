@@ -191,7 +191,8 @@ Using such a file as a mutual-exclusion lock is the next note's subject ([[Locki
 
 The protocol itself is shell-independent: every shell must truncate on `>` and every kernel must make `rename` atomic, and the lab asserts the same output for every family except the `ulimit -f` unit used to provoke `EFBIG`.
 "Lab, run here" means the suite ran under that shell on macOS 27.3; "probe run here" and "measured" mean the probe or a one-line check ran there.
-Shells that were not run (mksh, yash, posh, ksh93u+m, and BusyBox ash beyond what its source shows) are not tabulated; the lab test accepts a 512-byte unit for them because POSIX `ulimit -f` counts 512-byte units (`(POSIX.1-2024 XCU ulimit)`), which is a specification reading, not a measurement (as of 2026-11).
+The table records the macOS runs; the Alpine and Debian matrix images (2026-12-03) also passed the whole lab under mksh R59, yash 2.58.1, ksh93u+m 1.0.10, BusyBox ash 1.37.0, and bash 3.2 to 5.3, each with the 512-byte unit of POSIX `ulimit -f` (`(POSIX.1-2024 XCU ulimit)`) except bash outside POSIX mode.
+posh 0.14.1 has no `ulimit` builtin at all (`posh: ulimit: not found`, status 127), since `ulimit` is an XSI extension, so the probe reports `ulimit=unavailable` instead of writing an uncapped file, and test 4 asserts that for posh.
 
 | Shell | `>` truncates before the command (tests 1 to 3) | `atomic_write` tests 2 to 12 | `ulimit -f 1` partial write (test 4) |
 |---|---|---|---|

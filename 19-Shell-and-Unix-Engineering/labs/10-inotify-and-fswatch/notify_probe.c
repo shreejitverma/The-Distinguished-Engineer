@@ -8,7 +8,7 @@
  *   dir DIR         watch DIR, then create+write a.txt, rename it to b.txt,
  *                   mkdir sub, unlink b.txt, rmdir sub; print what was queued
  *   coalesce FILE   5 appends left unread versus 2 appends read after each
- *   overflow DIR    create and unlink a file far more often than the queue holds
+ *   overflow DIR    fill the inotify queue or show kqueue's coalescing
  *   replace DIR     watch DIR/target, then save it the way editors do
  *                   (write DIR/target.tmp, rename it over target), then rewrite
  *                   target in place; print what the watch saw after each step
@@ -267,37 +267,46 @@ static void mode_coalesce(const char *file) {
 static void mode_overflow(const char *dir) {
   char f[4096];
   struct seen s;
-  long pairs, i, limit;
+  long i;
   path_join(f, sizeof f, dir, "f");
 #if defined(__linux__)
+  long limit;
   {
     FILE *lim = fopen("/proc/sys/fs/inotify/max_queued_events", "r");
     if (lim == NULL) die("/proc/sys/fs/inotify/max_queued_events");
-    if (fscanf(lim, "%ld", &limit) != 1) {
+    if (fscanf(lim, "%ld", &limit) != 1 || limit <= 0) {
       errno = EINVAL;
       die("max_queued_events");
     }
     fclose(lim);
   }
-  watch(dir, IN_CREATE | IN_DELETE);
-  pairs = limit / 2 + 100;
+  make_file(f, "x");
+  int fd = open(f, O_WRONLY);
+  if (fd < 0) die(f);
+  watch(f, IN_MODIFY | IN_ATTRIB);
+  /* Alternating event types prevents coalescing. Reuse one open inode to
+   * avoid a directory update and a new file for every pair of events. */
+  for (i = 0; i < limit + 2; i++) {
+    if (i % 2 == 0) {
+      if (pwrite(fd, "x", 1, 0) != 1) die("pwrite");
+    } else if (fchmod(fd, 0600) != 0) {
+      die("fchmod");
+    }
+  }
+  if (close(fd) != 0) die("close");
+  drain(&s, 0);
+  printf("max_queued_events: %ld\n", limit);
+  printf("generated: limit + %ld\n", i - limit);
+  printf("read: limit + %ld\n", s.count - limit);
+  printf("last: %s wd=%d\n", mask_str(s.last_mask), s.last_wd);
 #else
-  limit = 0;
-  (void)limit; /* kqueue has no queue limit to read */
+  const long pairs = 10000;
   watch(dir, NOTE_WRITE | NOTE_LINK);
-  pairs = 10000;
-#endif
   for (i = 0; i < pairs; i++) {
     make_file(f, "");
     if (unlink(f) != 0) die("unlink");
   }
   drain(&s, 0);
-#if defined(__linux__)
-  printf("max_queued_events: %ld\n", limit);
-  printf("generated: limit + %ld\n", 2 * pairs - limit);
-  printf("read: limit + %ld\n", s.count - limit);
-  printf("last: %s wd=%d\n", mask_str(s.last_mask), s.last_wd);
-#else
   printf("generated: %ld\n", 2 * pairs);
   printf("read: %ld\n", s.count);
   printf("last: %s\n", mask_str(s.last_fflags));

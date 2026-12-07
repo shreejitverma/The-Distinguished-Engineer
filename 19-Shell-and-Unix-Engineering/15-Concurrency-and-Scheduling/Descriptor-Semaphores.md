@@ -215,6 +215,8 @@ GNU make's jobserver is a descriptor semaphore, and reading its source is the be
 - The old pipe style leaked descriptors into recipes that were not make: GNU make 4.4 added a `MAKEFLAGS` option that disables the jobserver when it closes the pipes, so that sub-processes "that invoke make" cannot take "other open file descriptors as jobserver pipes" (GNU make NEWS, Version 4.4; the NEWS file cites Savannah bugs 57242 and 62397).
 
 The lab's `borrow.sh` is a client of that protocol.
+In the standalone demo, the shell running `semprobe.sh` acts as the make process and keeps the FIFO open until the borrower returns its token.
+Debian's ksh93 can replace itself with the last external command and marks fd 3 close-on-exec, so the demo explicitly closes the descriptor after the borrower returns.
 Its token is `+`, not a newline, so the builtin `read` cannot take it and the lab uses `dd bs=1 count=1`, and the lab proves that `read -r` on a FIFO holding `+`, `+`, newline returns `++` and leaves nothing: one `read` took two tokens.
 
 The draft host also ran the real thing once (GNU Make 4.4.1, macOS, `gmake -j3` with a single recipe that runs `borrow.sh`, not asserted by the lab):
@@ -352,7 +354,7 @@ The pool that uses it (`pool.sh`) measures its own concurrency from a log that e
 # the fifotool binary.
 set -u
 here=$(dirname "$0")
-# shellcheck source=sem.sh
+# shellcheck source=SCRIPTDIR/sem.sh
 . "$here/sem.sh"
 
 n=${1:?usage: pool.sh N JOBS LOG DIR}

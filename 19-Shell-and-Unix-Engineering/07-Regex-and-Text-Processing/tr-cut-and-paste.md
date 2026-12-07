@@ -195,7 +195,7 @@ The lab does not run uutils (the matrix has no uutils image), so no uutils behav
 | `paste` minimum operands | at least 12 | POSIX.1-2024 XCU paste, OPERANDS |
 | `LINE_MAX` on the host | 2048 (`getconf LINE_MAX` and `_POSIX2_LINE_MAX`) | measured here, macOS 27.3, 2026-11-21 |
 | `cut`, `paste`, `tr` on a 1 MiB line | `cut -d: -f1` output is 1048577 bytes; `paste -d, big big` output is 2097158 bytes; `tr -d a` leaves `:z` and a newline | lab, `longline` mode (macOS arm64, 2026-11-21) |
-| Descriptors needed by parallel `paste` | one per operand; with `ulimit -n 20` and 40 operands the parallel run writes 0 bytes and the `-s` run writes 40 lines on GNU and BSD, while BusyBox `-s` also fails (status 1, 0 lines) because it opens every operand first | lab, `pastefd` mode (GNU 9.7, GNU 9.12, macOS, BusyBox 1.37.0) |
+| Descriptors needed by parallel `paste` | one per operand; with `ulimit -n 20` and 40 operands the parallel run writes 0 bytes and the `-s` run writes 40 lines on GNU and BSD, while BusyBox `-s` also fails (status 1, 0 lines) because it opens every operand first | lab, `pastefd` mode (GNU 9.7, GNU 9.12, macOS, BusyBox 1.37.0); posh has no `ulimit` builtin, so there the probe lowers the limit with util-linux `prlimit --nofile=20` |
 | BSD `paste` read error status | 74 (`EX_IOERR` from `sysexits.h`) in parallel mode | macOS `text_cmds/paste/paste.c`, lab `pastebad` mode |
 | GNU `cut` multibyte support | coreutils 9.11, released 2026-04-20 | coreutils NEWS |
 | GNU `cut -c` UTF-8 speedup | "up to 10x faster", unreleased as of 2026-11 | coreutils NEWS, top section |

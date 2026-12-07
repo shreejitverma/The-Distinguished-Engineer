@@ -81,6 +81,7 @@ dev = [
   "pytest==9.2.0",
   "pytest-asyncio==1.4.1.post1",
   "pytest-cov==7.1.0",
+  "pytest-xdist==3.8.0",
   "respx==0.23.1",
   "dirty-equals==0.11",
   "inline-snapshot==0.36.1",
@@ -110,6 +111,7 @@ testpaths = ["tests"]
 markers = [
   "unit: in-memory ASGI, state machine, or wire parser lab (no sockets or external daemons)",
   "socket: binds ephemeral 127.0.0.1:0 loopback sockets for TLS, HTTP/2, QUIC, or worker signal labs",
+  "serial: asserts wall-clock timing or CPU parallelism, so the gate runs it alone after the parallel phase",
 ]
 
 [tool.coverage.run]

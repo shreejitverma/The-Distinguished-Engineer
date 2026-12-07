@@ -581,13 +581,17 @@ case ${mode} in
       p_pair=accept
     fi
 
-    # The 4096th operand, the NL_ARGMAX value on Linux glibc.
-    set -- v1
-    p_i=1
-    while [ "${p_i}" -lt 4096 ]; do
+    # The 4096th operand, the NL_ARGMAX value on Linux glibc. Only that operand is checked, so
+    # 4095 copies of a filler come from doubling (12 linear steps) and v4096 goes last; appending
+    # one operand at a time copies the whole list each time, which took 40 s in bash 3.2.
+    set -- v
+    p_i=0
+    while [ "${p_i}" -lt 12 ]; do
       p_i=$((p_i + 1))
-      set -- "$@" "v${p_i}"
+      set -- "$@" "$@"
     done
+    shift
+    set -- "$@" v4096
     # shellcheck disable=SC2016 # intentional: %4096$s is a numbered conversion, not a shell expansion
     raw_big=$(
       printf '%4096$s\n' "$@" 2>/dev/null
@@ -641,7 +645,8 @@ case ${mode} in
 
   octal)
     # %b reads \0ddd as an octal byte (zero plus up to three digits): 'A', 'x', then 0xFF.
-    oct_hex=$(printf '%b' '\0101x\0377' | od -An -tx1 | tr -d ' \n')
+    oct_od=$(printf '%b' '\0101x\0377' | od -An -tx1)
+    oct_hex=$(printf '%s' "${oct_od}" | tr -d ' \n')
     printf 'octal=%s\n' "${oct_hex}"
     ;;
 

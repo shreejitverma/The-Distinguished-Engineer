@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import random
 import threading
+import time
 
 import fakeredis
 import httpx
@@ -231,10 +233,14 @@ async def test_lua_number_replies_are_truncated_to_integers() -> None:
 async def test_key_ttl_equals_reset_after_rounded_up_to_milliseconds() -> None:
     client = fakeredis.FakeAsyncRedis()
     limiter = RedisGcraLimiter(client, clock=FakeClock(EPOCH_US + 1))
+    started = time.monotonic()
     decision = await limiter.acquire("ttl", FAST)
     assert decision.reset_after_us == 200_000
     pttl = await client.pttl("ttl")
-    assert 190 < pttl <= 200  # PX ceil(200000 / 1000) = 200 ms, minus elapsed real time
+    elapsed_ms = math.ceil((time.monotonic() - started) * 1000)
+    # PX ceil(200000 / 1000) = 200 ms, minus the real time that passed since the key was set,
+    # which is at most what this test measured (a fixed 10 ms allowance failed under load).
+    assert 200 - elapsed_ms - 1 <= pttl <= 200
 
 
 @pytest.mark.unit

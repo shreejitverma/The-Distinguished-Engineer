@@ -6,7 +6,9 @@
 # measured against the tool.
 # The probe tests run the runtime behavior behind selected rows under the shell under test (LAB_SHELL),
 # so the matrix proves which shells diverge.
-# ShellCheck 0.11.0 must be installed; a missing tool makes the scan tests fail, never skip.
+# The index records ShellCheck 0.11.0, the version the gate pins. The first test asserts which ShellCheck is
+# installed: 0.11.0 or the 0.10.0 that Debian 13 and Alpine 3.22 package (whose three measured differences
+# the scan tests assert), and fails when ShellCheck is absent or an unmeasured version.
 
 setup() {
   load ../lib/lab
@@ -15,6 +17,24 @@ setup() {
   FIXTURES="$BATS_TEST_DIRNAME/fixtures.sh"
   PROBE="$BATS_TEST_DIRNAME/probe.sh"
   INDEX="$BATS_TEST_DIRNAME/index.tsv"
+  command -v shellcheck >/dev/null 2>&1 || {
+    echo "ShellCheck is not installed" >&2
+    return 1
+  }
+  SC_VERSION=$(shellcheck --version) || return 1
+  SC_VERSION=${SC_VERSION#*version: }
+  SC_VERSION=${SC_VERSION%%$'\n'*}
+}
+
+# need_shellcheck: fail on an unmeasured ShellCheck version.
+need_shellcheck() {
+  case $SC_VERSION in
+    0.11.0 | 0.10.0) ;;
+    *)
+      echo "ShellCheck $SC_VERSION is neither the pinned 0.11.0 nor the measured 0.10.0" >&3
+      return 1
+      ;;
+  esac
 }
 
 # kv KEY: set KV to the value of the first KEY=value line of the output; fail if there is none.
@@ -55,6 +75,14 @@ check_family() {
       return 1
     }
     expect code "$code" || return 1
+    if [ "$SC_VERSION" = 0.10.0 ] && [ "$code" = SC2329 ]; then
+      # SC2329 is new in 0.11.0: 0.10.0 reports the never-called function as SC2317 instead.
+      expect bad 0 && expect fix 0 && expect severity none || return 1
+      run_lab "$SCAN" other "$code" SC2317
+      [ "$status" -eq 0 ] && expect_positive bad || return 1
+      rows=$((rows + 1))
+      continue
+    fi
     expect_positive bad || {
       echo "$code: the bad fixture drew no $code" >&3
       return 1
@@ -75,10 +103,18 @@ check_family() {
   }
 }
 
-@test "the installed ShellCheck is the pinned 0.11.0" {
+@test "the installed ShellCheck is the pinned 0.11.0 or the packaged 0.10.0" {
   run_lab "$SCAN" version
-  [ "$status" -eq 0 ]
-  [[ $output == *"version: 0.11.0"* ]]
+  case $SC_VERSION in
+    0.11.0 | 0.10.0)
+      [ "$status" -eq 0 ]
+      [[ $output == *"version: $SC_VERSION"* ]]
+      ;;
+    *)
+      echo "ShellCheck $SC_VERSION is neither the pinned 0.11.0 nor the measured 0.10.0" >&3
+      false
+      ;;
+  esac
 }
 
 @test "the index has 83 rows, each a distinct code with a known family" {
@@ -87,44 +123,58 @@ check_family() {
 }
 
 @test "quoting and expansion rows (SC2086 SC2046 SC2068 SC2145 SC2035 SC2045 SC2012 SC2013 ...) draw their code only in the bad fixture" {
+  need_shellcheck
   check_family quoting 21
 }
 
 @test "exit status and control rows (SC2155 SC2181 SC2164 SC2015 SC2005 SC2024 SC2094 ...) draw their code only in the bad fixture" {
+  need_shellcheck
   check_family status 10
 }
 
 @test "dataflow rows (SC2034 SC2154 SC2128 SC2030 SC2031 SC2119 SC2120 ...) draw their code only in the bad fixture" {
+  need_shellcheck
   check_family dataflow 9
 }
 
 @test "evaluation time rows (SC2064 SC2016 SC2029 SC2115 SC2059) draw their code only in the bad fixture" {
+  need_shellcheck
   check_family evaltime 5
 }
 
 @test "reachability rows (SC2317 SC2329) draw their code only in the bad fixture" {
+  need_shellcheck
   check_family reach 2
 }
 
 @test "parser, source following and shebang rows (SC1090 SC1091 SC1017 SC1007 SC1035 SC2148 SC2283 SC2113) draw their code only in the bad fixture" {
+  need_shellcheck
   check_family parser 8
 }
 
 @test "dialect rows (SC3003 to SC3060) draw their code only in the bad fixture" {
+  need_shellcheck
   check_family dialect 16
 }
 
 @test "legacy style rows (SC2006 SC2162 SC2009) draw their code only in the bad fixture" {
+  need_shellcheck
   check_family style 3
 }
 
 @test "optional rows (SC2002 SC2248 SC2249 SC2250 SC2292 SC2230 SC2310 SC2311 SC2312) draw their code only with their -o check on" {
+  need_shellcheck
   check_family optional 9
   local code family
   while IFS=$'\t' read -r code family _; do
     [ "$family" = optional ] || continue
     run_lab "$SCAN" default "$code"
     [ "$status" -eq 0 ]
+    if [ "$SC_VERSION" = 0.10.0 ] && [ "$code" = SC2002 ]; then
+      # 0.11.0 made SC2002 optional ("now disabled by default", CHANGELOG); 0.10.0 still reports it by default.
+      expect bad 1 || return 1
+      continue
+    fi
     expect bad 0 || {
       echo "$code: drew a finding with no optional check enabled" >&3
       return 1
@@ -144,6 +194,7 @@ check_family() {
 }
 
 @test "dialect rows: ShellCheck flags each construct for sh, partly for dash and busybox, and never for ksh or bash" {
+  need_shellcheck
   local expected line code dialect a b c d e want
   # code sh dash busybox ksh bash: findings of the code when ShellCheck is told that dialect
   expected='SC3003 1 1 0 0 0
@@ -173,6 +224,10 @@ SC3060 1 1 0 0 0'
         bash) want=$e ;;
         *) false ;;
       esac
+      if [ "$SC_VERSION" = 0.10.0 ] && [ "$code" = SC3003 ] && [ "$dialect" = busybox ]; then
+        # 0.10.0 checks busybox like dash here and says "In dash, $'..' is not supported"; 0.11.0 accepts it.
+        want=1
+      fi
       run_lab "$SCAN" as "$code" "$dialect"
       [ "$status" -eq 0 ]
       expect dialect "$dialect"
@@ -267,7 +322,8 @@ SC3060 1 1 0 0 0'
 @test "SC2012: GNU and BSD ls write a file name that contains a newline as two lines, BusyBox ls as one, a glob keeps it as one name" {
   run_lab "$PROBE" lsnewline
   [ "$status" -eq 0 ]
-  if ls --help 2>&1 | grep -q BusyBox; then
+  ls_help=$(ls --help 2>&1) || : # BSD ls reports usage with a nonzero status.
+  if [[ $ls_help == *BusyBox* ]]; then
     # BusyBox ls passes every name through printable_string2 (coreutils/ls.c), so the newline prints as ? even into a pipe
     expect ls-lines 2
   else
@@ -356,9 +412,13 @@ SC3060 1 1 0 0 0'
       expect post-increment ok
       ;;
     dash)
-      # ansi-c is not asserted: dash 0.5.13 accepts $'...' where the matrix's 0.5.12 does not
+      case $(lab_dash_lineage) in
+        upstream-new) expect ansi-c ok ;;
+        upstream-old | debian-patch) expect ansi-c fail ;;
+        *) false ;;
+      esac
       # dbracket only when no external [[ is on PATH: Alpine's BusyBox installs a [[ applet as /usr/bin/[[
-      if [ -z "$(type -P '[[')" ]; then
+      if ! type -P '[[' >/dev/null; then
         expect dbracket fail
       fi
       expect local ok

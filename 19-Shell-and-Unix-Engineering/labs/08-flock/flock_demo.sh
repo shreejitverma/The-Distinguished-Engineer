@@ -6,7 +6,7 @@
 #   exec-form       exec 9>>LOCK, then lock fd 9 from an external utility
 #   inherit         leave a background child holding the lock after the critical section
 #   inherit-closed  the same, but close fd 9 in the child with 9>&-
-#   inherit-closed-exec  the same, but with exec /bin/sleep 5 9>&- & (yash keeps a copy otherwise)
+#   inherit-closed-exec  the same, but with exec CHILD 9>&- & (yash keeps a copy otherwise)
 #   rm-race         holder A deletes LOCK on its way out while B waits; C then locks a new file
 #   keep-file       the same sequence without the rm: C is shut out
 #
@@ -68,18 +68,28 @@ case $mode in
     exec 9>&-
     ;;
   inherit | inherit-closed | inherit-closed-exec)
-    pidfile=$lock.pid
+    ready=$lock.ready
+    # The child writes its pid to $ready once it runs, after its own redirections, and then
+    # becomes sleep; probing only after that sees the descriptors the child really keeps,
+    # instead of racing a child that has been forked but has not yet closed fd 9.
+    # shellcheck disable=SC2016 # $$ and $1 belong to the child sh
+    child='echo "$$" >"$1"; exec /bin/sleep 5'
+    rm -f "$ready"
     (
       try_lock 9 || exit 1
       case $mode in
-        inherit) /bin/sleep 5 & ;;
-        inherit-closed) /bin/sleep 5 9>&- & ;;
-        *) exec /bin/sleep 5 9>&- & ;;
+        inherit) /bin/sh -c "$child" sh "$ready" & ;;
+        inherit-closed) /bin/sh -c "$child" sh "$ready" 9>&- & ;;
+        *) exec /bin/sh -c "$child" sh "$ready" 9>&- & ;;
       esac
-      echo "$!" >"$pidfile"
     ) 9>>"$lock"
+    n=0
+    while [ ! -s "$ready" ] && [ "$n" -lt 100 ]; do
+      /bin/sleep 0.1
+      n=$((n + 1))
+    done
     probe_lock "$lock"
-    read -r pid <"$pidfile"
+    read -r pid <"$ready"
     kill "$pid"
     ;;
   rm-race | keep-file)

@@ -42,6 +42,18 @@ verdict() {
   if [ "$got" -eq "$n" ]; then echo complete; else echo truncated; fi
 }
 
+# await_status: wait until the tee stage has saved its status in $dir/status, for up to 10 s.
+# POSIX (XCU 2.9.2) makes a shell wait only for the last command of a pipeline, and ksh93u+m
+# returns as soon as head exits, while tee may still be writing the file operand; the saved
+# status is written after tee ends, so once it exists the file is final.
+await_status() {
+  tries=0
+  while [ ! -s "$dir/status" ] && [ "$tries" -lt 10 ]; do
+    sleep 1
+    tries=$((tries + 1))
+  done
+}
+
 # status_word: classify the status that a pipeline stage saved in $dir/status.
 status_word() {
   s=$(cat "$dir/status")
@@ -50,6 +62,7 @@ status_word() {
 
 # report: print whether $dir/f is complete (or absent) and how the tee stage ended.
 report() {
+  await_status
   if [ -e "$dir/f" ]; then v=$(verdict "$dir/f"); else v=absent; fi
   w=$(status_word)
   printf 'f: %s\ntee: %s\n' "$v" "$w"

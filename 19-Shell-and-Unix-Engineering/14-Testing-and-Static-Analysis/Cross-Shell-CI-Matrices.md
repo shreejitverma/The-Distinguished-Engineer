@@ -109,7 +109,7 @@ That is the whole reason to execute: a matrix is a set of experiments on the bui
 ### The driver
 
 The lab's `matrix-run.sh` is 173 lines of POSIX sh that must itself run under every shell it drives, which fixes its style: no arrays, no `local`, no reliance on word splitting.
-The vault's real runner is `19-Shell-and-Unix-Engineering/labs/run-matrix.sh`, written for bash 3.2, which embodies the same ideas at scale: an ordered `CANDIDATES` list of `label|family|command` rows, a "not installed" line for a missing shell instead of silent omission, de-duplication of two labels that resolve to one binary, a separate key `as-sh:` for a binary invoked under the name `sh`, and a per-suite kill timer (`LAB_SUITE_TIMEOUT`, default 600 seconds) plus `BATS_TEST_TIMEOUT` 60 seconds per test (bats-core `docs/source/writing-tests.md`).
+The vault's real runner is `19-Shell-and-Unix-Engineering/labs/run-matrix.sh`, written for bash 3.2, which embodies the same ideas at scale: an ordered `CANDIDATES` list of `label|family|command` rows, a "not installed" line for a missing shell instead of silent omission, de-duplication of two labels that resolve to one binary, a separate key `as-sh:` for a binary invoked under the name `sh`, and a per-lab kill timer (`LAB_SUITE_TIMEOUT`, default 600 seconds, with `LAB_JOBS` labs running in parallel, default half the CPUs) plus `BATS_TEST_TIMEOUT` 60 seconds per test (bats-core `docs/source/writing-tests.md`).
 
 The lab driver's decisions, each with its reason:
 
@@ -180,16 +180,15 @@ Neither README lists zsh, ksh, mksh, yash, posh, or BusyBox among the installed 
 The `-latest` labels move: the runner-images README says they point at the newest stable OS and migrate gradually over one to two months, and today `ubuntu-latest` is `ubuntu-26.04` while `macos-latest` is `macos-26` (as of 2026-11).
 This repository's workflow records a real instance of that drift in a comment: its host-lab job is pinned to `ubuntu-24.04` because `ubuntu-latest` moved to 26.04, "whose coreutils print different diagnostics and layouts".
 
-The alternative to one job per cell is one job that runs every cell itself.
-This repository's `shell-matrix` job runs `labs/run-matrix.sh --containers` on one runner, which builds the Alpine and Debian images from `labs/matrix/*.Dockerfile` and runs the driver inside each as an unprivileged user.
-You give up a status check per cell and the scheduler's parallelism, and you gain a single command that behaves the same on a laptop and in CI.
+The alternative to one job per cell is one job that runs every cell itself: you give up a status check per cell and the scheduler's parallelism, and you gain a single command (`labs/run-matrix.sh --containers`) that behaves the same on a laptop and in CI.
+This repository's `shell-matrix` workflow originally did that, then sharded into 22 matrix jobs (one per image and shell, `fail-fast: false`) calling `labs/run-matrix.sh --containers --image "${{ matrix.image }}" --shell "${{ matrix.shell }}"` once running a whole image exceeded GitHub Actions' 6-hour job limit.
 
 ### Choosing the cells: additive, not multiplicative
 
 The shell axis and the utility axis are close to independent, so a full product wastes jobs.
 With S shells and U userlands, testing every shell on the userland of one image plus one reference shell on each additional userland costs S + (U - 1) cells, against S x U for the product; eleven shells and four userlands are 14 cells against 44, and the GitHub cap is 256.
 The coupled cases are the exception and should be single named cells: BusyBox ash with BusyBox utilities (Alpine) is one cell because the pair is what a user has.
-The utility axis is real and shell-independent: the lab shows `awk` in paragraph mode with `FS = ":"` giving 3 fields under mawk and 4 under gawk, the one true awk 20200816, and BusyBox awk, on the same shell (the divergence confirmed in the shell matrix, and measured on this host for gawk and the one true awk).
+The utility axis is real and shell-independent: the lab shows `awk` in paragraph mode with `FS = ":"` giving 3 fields under mawk, 4 under gawk and the one true awk 20200816, and 5 under BusyBox awk 1.37.0, on the same shell (the divergence confirmed in the shell matrix, and measured on this host for gawk and the one true awk).
 See [[Four-Userlands-GNU-BSD-BusyBox-uutils]] and [[Userland-Portability-Traps]].
 
 Tier the cells by what they cost and what they tell you.
@@ -220,7 +219,7 @@ It sees one kernel per image: a container shares the host kernel, so signal numb
 | Status of a `SIGKILL`ed child | 137 bash, dash, zsh; 265 ksh93u+ 2012; 393 yash (384 + 9) | lab probe on this host for 137 and 265; shell matrix for yash |
 | `IFS` bytes at startup | `20090a`; native zsh `20090a00` | lab probe on this host, `zsh.h` |
 | Cells for S shells and U userlands | S + (U - 1) additive, S x U full product | arithmetic; 11 and 4 give 14 and 44 |
-| Vault runner timers | 600 s per shell suite, 60 s per test | `labs/run-matrix.sh` defaults |
+| Vault runner timers | 600 s per lab suite (`LAB_JOBS` labs in parallel, default half the CPUs), 60 s per test | `labs/run-matrix.sh` defaults |
 | Lab suite | 21 tests, all passing under the default `sh` (bash 5.3.15) on this host | lab run, 2026-11-26 |
 
 ## Portability
@@ -253,10 +252,10 @@ Which other quirks a driver must tolerate, from the shell matrix (M):
 | --- | --- | --- |
 | gawk | not the default anywhere here; installed beside the default on Debian (M) and on this host (m) | 4 fields (lab arm; m for gawk) |
 | one true awk 20200816 | macOS `awk` (m) | 4 fields (lab arm; m) |
-| BusyBox awk | Alpine `awk` | 4 fields (lab arm; L, M) |
+| BusyBox awk 1.37.0 | Alpine `awk`; `busybox awk` on Debian | 5 fields: the last record keeps the newline that ends the input, so an empty fifth field follows `d` (lab arm; M, 2026-12) |
 | mawk 1.3.4 | Debian `awk` | 3 fields (lab arm; M) |
 
-POSIX paragraph mode makes newline a field separator in addition to `FS`, which gives 4 fields; mawk does not do that when `FS` is not a single space, which is the divergence the matrix confirmed.
+POSIX paragraph mode makes newline a field separator in addition to `FS`, which gives 4 fields; mawk does not do that when `FS` is not a single space, and BusyBox awk keeps the input's final newline in the last record (without it, `a:b` newline `c:d` gives 4 fields there too), which are the divergences the matrix confirmed.
 GNU, BSD, BusyBox, and uutils differences for `sed`, `date`, `stat`, and the coreutils are not re-derived here: see [[Four-Userlands-GNU-BSD-BusyBox-uutils]] and [[sed-In-Place-Editing-Portability]].
 
 ## Worked example

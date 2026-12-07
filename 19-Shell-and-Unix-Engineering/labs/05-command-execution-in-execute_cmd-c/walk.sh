@@ -106,11 +106,13 @@ body() {
 }
 out=$(
   set -e
+  # shellcheck disable=SC2310 # the test observes how this context suppresses errexit in body
   if body; then :; fi
 )
 printf 'errexit if-context: [%s]\n' "$out"
 out=$(
   set -e
+  # shellcheck disable=SC2310 # the test observes how this context suppresses errexit in body
   body || true
 )
 printf 'errexit or-context: [%s]\n' "$out"

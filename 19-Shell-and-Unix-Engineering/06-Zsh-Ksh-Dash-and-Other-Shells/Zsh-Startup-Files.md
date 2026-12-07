@@ -146,6 +146,7 @@ Both edge cases are proved by the lab: with the source's mtime forced older than
 In native zsh the default `PS4` is `+%N:%i> `, so each line names the file and line: `+/home/u/.zshenv:1> <sourcetrace>`.
 In sh and ksh emulation the default `PS4` is `+ ` (zsh-5.9 Src/init.c, `setupvals`), so the trace says `+ <sourcetrace>` and does not name the file; the lab asserts both forms.
 To trace a startup you cannot edit, use `zsh -o sourcetrace -l -i -c :`, or `zsh -x -l -i -c :` for every command.
+No other shell has the option: bash, dash, ksh93, mksh, yash, and posh refuse it with a nonzero status, and BusyBox ash 1.37 prints `illegal option -o sourcetrace` and skips the command but exits 0, so a wrapper cannot detect the refusal by status there (the lab asserts each).
 
 ### Logout, `exec`, and the interactive condition
 
@@ -201,6 +202,9 @@ The lab fixture sets `ENV` and `BASH_ENV` in the environment and gives `HOME` on
 | yash | nothing | `~/.yashrc`, or `ENV` in POSIX mode | `~/.yash_profile`, not in POSIX mode | `.yash_profile` then `.yashrc`; yash never reads `/etc/profile` or `~/.profile` (yash manual, Initialization of yash; matrix: `yash -o posix -l -i -c :` read only `ENV`) |
 | posh 0.14.1 | nothing | nothing, `ENV` not read under `-c` | `.profile` | `.profile` only (matrix; the lab asserts each of these exactly) |
 | BusyBox ash | nothing | `ENV` | `/etc/profile`, `HOME/.profile` | both (BusyBox `ash.c`; matrix: `.profile` then `ENV`) |
+
+One yash caveat comes from packaging, not from the shell: an interactive yash with no `~/.yashrc` loads `initialization/default` from its load path, which loads `initialization/sample`.
+Upstream's sample reads neither `/etc/yashrc` nor `~/.profile`, but Alpine's yash 2.58.1 package adds `/etc/yashrc` and `~/.profile` to it, so there `yash -i -c :` and `yash -l -i -c :` read `.profile` and print a welcome banner (matrix); the lab reads the installed sample to decide which result to expect.
 
 Utilities the lab touches: `touch -t CCYYMMDDhhmm` to pin file mtimes and `env` for the `exec` test; both exist in macOS, GNU, and BusyBox forms, and the matrix confirms them off the macOS host.
 The only distro-specific path fact is where the global files live: `/etc` by default, `/etc/zsh` on Debian (zsh 5.9-8 debian/rules).

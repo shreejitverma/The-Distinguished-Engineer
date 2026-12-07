@@ -334,9 +334,15 @@ Two drivers wrap Schemathesis (simplified excerpt).
 
 ```python
 def run_engine(
-    app: ASGIApp, *, phases: tuple[str, ...], max_examples: int = 50, seed: int = 1
+    app: ASGIApp,
+    *,
+    phases: tuple[str, ...],
+    max_examples: int = 50,
+    seed: int = 1,
+    hooks: tuple[Callable[..., object], ...] = (),
 ) -> list[Finding]:
-    schema = load_schema(app, phases=phases, max_examples=max_examples, seed=seed)
+    """Run the Schemathesis engine (what `schemathesis run` drives) and collect failed checks."""
+    schema = load_schema(app, phases=phases, max_examples=max_examples, seed=seed, hooks=hooks)
     found: set[Finding] = set()
     for event in from_schema(schema).execute():
         if isinstance(event, events.FatalError):
@@ -352,10 +358,17 @@ def run_engine(
 
 
 def minimal_failing_case(
-    app: ASGIApp, path: str, method: str, *, max_examples: int = 500
+    app: ASGIApp,
+    path: str,
+    method: str,
+    *,
+    max_examples: int = 500,
+    feedback: FeedbackSources | None = None,
+    hooks: tuple[Callable[..., object], ...] = (),
 ) -> FuzzCase:
-    schema = load_schema(app, phases=("fuzzing",), max_examples=max_examples, seed=1)
-    strategy: SearchStrategy[FuzzCase] = schema[path][method].as_strategy()
+    """Search one operation for a `500` and return the case Hypothesis shrinks it to."""
+    schema = load_schema(app, phases=("fuzzing",), max_examples=max_examples, seed=1, hooks=hooks)
+    strategy: SearchStrategy[FuzzCase] = schema[path][method].as_strategy(feedback=feedback)
 
     def answers_500(case: FuzzCase) -> bool:
         return case.call().status_code == 500
@@ -364,7 +377,10 @@ def minimal_failing_case(
 ```
 
 `load_schema` passes `{"seed": seed, "cache": {"enabled": False}, "generation": {"deterministic": True, "database": "none", "max-examples": ...}, "phases": {...}}` to `schemathesis.Config.from_dict`, so the run writes no example database and no Schemathesis cache, and `search_settings` uses `derandomize=True, database=None, deadline=None`.
-The NUL check is written `NUL = chr(0)` on purpose, so the literal never enters the constant pools and the fuzzer has to find it on its own.
+The division probe passes `NO_FEEDBACK` so it searches the numeric schema independently of the constants extracted from loaded code.
+The NUL check uses `NUL = chr(0)` to keep a literal NUL out of the app's constant pool during the unassisted measurements.
+The regression tests add a schema-local strategy that draws single C0 control characters for `POST /users` alongside the default body strategy.
+The status-code regression registers a malformed UTF-8 example so `ST103` is exercised independently of the random negative cases.
 
 A scratch script called these functions once on each app with `phases=("examples", "coverage", "fuzzing")` and `max_examples=1000` (`run_engine`), then `minimal_failing_case` on each buggy operation; captured output, reproduced byte for byte at verification on CPython 3.14.6:
 

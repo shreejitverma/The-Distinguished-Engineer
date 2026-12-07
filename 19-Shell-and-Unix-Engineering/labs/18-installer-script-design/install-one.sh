@@ -8,6 +8,9 @@
 # Every side effect happens inside main, which runs on the last line, so a truncated copy of
 # this file defines functions and does nothing.
 
+if [ -n "${ZSH_VERSION-}" ]; then
+  emulate -R sh # native zsh fires an EXIT trap set in a function when that function returns (POSIX_TRAPS off)
+fi
 set -u
 
 stage=''

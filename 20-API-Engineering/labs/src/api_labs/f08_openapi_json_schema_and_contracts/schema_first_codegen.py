@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -26,7 +27,6 @@ from datamodel_code_generator import (
     generate,
 )
 from datamodel_code_generator.enums import DataModelType, StrictTypes
-from mypy import api as mypy_api
 from pydantic import BaseModel, ValidationError
 
 _MONEY: Final[dict[str, Any]] = {
@@ -240,8 +240,12 @@ def mypy_strict_errors(source: str) -> list[str]:
         models.write_text(source, encoding="utf-8")
         config = root / "mypy.ini"
         config.write_text("[mypy]\nstrict = True\nplugins = pydantic.mypy\n", encoding="utf-8")
-        stdout, _stderr, _status = mypy_api.run(
+        # The mypy entry point changes recursion and GC thresholds in its process.
+        result = subprocess.run(  # noqa: S603 - Run the installed checker on a local file.
             [
+                sys.executable,
+                "-m",
+                "mypy",
                 "--config-file",
                 str(config),
                 "--cache-dir",
@@ -251,7 +255,15 @@ def mypy_strict_errors(source: str) -> list[str]:
                 "--no-error-summary",
                 "--show-error-codes",
                 str(models),
-            ]
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=300,  # a hang guard: mypy took over 30 s on a loaded host
         )
-    errors = [line for line in stdout.splitlines() if ": error:" in line]
+    errors = [line for line in result.stdout.splitlines() if ": error:" in line]
+    if result.returncode not in (0, 1) or (result.returncode == 1 and not errors):
+        raise RuntimeError(
+            f"mypy exited with {result.returncode}: {result.stderr or result.stdout}"
+        )
     return [line.rsplit("[", 1)[-1].rstrip("]") for line in errors]

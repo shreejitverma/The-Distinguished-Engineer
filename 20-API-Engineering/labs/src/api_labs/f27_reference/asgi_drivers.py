@@ -36,8 +36,8 @@ class HttpExchange:
     """Everything one HTTP connection scope saw."""
 
     scope: Scope
-    received: list[Message] = field(default_factory=list)
-    sent: list[Message] = field(default_factory=list)
+    received: list[Message] = field(default_factory=list[Message])
+    sent: list[Message] = field(default_factory=list[Message])
     error: BaseException | None = None
 
     @property
@@ -137,8 +137,8 @@ class LifespanExchange:
     """Outcome of one lifespan scope."""
 
     scope: Scope
-    received: list[Message] = field(default_factory=list)
-    sent: list[Message] = field(default_factory=list)
+    received: list[Message] = field(default_factory=list[Message])
+    sent: list[Message] = field(default_factory=list[Message])
     startup_error: BaseException | None = None
     shutdown_error: BaseException | None = None
 
@@ -165,7 +165,10 @@ async def run_lifespan(app: ASGIApp, *, with_state: bool = True) -> LifespanExch
         exchange.sent.append(dict(message))
         await outbox.put(message)
 
-    task = asyncio.create_task(app(scope, receive, send))
+    async def run_app() -> None:
+        await app(scope, receive, send)
+
+    task = asyncio.create_task(run_app())
 
     async def next_reply() -> Message | None:
         getter = asyncio.create_task(outbox.get())
@@ -201,8 +204,8 @@ class WebSocketExchange:
     """Everything one WebSocket connection scope saw."""
 
     scope: Scope
-    received: list[Message] = field(default_factory=list)
-    sent: list[Message] = field(default_factory=list)
+    received: list[Message] = field(default_factory=list[Message])
+    sent: list[Message] = field(default_factory=list[Message])
     error: BaseException | None = None
 
     @property

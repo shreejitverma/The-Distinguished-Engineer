@@ -29,32 +29,23 @@ mode_of() {
   [ "$status" -eq 0 ]
   [ "$output" = 'already present' ]
   cmp -s "$rc" "$BATS_TEST_TMPDIR/after-first"
-  expected=$(printf 'export EDITOR=vi\n# >>> myapp >>>\n. "$HOME/.myapp/env"\n# <<< myapp <<<\n_')
-  [ "$(
-    cat "$rc"
-    printf _
-  )" = "$expected" ]
+  printf 'export EDITOR=vi\n# >>> myapp >>>\n. "$HOME/.myapp/env"\n# <<< myapp <<<\n' >"$BATS_TEST_TMPDIR/expected"
+  cmp "$BATS_TEST_TMPDIR/expected" "$rc"
 }
 
 @test "add creates a missing file" {
   run_lab "$block" add "$rc" myapp "$line"
   [ "$status" -eq 0 ]
-  expected=$(printf '# >>> myapp >>>\n. "$HOME/.myapp/env"\n# <<< myapp <<<\n_')
-  [ "$(
-    cat "$rc"
-    printf _
-  )" = "$expected" ]
+  printf '# >>> myapp >>>\n. "$HOME/.myapp/env"\n# <<< myapp <<<\n' >"$BATS_TEST_TMPDIR/expected"
+  cmp "$BATS_TEST_TMPDIR/expected" "$rc"
 }
 
 @test "a last line without a newline is not glued to the begin marker" {
   printf 'export EDITOR=vi' >"$rc"
   run_lab "$block" add "$rc" myapp "$line"
   [ "$status" -eq 0 ]
-  expected=$(printf 'export EDITOR=vi\n# >>> myapp >>>\n. "$HOME/.myapp/env"\n# <<< myapp <<<\n_')
-  [ "$(
-    cat "$rc"
-    printf _
-  )" = "$expected" ]
+  printf 'export EDITOR=vi\n# >>> myapp >>>\n. "$HOME/.myapp/env"\n# <<< myapp <<<\n' >"$BATS_TEST_TMPDIR/expected"
+  cmp "$BATS_TEST_TMPDIR/expected" "$rc"
 }
 
 @test "remove restores the original bytes when the file ended with a newline" {
@@ -75,11 +66,8 @@ mode_of() {
   run_lab "$block" add "$rc" two 'echo two'
   run_lab "$block" remove "$rc" one
   [ "$status" -eq 0 ]
-  expected=$(printf '# >>> two >>>\necho two\n# <<< two <<<\n_')
-  [ "$(
-    cat "$rc"
-    printf _
-  )" = "$expected" ]
+  printf '# >>> two >>>\necho two\n# <<< two <<<\n' >"$BATS_TEST_TMPDIR/expected"
+  cmp "$BATS_TEST_TMPDIR/expected" "$rc"
 }
 
 @test "an unterminated block is refused and the file is left byte for byte" {
@@ -101,16 +89,19 @@ mode_of() {
   run_lab "$block" remove "$rc" myapp
   [ "$status" -eq 0 ]
   [ -L "$rc" ]
-  [ "$(cat "$BATS_TEST_TMPDIR/real-rc")" = 'export EDITOR=vi' ]
+  actual=$(cat "$BATS_TEST_TMPDIR/real-rc")
+  [ "$actual" = 'export EDITOR=vi' ]
 }
 
 @test "add and remove keep the file's mode" {
   printf 'export EDITOR=vi\n' >"$rc"
   chmod 0640 "$rc"
   run_lab "$block" add "$rc" myapp "$line"
-  [ "$(mode_of "$rc")" = '-rw-r-----' ]
+  file_mode=$(mode_of "$rc")
+  [ "$file_mode" = '-rw-r-----' ]
   run_lab "$block" remove "$rc" myapp
-  [ "$(mode_of "$rc")" = '-rw-r-----' ]
+  file_mode=$(mode_of "$rc")
+  [ "$file_mode" = '-rw-r-----' ]
 }
 
 @test "a bad ID or wrong arguments are usage errors" {

@@ -527,21 +527,49 @@ static size_t parse_octals(const char *s, char *out, size_t max) {
   return n;
 }
 
-/* Count the prompts in a chunk of terminal output; *held carries a match across two chunks. */
-static int count_prompts(const char *buf, size_t n, int *held) {
-  const char *want = PROMPT;
-  size_t len = strlen(want);
+/* Prompt detection state carried across chunks of terminal output: the last few bytes seen. */
+struct prompt_scan {
+  char tail[8];
+  size_t len;
+  long pos;         /* bytes seen so far */
+  long prompt_end;  /* value of pos just after the last PROMPT counted */
+};
+
+/* scan_ends_with: whether the bytes seen so far end with WANT. */
+static int scan_ends_with(const struct prompt_scan *ps, const char *want) {
+  size_t n = strlen(want);
+  return ps->len >= n && memcmp(ps->tail + ps->len - n, want, n) == 0;
+}
+
+/* Count the prompts in a chunk of terminal output.
+ * A prompt is PROMPT, or BusyBox ash's cursor query ESC [ 6 n when PROMPT " " did not come just
+ * before it. BusyBox's line editor writes the prompt and then, only when no input is waiting, the
+ * query, in two write calls to the terminal. Its SIGCHLD handler has no SA_RESTART, and the SIGCHLD
+ * that reports a job resumed by bg arrived 30 microseconds before the prompt write (both traced in
+ * the Debian image, BusyBox 1.37.0). In 3 of 48 sessions the prompt never reached the terminal while
+ * the query did, so waiting for PROMPT alone left this harness and the shell each waiting for the
+ * other. */
+static int count_prompts(const char *buf, size_t n, struct prompt_scan *ps) {
+  static const char query[] = "\033[6n";
   int found = 0;
   size_t i;
   for (i = 0; i < n; i++) {
-    if (buf[i] == want[*held]) {
-      *held = *held + 1;
-      if ((size_t)*held == len) {
+    if (ps->len == sizeof(ps->tail)) {
+      memmove(ps->tail, ps->tail + 1, sizeof(ps->tail) - 1);
+      ps->len--;
+    }
+    ps->tail[ps->len++] = buf[i];
+    ps->pos++;
+    /* Matches do not overlap: "@@@" holds one prompt, not two. */
+    if (scan_ends_with(ps, PROMPT) && ps->pos - ps->prompt_end >= (long)strlen(PROMPT)) {
+      found++;
+      ps->prompt_end = ps->pos;
+    } else if (scan_ends_with(ps, query)) {
+      size_t keep = ps->len - (sizeof(query) - 1);
+      size_t plen = strlen(PROMPT " ");
+      if (keep < plen || memcmp(ps->tail + keep - plen, PROMPT " ", plen) != 0) {
         found++;
-        *held = 0;
       }
-    } else {
-      *held = buf[i] == want[0] ? 1 : 0;
     }
   }
   return found;
@@ -592,7 +620,7 @@ static int cmd_pty(int argc, char **argv) {
   pid_t child;
   int status = 0;
   int cur = 0;
-  int held = 0;
+  struct prompt_scan scan = {{0}, 0, 0, 0};
   long prompts = 0;
   long prompts_at_last_step = 0;
   long ready_since = 0;
@@ -714,7 +742,7 @@ static int cmd_pty(int argc, char **argv) {
     if (poll(&pf, 1, 50) > 0 && (pf.revents & POLLIN)) {
       n = read(master, buf, sizeof(buf));
       if (n > 0) {
-        prompts += count_prompts(buf, (size_t)n, &held);
+        prompts += count_prompts(buf, (size_t)n, &scan);
         if (write(out_fd, buf, (size_t)n) < 0) {
           perror("write tty.out");
         }

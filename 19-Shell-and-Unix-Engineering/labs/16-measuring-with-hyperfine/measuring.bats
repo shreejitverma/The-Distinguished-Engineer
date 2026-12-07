@@ -93,21 +93,27 @@ num_cmp() {
 @test "peak RSS is normalized to bytes and includes a waited-for grandchild" {
   hrun run -- "$H" alloc 64
   [ "$status" -eq 0 ]
-  [ "$(kv "$output" maxrss_bytes)" -ge 67108864 ]
-  [ "$(kv "$output" maxrss_bytes)" -lt 536870912 ]
+  rss=$(kv "$output" maxrss_bytes)
+  [ "$rss" -ge 67108864 ]
+  [ "$rss" -lt 536870912 ]
   hrun run -- /bin/sh -c '"$1" alloc 64' sh "$H"
   [ "$status" -eq 0 ]
-  [ "$(kv "$output" maxrss_bytes)" -ge 67108864 ]
-  [ "$(kv "$output" maxrss_bytes)" -lt 536870912 ]
+  rss=$(kv "$output" maxrss_bytes)
+  [ "$rss" -ge 67108864 ]
+  [ "$rss" -lt 536870912 ]
 }
 
 @test "exit status and fatal signal are told apart" {
   hrun run -- /bin/sh -c 'exit 3'
-  [ "$(kv "$output" exit)" = 3 ]
-  [ "$(kv "$output" sig)" = 0 ]
+  exit_code=$(kv "$output" exit)
+  [ "$exit_code" = 3 ]
+  sig=$(kv "$output" sig)
+  [ "$sig" = 0 ]
   hrun run -- /bin/sh -c 'kill -TERM $$'
-  [ "$(kv "$output" exit)" = -1 ]
-  [ "$(kv "$output" sig)" = 15 ]
+  exit_code=$(kv "$output" exit)
+  [ "$exit_code" = -1 ]
+  sig=$(kv "$output" sig)
+  [ "$sig" = 15 ]
 }
 
 @test "a command that cannot be exec'd is a spawn error, not exit status 127" {
@@ -118,31 +124,38 @@ num_cmp() {
   [ "$output" = "spawn_errno=2" ]
   lab_shell_words
   hrun run -- "${LAB_SHELL_WORDS[@]}" -c 'bench_no_such_function() { :; }; bench_no_such_function'
-  [ "$(kv "$output" exit)" = 0 ]
+  exit_code=$(kv "$output" exit)
+  [ "$exit_code" = 0 ]
 }
 
 @test "direct spawn passes metacharacters literally and a shell expands them" {
   hrun run -o "$BATS_TEST_TMPDIR/raw" -- "$H" args '$HOME' '~' '*'
   [ "$status" -eq 0 ]
-  [ "$(cat "$BATS_TEST_TMPDIR/raw")" = "$(printf '%s\n%s\n%s' '$HOME' '~' '*')" ]
+  raw_args=$(cat "$BATS_TEST_TMPDIR/raw")
+  [ "$raw_args" = "$(printf '%s\n%s\n%s' '$HOME' '~' '*')" ]
   lab_shell_words
   hrun run -o "$BATS_TEST_TMPDIR/expanded" -- "${LAB_SHELL_WORDS[@]}" -c '"$1" args $HOME ~' bench "$H"
   [ "$status" -eq 0 ]
-  [ "$(cat "$BATS_TEST_TMPDIR/expanded")" = "$(printf '%s\n%s' "$HOME" "$HOME")" ]
+  expanded_args=$(cat "$BATS_TEST_TMPDIR/expanded")
+  [ "$expanded_args" = "$(printf '%s\n%s' "$HOME" "$HOME")" ]
 }
 
 @test "output goes to /dev/null by default, so a program can detect it; a pipe or file defeats that" {
   hrun run -- "$H" stdout-kind
-  [ "$(kv "$output" exit)" = 10 ]
+  exit_code=$(kv "$output" exit)
+  [ "$exit_code" = 10 ]
   hrun run -o pipe -- "$H" stdout-kind
-  [ "$(kv "$output" exit)" = 11 ]
+  exit_code=$(kv "$output" exit)
+  [ "$exit_code" = 11 ]
   hrun run -o "$BATS_TEST_TMPDIR/sink" -- "$H" stdout-kind
-  [ "$(kv "$output" exit)" = 12 ]
+  exit_code=$(kv "$output" exit)
+  [ "$exit_code" = 12 ]
 }
 
 @test "iteration tags and a random-length environment pad reach the benchmarked command" {
   hrun run -i warmup-3 -o "$BATS_TEST_TMPDIR/tag" -- "$H" getenv HYPERFINE_ITERATION
-  [ "$(cat "$BATS_TEST_TMPDIR/tag")" = "warmup-3" ]
+  tag=$(cat "$BATS_TEST_TMPDIR/tag")
+  [ "$tag" = "warmup-3" ]
   lengths=''
   for _ in 1 2 3 4 5 6 7 8; do
     hrun run -o "$BATS_TEST_TMPDIR/pad" -- "$H" getenv HYPERFINE_RANDOMIZED_ENVIRONMENT_OFFSET
@@ -154,15 +167,29 @@ num_cmp() {
     [ "${#pad}" -lt 4096 ]
     lengths="$lengths"$'\n'"${#pad}"
   done
-  distinct=$(printf '%s\n' "$lengths" | sed '/^$/d' | sort -u | wc -l)
+  distinct=$(awk 'NF && !seen[$0]++ { count++ } END { print count + 0 }' <<<"$lengths")
   [ "$distinct" -ge 2 ]
 }
 
 @test "stats: mean, sample standard deviation, median, MAD, and first-run outlier rule on every awk" {
-  local a count=0
+  local a awks count=0
+  local -a awk_command
+  awks=$(lab_awks)
   while IFS= read -r a; do
-    count=$((count + 1))
     export AWK=$a
+    read -r -a awk_command <<<"$a"
+    run "${awk_command[@]}" 'BEGIN { print sqrt(4) }'
+    if [ "$status" -ne 0 ]; then
+      # Debian's BusyBox awk is built without the optional math library.
+      [[ $output == *"Math support is not compiled in"* ]]
+      math_status=$status
+      run_lab "$BENCH" stats <<<$'1\n2'
+      [ "$status" -eq "$math_status" ]
+      [[ $output == *"Math support is not compiled in"* ]]
+      continue
+    fi
+    [ "$output" = 2 ]
+    count=$((count + 1))
     # 1..5
     run_lab "$BENCH" stats <<<"$(printf '%s\n' 1 2 3 4 5)"
     [ "$output" = "n=5 mean=3.000000 stddev=1.581139 median=3.000000 min=1.000000 max=5.000000 mad=1.000000 first_score=-2 first_outlier=no" ]
@@ -171,17 +198,22 @@ num_cmp() {
     [ "$output" = "n=5 mean=0.340000 stddev=0.089722 median=0.300000 min=0.290000 max=0.500000 mad=0.010000 first_score=20 first_outlier=yes" ]
     # the same slow value in the middle is not a first-run outlier
     run_lab "$BENCH" stats <<<"$(printf '%s\n' 0.30 0.5 0.29 0.31 0.30)"
-    [ "$(kv "$output" first_outlier)" = no ]
+    first_outlier=$(kv "$output" first_outlier)
+    [ "$first_outlier" = no ]
     # a fast first run has a negative score, which hyperfine does not warn about
     run_lab "$BENCH" stats <<<"$(printf '%s\n' 0.01 0.30 0.29 0.31 0.30)"
-    [ "$(kv "$output" first_outlier)" = no ]
+    first_outlier=$(kv "$output" first_outlier)
+    [ "$first_outlier" = no ]
     # MAD of zero is replaced by machine epsilon, so one different value is an outlier
     run_lab "$BENCH" stats <<<"$(printf '%s\n' 100 10 10 10 10 10 10 10)"
-    [ "$(kv "$output" first_outlier)" = yes ]
-    [ "$(kv "$output" mad)" = 0.000000 ]
+    first_outlier=$(kv "$output" first_outlier)
+    [ "$first_outlier" = yes ]
+    mad=$(kv "$output" mad)
+    [ "$mad" = 0.000000 ]
     run_lab "$BENCH" stats <<<"$(printf '%s\n' 10 10 10 10 10 10 10 100)"
-    [ "$(kv "$output" first_outlier)" = no ]
-  done < <(lab_awks)
+    first_outlier=$(kv "$output" first_outlier)
+    [ "$first_outlier" = no ]
+  done <<<"$awks"
   unset AWK
   [ "$count" -ge 1 ]
 }
@@ -219,28 +251,54 @@ num_cmp() {
     --setup "echo S >>\"$log\"" --prepare "echo P >>\"$log\"" --conclude "echo K >>\"$log\"" \
     --cleanup "echo Z >>\"$log\"" -- "echo C >>\"$log\""
   [ "$status" -eq 0 ]
-  [ "$(kv "$output" runs)" = 3 ]
-  [ "$(tr '\n' ' ' <"$log")" = "S P C K P C K P C K P C K P C K Z " ]
+  runs=$(kv "$output" runs)
+  [ "$runs" = 3 ]
+  sequence=$(tr '\n' ' ' <"$log")
+  [ "$sequence" = "S P C K P C K P C K P C K P C K Z " ]
 }
 
 @test "an unwarmed first run is the outlier, a warmup removes it, and prepare keeps every run cold" {
-  marker="$BATS_TEST_TMPDIR/marker"
-  cmd="if [ -e \"$marker\" ]; then :; else /bin/sleep 1; : >\"$marker\"; fi"
-  bench run --harness "$H" --shell "${LAB_SHELL:-sh}" --runs 4 -- "$cmd"
+  export WARM_MARKER="$BATS_TEST_TMPDIR/marker"
+  # Exercise the bench lifecycle with a harness that reports a fixed cost from the command.
+  harness="$BATS_TEST_TMPDIR/fixed-harness"
+  cmd="$BATS_TEST_TMPDIR/marker-command"
+  cat >"$harness" <<'EOF'
+#!/bin/sh
+[ "$1" = run ] && [ "$2" = -i ] && [ "$4" = -- ] || exit 2
+shift 4
+cost=$("$@") || exit 2
+printf 'wall_ns=%s exit=0 sig=0\n' "$cost"
+EOF
+  cat >"$cmd" <<'EOF'
+#!/bin/sh
+if [ -e "$WARM_MARKER" ]; then
+  printf '%s\n' 100000000
+else
+  : >"$WARM_MARKER" || exit 2
+  printf '%s\n' 1000000000
+fi
+EOF
+  chmod +x "$harness" "$cmd"
+  bench run --harness "$harness" --runs 4 -- "$cmd"
   [ "$status" -eq 0 ]
-  [ "$(kv "$output" first_outlier)" = yes ]
-  num_cmp "$(kv "$output" max)" ge 0.9
+  first_outlier=$(kv "$output" first_outlier)
+  [ "$first_outlier" = yes ]
+  max_time=$(kv "$output" max)
+  [ "$max_time" = 1.000000 ]
 
-  rm -f "$marker"
-  bench run --harness "$H" --shell "${LAB_SHELL:-sh}" --warmup 1 --runs 4 -- "$cmd"
+  rm -f "$WARM_MARKER"
+  bench run --harness "$harness" --warmup 1 --runs 4 -- "$cmd"
   [ "$status" -eq 0 ]
-  [ "$(kv "$output" first_outlier)" = no ]
-  num_cmp "$(kv "$output" max)" lt 0.5
+  first_outlier=$(kv "$output" first_outlier)
+  [ "$first_outlier" = no ]
+  max_time=$(kv "$output" max)
+  [ "$max_time" = 0.100000 ]
 
-  rm -f "$marker"
-  bench run --harness "$H" --shell "${LAB_SHELL:-sh}" --runs 3 --prepare "rm -f \"$marker\"" -- "$cmd"
+  rm -f "$WARM_MARKER"
+  bench run --harness "$harness" --runs 3 --prepare 'rm -f "$WARM_MARKER"' -- "$cmd"
   [ "$status" -eq 0 ]
-  num_cmp "$(kv "$output" min)" ge 0.9
+  min_time=$(kv "$output" min)
+  [ "$min_time" = 1.000000 ]
 }
 
 @test "shell calibration: the empty-shell mean is subtracted from every run" {
@@ -249,18 +307,22 @@ num_cmp() {
   overhead=$(kv "$output" overhead_s)
   num_cmp "$overhead" gt 0
   num_cmp "$overhead" lt 0.5
-  num_cmp "$(kv "$output" raw_mean_s)" gt "$(kv "$output" mean)"
-  num_cmp "$(kv "$output" mean)" ge 0.9
-  num_cmp "$(kv "$output" mean)" lt 1.9
+  raw_mean=$(kv "$output" raw_mean_s)
+  corrected_mean=$(kv "$output" mean)
+  num_cmp "$raw_mean" gt "$corrected_mean"
+  num_cmp "$corrected_mean" ge 0.9
+  num_cmp "$corrected_mean" lt 1.9
 }
 
 @test "run count end to end: the 3 s target, the minimum, and the cap" {
   bench run --harness "$H" --min-runs 2 -- /bin/sleep 1
   [ "$status" -eq 0 ]
-  [ "$(kv "$output" runs)" = 2 ]
+  runs=$(kv "$output" runs)
+  [ "$runs" = 2 ]
   bench run --harness "$H" --min-runs 2 --max-runs 5 -- "$H" args x
   [ "$status" -eq 0 ]
-  [ "$(kv "$output" runs)" = 5 ]
+  runs=$(kv "$output" runs)
+  [ "$runs" = 5 ]
 }
 
 @test "a non-zero exit aborts the benchmark and names the command and iteration" {

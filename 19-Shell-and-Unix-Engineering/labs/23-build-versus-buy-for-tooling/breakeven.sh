@@ -4,7 +4,7 @@
 # It is a bookkeeping device for an argument, not a forecast; every input is a claim someone must defend.
 # Usage: breakeven.sh BUILD_UPFRONT BUILD_ANNUAL BUY_UPFRONT BUY_ANNUAL YEARS
 # Inputs are non-negative decimal integers of at most 9 digits with no leading zero; YEARS is at most 100.
-# Exit: 0 table printed, 2 usage error.
+# Exit: 0 table printed, 2 usage error, 3 a total would overflow this shell's 32-bit arithmetic (mksh).
 usage() {
   echo "usage: breakeven.sh BUILD_UPFRONT BUILD_ANNUAL BUY_UPFRONT BUY_ANNUAL YEARS" >&2
   exit 2
@@ -24,6 +24,18 @@ build_yr=$2
 buy_up=$3
 buy_yr=$4
 horizon=$5
+# POSIX requires only signed long arithmetic, and mksh computes in 32 bits on every platform, so
+# 2147483647 + 1 wraps there; refuse inputs whose last total would wrap instead of printing it.
+if [ $((2147483647 + 1)) -lt 0 ]; then
+  for pair in "$build_up $build_yr" "$buy_up $buy_yr"; do
+    up=${pair% *}
+    yr=${pair#* }
+    if [ "$yr" -gt 0 ] && [ $(((2147483647 - up) / yr)) -lt "$horizon" ]; then
+      echo "breakeven.sh: a total would exceed 2147483647, the limit of this shell's arithmetic" >&2
+      exit 3
+    fi
+  done
+fi
 printf 'year build buy cheaper\n'
 y=0
 ref=

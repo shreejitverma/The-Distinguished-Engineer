@@ -132,6 +132,9 @@ If one exists, it reports and removes it immediately without blocking.
 If no dead jobs are present, it falls through to `wait_for`, whose `waitchld(pid, 1)` call blocks inside `waitpid(-1, &status, 0)`, an interruptible sleep in the kernel, until the next child exits; bash 5.3's `jobs.c` contains no `sigsuspend` or `pause` call.
 This recycles a slot as soon as the kernel reports the exit, with zero polling overhead.
 However, `wait -n` is non-standard (POSIX.1-2024 `wait` has no options): in the shell matrix dash (`Illegal option -n`), ksh93 (`-n: unknown option`), and yash (not a valid option) exit 2, mksh (`-n: unknown option`) and posh (`invalid option -- 'n'`) exit 1, and zsh treats `-n` as a job name and exits 127 (`job not found: -n`).
+BusyBox's `wait -n` exists but does not return the job's status in 1.37.0 (the same code is on `master` in the GitHub mirror `mirror/busybox`, last updated 2024-07-13, checked 2026-12-03): `waitcmd` takes the status from `dowait(DOWAIT_BLOCK_OR_SIG | DOWAIT_JOBSTATUS, NULL)`, but `dowait` returns its own 0-or-1 "reaped something" flag, `rpid`, not the status `waitone` computed (BusyBox 1.37.0 `shell/ash.c`, `dowait` and `waitcmd`).
+`dowait` keeps blocking while each job it reaps has a nonzero raw status, so one `wait -n` can reap several failed jobs, and the flag 1 then reads as `WIFSIGNALED`, giving `128 | WTERMSIG(1)` = 129; a call that reaps an exit 0 returns 0.
+In the lab, a `waitn` pool of workers exiting 3, 0, 7, 0 under BusyBox ash reports `jobs=4 ok=3 failed=1 codes=129` instead of the codes 3 and 7 (Alpine and Debian matrix images, 20 of 20 runs, also under CPU load), so a BusyBox pool that must report statuses has to use `wait PID`.
 
 ### Alternative Synchronization: Descriptor Semaphores
 
@@ -174,7 +177,7 @@ The table below summarizes shell built-in behavior, job tracking semantics, and 
 | mksh R59 | No (`-n: unknown option`, exits 1) | Forgets running jobs (127) | Redirects to `/dev/null` | Subshell (jobs isolated) | `128 + N` (143 for SIGTERM) |
 | yash 2.58.1 | No (not a valid option, exits 2) | Forgets every job (127) | Redirects to `/dev/null` | Subshell (jobs isolated) | `384 + N` (399 for SIGTERM) |
 | posh 0.14.1 | No (`invalid option -- 'n'`, exits 1) | Forgets running jobs (127) | Redirects to `/dev/null` | Subshell (jobs isolated) | `128 + N` (143 for SIGTERM) |
-| BusyBox 1.37.0 ash | Build option `ASH_BASH_COMPAT`; yes in Debian and Alpine builds | Keeps every status | Redirects to `/dev/null` | Subshell (jobs isolated) | `128 + N` (143 for SIGTERM) |
+| BusyBox 1.37.0 ash | Build option `ASH_BASH_COMPAT`; yes in Debian and Alpine builds, but it returns 0 or 129 instead of the job's status | Keeps every status | Redirects to `/dev/null` | Subshell (jobs isolated) | `128 + N` (143 for SIGTERM) |
 
 ## Worked example
 
@@ -425,6 +428,7 @@ When evaluating concurrency architectures, apply the following decision framewor
 > > When the loop finishes, the parent shell executes the final `wait`, but knows zero child processes, terminating prematurely while workers are still running.
 > > Bug 2: `set -e` is active, so if the worker that `wait -n` reaps exited non-zero, the script immediately crashes, orphaning all running workers (the final bare `wait` always exits 0, so it hides failures instead).
 > > Bug 3: `jobs -r | wc -l` runs inside a command substitution `$(...)`, which executes in another subshell where the job table is frequently unpopulated or non-portable: in the shell matrix only bash and yash counted running jobs correctly, while dash, zsh, mksh, and ksh93 gave other counts.
+> > The lab's `jobs-count.sh DIR` holds two jobs at FIFOs and releases one before the second count, so a scheduling delay cannot finish both jobs.
 > >
 > > Follow-up: Rewrite this loop to be robust in Bash without using pipelines.
 

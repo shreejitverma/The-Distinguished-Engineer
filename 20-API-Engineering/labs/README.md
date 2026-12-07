@@ -63,6 +63,10 @@ Every lab test carries exactly one tier marker; `tests/conftest.py` fails collec
    ASGI and FastAPI endpoints use `httpx.AsyncClient` with `httpx.ASGITransport` and `asgi_lifespan.LifespanManager`, wire framing labs feed raw byte buffers into `h11`, `h2`, or `aioquic` state machines, Redis rate limiters use `fakeredis[lua]`, and SQLite labs use `aiosqlite`.
 2. `@pytest.mark.socket` (Tier 2): Binds ephemeral loopback sockets (`127.0.0.1:0`) or UNIX domain sockets for TLS 1.3 and mTLS handshakes, ASGI server worker lifecycle and `SIGTERM` drain tests, and `grpc.aio` streaming and deadline propagation.
 
+A module whose assertions depend on wall-clock time or on idle CPUs (speedup ratios, micro-benchmark orderings, deadlines and read timeouts of tens of milliseconds, the event-loop watchdog) also sets `pytestmark = pytest.mark.serial`.
+`serial` is not a tier: it only tells the gate to run that module after the parallel phase, so other workers cannot steal the CPU time the assertion measures.
+Under twelve `pytest-xdist` workers on a loaded macOS host, speedups of `0.33x` and `0.81x` against a floor of `2.0x`, a reversed benchmark order, and gRPC deadlines that expired before the handler answered were all seen in modules that now carry it.
+
 ## Running locally
 
 Run the full gate from the repository root:
@@ -81,8 +85,18 @@ uv run --frozen ruff format --check src tests
 uv run --frozen ruff check src tests
 uv run --frozen mypy src tests
 uv run --frozen pyright src tests
-uv run --frozen pytest --cov --cov-report=term-missing --cov-fail-under=95
+uv run --frozen pytest -n 4 -m "not serial" --cov --cov-report=
+uv run --frozen pytest -m serial --cov --cov-append --cov-report=term-missing --cov-fail-under=95
 ```
+
+The gate runs pytest in two phases that share one time budget.
+First every test not marked `serial` runs with `-n N` through `pytest-xdist` (pinned in the `dev` group), four workers by default, and `pytest-cov` combines the workers' coverage.
+Then the `serial` tests run in one process on an otherwise idle machine and append their coverage, and the 95% floor is checked on the combined data.
+Set `LAB_PYTEST_WORKERS` to override the worker count and `LAB_SUITE_TIMEOUT` (default 900 seconds) to change the time limit for both phases together.
+On Linux the gate also points `TMPDIR` at a fresh directory on the `/dev/shm` tmpfs and removes it afterwards.
+Many labs keep SQLite files under pytest's `tmp_path`, and every SQLite commit is an `fsync`: Linux honours it on a real disk (about 0.5 s per commit was measured on a loaded Ubuntu 24.04 host), while macOS `fsync` does not flush the drive cache and tmpfs returns at once.
+No lab asserts durability, so the tmpfs changes how long the suite takes, not what it proves.
+Run a single module without `-n` while iterating; worker start-up costs more than it saves for a few tests.
 
 Run the suite against the SQLAlchemy 2.0 compatibility leg instead of the default 2.1 group:
 

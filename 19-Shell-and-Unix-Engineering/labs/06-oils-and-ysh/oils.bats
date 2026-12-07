@@ -94,12 +94,21 @@ run_ysh() { LAB_SHELL="$OILS ysh" run_lab_c "$@"; }
 
 # Oils echoes the failing source line in its diagnostics, so each marker is computed ($[40 + 2] prints 42),
 # which keeps it out of the echoed source and proves whether the line after a failure ran.
+# The diagnostics also carry a PID, which may contain the digits 42, so a marker counts only as a whole line.
+
+# no_line TEXT OUTPUT: succeed when no line of OUTPUT is exactly TEXT.
+no_line() {
+  local line
+  while IFS= read -r line; do
+    [ "$line" != "$1" ] || return 1
+  done <<<"$2"
+}
 @test "errexit is off in OSH and on in YSH, and try turns a failure into _error.code with status 0" {
   run_osh 'false; echo $[40 + 2]'
   [ "$output" = 42 ]
   run_ysh 'false; echo $[40 + 2]'
   [ "$status" -eq 1 ]
-  [[ $output != *42* ]]
+  no_line 42 "$output"
   run_ysh 'try { /bin/sh -c "exit 3" }; echo "$? $[_error.code]"'
   [ "$status" -eq 0 ]
   [ "$output" = "0 3" ]
@@ -113,7 +122,8 @@ run_ysh() { LAB_SHELL="$OILS ysh" run_lab_c "$@"; }
   [ "$output" = 55 ]
   run_ysh "if boolstatus /bin/sh -c 'exit 2' $branches"
   [ "$status" -ne 0 ]
-  [[ $output != *42* && $output != *55* ]]
+  no_line 42 "$output"
+  no_line 55 "$output"
 }
 
 @test "command_sub_errexit makes a failed command substitution fatal in YSH but not in set -e OSH" {
@@ -129,8 +139,13 @@ run_ysh() { LAB_SHELL="$OILS ysh" run_lab_c "$@"; }
 }
 
 @test "yes | head under pipefail reports 141, sigpipe_status_ok maps it to 0, and the shell names the signal" {
+  # The name is the C library's strsignal(SIGPIPE): macOS appends the number, glibc and musl do not.
+  case $(uname -s) in
+    Darwin) name='Broken pipe: 13' ;;
+    *) name='Broken pipe' ;;
+  esac
   run_osh 'set -o pipefail; yes | head -n 1 >/dev/null; echo "${PIPESTATUS[@]}"'
-  [[ $output == *"Broken pipe: 13"* ]]
+  [[ $output == *"$name"* ]]
   [[ $output == *"141 0" ]]
   run_osh 'shopt -s sigpipe_status_ok; yes | head -n 1 >/dev/null; echo "${PIPESTATUS[@]}"'
   [[ $output == *"0 0" ]]
@@ -138,8 +153,8 @@ run_ysh() { LAB_SHELL="$OILS ysh" run_lab_c "$@"; }
   version=${output#version=}
   run_osh 'yes | head -n 1 >/dev/null; echo done'
   case $version in
-    0.38.0) [[ $output == *"Broken pipe: 13 (core dumped)"* ]] ;; # upstream wart: see the note
-    *) [[ $output == *"Broken pipe: 13"* ]] ;;
+    0.38.0) [[ $output == *"$name (core dumped)"* ]] ;; # upstream wart: see the note
+    *) [[ $output == *"$name"* ]] ;;
   esac
 }
 

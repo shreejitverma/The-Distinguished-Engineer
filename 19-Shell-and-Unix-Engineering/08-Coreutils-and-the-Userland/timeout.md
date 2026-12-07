@@ -141,6 +141,7 @@ If a signal arrives before `fork` or before the child has execed (`monitored_pid
 
 After `waitpid`, an exit code passes through; a signal death that was not a timeout turns off core dumps (`prctl (PR_SET_DUMPABLE, 0)` on Linux, else `setrlimit (RLIMIT_CORE, 0)`), restores `SIG_DFL`, unblocks, and `raise`s the same signal; a `SIGKILL` after a timeout sets `preserve_status` so that `-f -k` yields 137 instead of 124; and otherwise a timeout yields 124, while `-p` yields `128 + sig` as an ordinary exit code.
 That last detail is a real divergence: GNU `-p` reports a timed-out `SIGTERM` as the exit code 143, which ksh93 also shows as 143, while BSD `-p` dies of the signal, which ksh93 shows as 271 (measured by the lab, both implementations under `/bin/ksh`).
+GNU accepts the short spellings `-f` and `-p` only from 9.6; an older GNU `timeout`, such as Ubuntu 24.04's 9.4, rejects them as invalid options with status 125 and runs nothing, so the lab asserts that rejection there and checks the same behavior through `--foreground` and `--preserve-status`.
 
 ### History of the GNU behavior
 
@@ -245,8 +246,8 @@ The implementations:
 | Time-out exit | 124 (lab) | 124 (lab) | 124 (source) | signal death (source, lab) | 124 (source) |
 | `0` | no limit (lab) | no limit (lab) | no limit (source) | signal at once (source, lab) | no limit (source: uucore `wait_or_timeout` "Zero disables the timer") |
 | `-s KILL` without `-f` | `timeout` dies of `SIGKILL` (lab) | `timeout` dies of `SIGKILL` (lab) | 124, reaper not signalled (source) | command dies of `SIGKILL` (source, lab) | `timeout` dies of `SIGKILL` (source) |
-| `-f -s KILL` | exit 137 (lab) | 124 (lab) | 124 (source) | usage error 1 (source, lab) | exit 137 (source) |
-| `-p` after a `SIGTERM` time-out | exit 143 (lab) | dies of `SIGTERM` (lab) | dies of `SIGTERM` (source) | usage error 1 (source, lab) | exit 143 (source) |
+| `-f -s KILL` | exit 137 (lab); before 9.6 `-f` is a usage error 125 and `--foreground` gives 137 (lab, Ubuntu 24.04) | 124 (lab) | 124 (source) | usage error 1 (source, lab) | exit 137 (source) |
+| `-p` after a `SIGTERM` time-out | exit 143 (lab); before 9.6 `-p` is a usage error 125 and `--preserve-status` gives 143 (lab, Ubuntu 24.04) | dies of `SIGTERM` (lab) | dies of `SIGTERM` (source) | usage error 1 (source, lab) | exit 143 (source) |
 | Stopped command at the limit | `SIGCONT` sent, 124 (lab) | exits 1 at the stop (lab) | `SIGCONT` sent (source) | no `SIGCONT`, `-k` `SIGKILL` (source, lab) | `SIGCONT` sent without `-f` (source) |
 | Inherited ignored `SIGHUP` kept | yes since 9.10; no before (lab) | yes (lab) | yes, handlers installed after `fork` (source) | yes, no handlers (source, lab) | yes (source: `prepare` installs only a `SIGCHLD` handler; other signals are blocked for `sigwait`, which leaves dispositions alone) |
 | Invalid duration | 125 (lab) | 125 (lab) | 125 (source) | 1 (source, lab) | 125 (source) |
@@ -345,7 +346,8 @@ The lab's other tests are the portability table: each row above that says "lab" 
 
 > [!warning] Killed output is lost output
 > Trigger: `{ produce; } | timeout 5 grep pattern | consumer`, or any filter killed while its stdio buffer is full.
-> Symptom: lines the filter already matched never appear; the lab's `grep` had matched `line` and printed nothing when killed.
+> Symptom: matches still in the filter's output buffer disappear when it is killed.
+> GNU grep on Debian and BSD grep on macOS print nothing in the lab, while Alpine's BusyBox grep writes `line` before it is killed.
 > Fix: line-buffer the filter (`grep --line-buffered`, `stdbuf -oL`, see [[stdio-Buffering-and-stdbuf]]) or have it catch `SIGTERM` and flush; `SIGTERM`'s default action is abnormal termination (POSIX.1-2024 XBD `<signal.h>`, action T), which skips `exit`'s flush.
 
 > [!warning] Old GNU `timeout` drops `nohup` protection

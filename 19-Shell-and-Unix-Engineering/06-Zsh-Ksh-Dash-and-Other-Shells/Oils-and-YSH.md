@@ -419,7 +419,7 @@ ok 23 demo.ysh prints the documented output
 
 > [!warning] "Broken pipe: 13 (core dumped)" on every signaled child
 > Trigger: any child killed by a signal under OSH or YSH 0.38.0, such as `yes | head -n 1` followed by another command.
-> Symptom: the shell prints "Broken pipe: 13 (core dumped)" on stderr; the same `(core dumped)` suffix appears for SIGTERM ("Terminated: 15 (core dumped)") and SIGSEGV; no core file is involved.
+> Symptom: the shell prints "Broken pipe: 13 (core dumped)" on stderr on macOS and "Broken pipe (core dumped)" on Linux (the name is the C library's `strsignal`, and only macOS appends the number); the same `(core dumped)` suffix appears for SIGTERM ("Terminated: 15 (core dumped)", or "Terminated (core dumped)" on glibc and musl) and SIGSEGV; no core file is involved.
 > Cause: in the 0.38.0 generated source the reaping code assigns `status = 128 + term_sig` and then tests `WCOREDUMP(status)` on that converted value, whose bit `0x80` (the `WCOREFLAG` that `WCOREDUMP` tests) is always set for signals below 128 (`Waiter::WaitForOne` in `_gen/bin/oils_for_unix.mycpp.cc`, line 27725); the same order is still in `Waiter.WaitForOne` in upstream `core/process.py` at master commit `d114978ca4` of 2026-11-02, and a search of the upstream issue tracker for "core dumped" found no report (as of 2026-11).
 > Fix: redirect stderr of the group (`{ yes | head -n 1; } 2>/dev/null`, asserted in the lab), and do not scrape this text in log monitors; use `sigpipe_status_ok` for the status.
 

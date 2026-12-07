@@ -36,6 +36,19 @@ jobs:
           SHFMT_SHA256: '76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf'
           BATS_VERSION: '1.14.0'
           BATS_SHA256: 'bb537b70b15b732f6d8827dd6578e3d8ce166636ce1f18ea9a074184fcce9177'
+          # Lab 06-oils-and-ysh fails on purpose without it; built from the source tarball (hash taken 2026-12-04).
+          OILS_VERSION: '0.38.0'
+          OILS_SHA256: 'a33453722819b55ee552bfd7f3c2bab8f1940def55d5c8b46af16ce95bdf8803'
+          # The same releases as the matrix images (labs/matrix/*.Dockerfile), so host and container runs agree.
+          DIRENV_VERSION: '2.38.2'
+          DIRENV_SHA256: '148820a187930d36ca6a204504e5cdb30d8396cd1a97e64c3b3f10d793c11247'
+          DUCKDB_VERSION: '2.0.1'
+          DUCKDB_SHA256: 'b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca'
+          YQ_VERSION: '4.54.3'
+          YQ_SHA256: '129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973'
+          # Built from the source tarball: the static fish binary ships no data files, so it refuses to read config.
+          FISH_VERSION: '4.0.2'
+          FISH_SRC_SHA256: '6e1ecdb164285fc057b2f35acbdc20815c1623099e7bb47bbfc011120adf7e83'
         run: |
           set -euo pipefail
           prefix="$HOME/.local"
@@ -54,7 +67,26 @@ jobs:
           tar -xzf bats.tar.gz
           "bats-core-${BATS_VERSION}/install.sh" "$prefix"
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends zsh
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh libreadline-dev socat xmlstarlet tshark jq bind9-dnsutils openssh-server strace fzf zoxide lsof ripgrep miller tzdata-legacy
+          curl -fsSL -o direnv "https://github.com/direnv/direnv/releases/download/v${DIRENV_VERSION}/direnv.linux-amd64"
+          echo "${DIRENV_SHA256}  direnv" | sha256sum -c -
+          install -m 755 direnv "$prefix/bin/direnv"
+          curl -fsSL -o oils.tar.gz "https://oils.pub/download/oils-for-unix-${OILS_VERSION}.tar.gz"
+          echo "${OILS_SHA256}  oils.tar.gz" | sha256sum -c -
+          tar -xzf oils.tar.gz
+          (cd "oils-for-unix-${OILS_VERSION}" && ./configure --prefix "$prefix" && _build/oils.sh && ./install)
+          curl -fsSL -o duckdb.tar.gz "https://github.com/duckdb/duckdb/releases/download/v${DUCKDB_VERSION}/duckdb-cli-linux-amd64.tar.gz"
+          echo "${DUCKDB_SHA256}  duckdb.tar.gz" | sha256sum -c -
+          tar -xzf duckdb.tar.gz -C "$prefix/bin" duckdb
+          curl -fsSL -o yq "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
+          echo "${YQ_SHA256}  yq" | sha256sum -c -
+          install -m 755 yq "$prefix/bin/yq"
+          curl -fsSL -o fish-src.tar.xz "https://github.com/fish-shell/fish-shell/releases/download/${FISH_VERSION}/fish-${FISH_VERSION}.tar.xz"
+          echo "${FISH_SRC_SHA256}  fish-src.tar.xz" | sha256sum -c -
+          tar -xJf fish-src.tar.xz
+          cmake -S "fish-${FISH_VERSION}" -B fish-build -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_BUILD_TYPE=Release
+          cmake --build fish-build -j"$(nproc)"
+          cmake --install fish-build
           echo "$prefix/bin" >> "$GITHUB_PATH"
 
       - uses: astral-sh/setup-uv@v10.3.3
@@ -71,11 +103,40 @@ jobs:
         run: |
           python3 -m unittest discover tools/tests
 
-  # Every shell lab under every shell in the Alpine and Debian matrix images (labs/matrix/).
+  # Every shell lab under every shell in the Alpine and Debian matrix images (labs/matrix/),
+  # one job per image and shell: a whole image runs for hours, past the 6-hour job limit.
+  # The shells are `run-matrix.sh --in-container --list` labels; a label missing from its image fails the job.
   shell-matrix:
+    name: shell-matrix (${{ matrix.image }}, ${{ matrix.shell }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: alpine, shell: sh}
+          - {image: alpine, shell: bash-system}
+          - {image: alpine, shell: bash-3.2}
+          - {image: alpine, shell: bash-4.4}
+          - {image: alpine, shell: bash-5.1}
+          - {image: alpine, shell: bash-5.2}
+          - {image: alpine, shell: bash-5.3}
+          - {image: alpine, shell: dash}
+          - {image: alpine, shell: mksh}
+          - {image: alpine, shell: yash}
+          - {image: alpine, shell: busybox-ash}
+          - {image: alpine, shell: zsh}
+          - {image: alpine, shell: zsh-sh}
+          - {image: debian, shell: sh}
+          - {image: debian, shell: bash-system}
+          - {image: debian, shell: dash}
+          - {image: debian, shell: posh}
+          - {image: debian, shell: ksh93}
+          - {image: debian, shell: mksh}
+          - {image: debian, shell: busybox-ash}
+          - {image: debian, shell: zsh}
+          - {image: debian, shell: zsh-sh}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Lab suites across the shell matrix
-        run: 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers
+      - name: Lab suites under one shell of the matrix
+        run: 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers --image "${{ matrix.image }}" --shell "${{ matrix.shell }}"

@@ -17,7 +17,7 @@ util_flavor() {
   fi
   out=$("$1" --version 2>&1 </dev/null) || true
   case $out in
-    *"GNU coreutils"*) echo gnu ;;
+    *"GNU coreutils"* | *"(coreutils)"*) echo gnu ;;
     *uutils*) echo uutils ;;
     *BusyBox*) echo busybox ;;
     *"illegal option"*) echo bsd ;;
@@ -28,7 +28,19 @@ util_flavor() {
 @test "demo: inner, left, full outer, and anti-join, then comm set operations" {
   run_lab "$PROBE" demo "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
-  expected='--- inner join
+  case $(util_flavor join) in
+    missing)
+      expected='join: absent
+--- comm -12: ids in both
+c1
+c2
+c3
+--- comm -3: ids in exactly one file (file 2 indented)
+c4
+|c9'
+      ;;
+    *)
+      expected='--- inner join
 c1,Alice,o-11
 c1,Alice,o-12
 c2,Bob,o-17
@@ -55,20 +67,37 @@ c3
 --- comm -3: ids in exactly one file (file 2 indented)
 c4
 |c9'
+      ;;
+  esac
   [ "$output" = "$expected" ]
 }
 
 @test "cross: a key repeated 3 times and 4 times yields the 12-line cross product in file-1-major order" {
   run_lab "$PROBE" cross "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
-  [ "${lines[0]}" = 12 ]
-  [ "${lines[1]}" = "k a1 b1" ]
-  [ "${lines[2]}" = "k a3 b4" ]
+  case $(util_flavor join) in
+    missing)
+      [ "$status" -eq 127 ]
+      [ "$output" = "join-comm.sh: join: not found" ]
+      ;;
+    *)
+      [ "$status" -eq 0 ]
+      [ "${lines[0]}" = 12 ]
+      [ "${lines[1]}" = "k a1 b1" ]
+      [ "${lines[2]}" = "k a3 b4" ]
+      ;;
+  esac
 }
 
 @test "sortkey: whole-line sort order loses a match; key sort finds all three" {
-  command -v join >/dev/null || skip "no join utility (BusyBox ships comm only)"
   run_lab "$PROBE" sortkey "$BATS_TEST_TMPDIR"
+  case $(util_flavor join) in
+    missing)
+      [ "$status" -eq 127 ]
+      [ "$output" = "join-comm.sh: join: not found" ]
+      return
+      ;;
+    *) ;;
+  esac
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "line-sorted: 10:y 1:x 2:z " ]
   [ "${lines[1]}" = "key-sorted:  1:x 10:y 2:z " ]
@@ -89,12 +118,20 @@ c4
 
 @test "blanks: default blank fields collapse, -t fields do not, and empty join fields pair" {
   run_lab "$PROBE" blanks "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "k 1 2" ]
-  [ "${lines[1]}" = "k|EMPTY|2" ]
-  [ "${lines[2]}" = "<empty>" ]
-  [ "${lines[3]}" = "m 1 2" ]
-  [ "${#lines[@]}" -eq 4 ]
+  case $(util_flavor join) in
+    missing)
+      [ "$status" -eq 127 ]
+      [ "$output" = "join-comm.sh: join: not found" ]
+      ;;
+    *)
+      [ "$status" -eq 0 ]
+      [ "${lines[0]}" = "k 1 2" ]
+      [ "${lines[1]}" = "k|EMPTY|2" ]
+      [ "${lines[2]}" = "<empty>" ]
+      [ "${lines[3]}" = "m 1 2" ]
+      [ "${#lines[@]}" -eq 4 ]
+      ;;
+  esac
 }
 
 @test "multiset: comm pairs occurrences, so a duplicate line lands in column 1 or 2" {
@@ -134,8 +171,15 @@ banana'
 }
 
 @test "ext-join: -a with -v, -e on an empty field, and -i differ by implementation" {
-  command -v join >/dev/null || skip "no join utility (BusyBox ships comm only)"
   run_lab "$PROBE" ext-join "$BATS_TEST_TMPDIR"
+  case $(util_flavor join) in
+    missing)
+      [ "$status" -eq 127 ]
+      [ "$output" = "join-comm.sh: join: not found" ]
+      return
+      ;;
+    *) ;;
+  esac
   [ "$status" -eq 0 ]
   case $(util_flavor join) in
     gnu)

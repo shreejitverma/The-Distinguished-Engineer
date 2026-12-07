@@ -3,6 +3,7 @@
 # At each "prompt" it evaluates the output of `direnv export bash`, which is exactly what the
 # bash hook evaluates, so the shell under test must parse direnv's output the way a real session would.
 # usage: session.sh ROOT
+# shellcheck source=SCRIPTDIR/isolate.sh
 . "${0%/*}/isolate.sh"
 root=$(cd "$1" && pwd -P) || exit 2
 lab_isolate "$root"

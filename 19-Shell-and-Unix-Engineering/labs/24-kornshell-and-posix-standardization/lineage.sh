@@ -30,7 +30,9 @@ case ${1-} in
     feature noclobber-override 'd=$(mktemp -d) || exit 1; trap "rm -rf \"$d\"" EXIT; : >"$d/f"; set -C; if echo x >"$d/f" 2>/dev/null; then exit 1; fi; echo y >|"$d/f"'
     ;;
   kept-out)
-    feature double-bracket '[[ a = a ]]'
+    # PATH points nowhere so that only the shell's own [[ counts: Alpine's BusyBox installs a
+    # /usr/bin/[[ applet, which dash would otherwise run as an external test command.
+    feature double-bracket 'PATH=/nonexistent; [[ a = a ]]'
     feature double-paren '((1 + 1 == 2))'
     feature function-keyword 'function f { :; }; f'
     feature typeset 'typeset x=1; [ "$x" = 1 ]'

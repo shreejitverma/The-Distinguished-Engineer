@@ -143,9 +143,12 @@ case ${mode} in
 esac
 
 status=0
+# A bash started as sh runs in POSIX mode, where an interactive shell ignores --rcfile and reads
+# the file named by ENV instead; a bash started as bash ignores ENV. Passing both loads the rcfile
+# in either mode.
 # shellcheck disable=SC2086,SC2090,SC2248 # each ${kN+"k:${kN}"} is either one quoted word or nothing
 transcript=$(cd "${dir}" && env -i PATH="${PATH}" HOME="${dir}/home" TERM=xterm INPUTRC=/dev/null \
-  PROBE_DIR="${here}" PROBE_CASE="${rcase}" PROBE_LOG="${dir}/log" PROBE_OUT="${dir}/out" \
+  ENV="${here}/probe-rc.bash" PROBE_DIR="${here}" PROBE_CASE="${rcase}" PROBE_LOG="${dir}/log" PROBE_OUT="${dir}/out" \
   PROBE_LOADER_STATUS="${loader_status}" \
   "${PROBE}" "k:${k1}" ${k2+"k:${k2}"} ${k3+"k:${k3}"} ${k4+"k:${k4}"} ${k5+"k:${k5}"} \
   -- "$@" --noprofile --rcfile "${here}/probe-rc.bash" -i) || status=$?

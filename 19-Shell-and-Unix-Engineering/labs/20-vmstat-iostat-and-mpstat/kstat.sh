@@ -115,6 +115,7 @@ case $mode in
       printf 'kstat: SECS must be a positive integer, got %s\n' "$4" >&2
       exit 64
       ;;
+    *) ;;
     esac
     need "$2" stat vmstat
     need "$3" stat vmstat meminfo uptime

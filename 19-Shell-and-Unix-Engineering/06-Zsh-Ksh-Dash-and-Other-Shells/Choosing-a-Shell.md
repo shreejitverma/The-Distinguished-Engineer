@@ -59,7 +59,7 @@ Part of [Zsh, Ksh, Dash, and Other Shells](README.md) in [Shell and Unix Enginee
 - Mechanism: the kernel picks the interpreter of a `#!` script, the C library and `make` pick `sh` for `system()`, `popen()` and recipes, and only a login or terminal picks your personal shell; the `SHELL` variable decides none of the script paths.
 - Rule: write scripts that run on machines you do not control to POSIX `sh`, name `bash` (or another shell) explicitly when you need more, and test the script under the shell you named plus the lowest `sh` you must support.
 - Trap: `sh` is not one shell: it is dash on Debian, BusyBox ash on Alpine, and bash 3.2 in POSIX mode behind a selector stub on macOS, so a script that "works with `sh`" on one host proves nothing about another.
-- Portability fact: `[[`, arrays, `${v//a/b}`, and `<(...)` are absent from dash, and dash 0.5.12 (Debian 13) also lacks `set -o pipefail` and `$'...'`, both of which arrived in dash 0.5.13 (as of 2026-11).
+- Portability fact: `[[`, arrays, `${v//a/b}`, and `<(...)` are absent from dash, and upstream dash 0.5.12 (Alpine 3.22) also lacks `set -o pipefail` and `$'...'`, both of which arrived in dash 0.5.13; Debian 13's dash 0.5.12-12 backports `pipefail` alone (measured in the shell matrix images, as of 2026-12).
 - When not to: do not change `/bin/sh` or a login shell to chase features, and do not write a program in shell once it needs structured data, long-lived state, or a portability promise that no installed shell can keep.
 
 ## Mental model
@@ -69,7 +69,7 @@ flowchart TD
   T["Trigger<br/>login, terminal, exec of a script,<br/>system, popen, make, ssh, CI step"] --> Q{"How is the shell named?"}
   Q -->|"login or terminal"| P["passwd shell field<br/>listed in /etc/shells"]
   Q -->|"exec of a file starting with #!"| K["kernel binfmt_script<br/>interpreter plus one optional argument"]
-  Q -->|"exec of a file without #!"| E["execve fails with ENOEXEC<br/>execvp falls back to sh"]
+  Q -->|"exec of a file without #!"| E["execve fails with ENOEXEC<br/>glibc and Apple execvp fall back to sh,<br/>musl execvp does not"]
   Q -->|"system, popen, make recipe"| S["C library or make runs sh -c<br/>SHELL variable ignored"]
   Q -->|"ssh command, CI run step, Docker RUN"| F["user shell with -c, or a command line<br/>fixed by the service"]
   P --> I["Interactive shell<br/>free choice, never a contract"]
@@ -120,7 +120,8 @@ Third, `env -S` splits a string into arguments to rebuild the multi-argument beh
 ### No `#!` at all
 
 `execve()` of an executable text file with no `#!` fails with `ENOEXEC`, which the lab observes through a C probe.
-POSIX.1-2024 now requires `execlp()` and `execvp()` to handle that failure by invoking a command interpreter on the file (POSIX.1-2024 XSH execve, RATIONALE: "This is now required by POSIX.1-2024"), so the same file runs through `execvp()`, and `$0` is the file's path.
+POSIX.1-2024 now requires `execlp()` and `execvp()` to handle that failure by invoking a command interpreter on the file (POSIX.1-2024 XSH execve, RATIONALE: "This is now required by POSIX.1-2024"), so the same file runs through `execvp()` with glibc and with Apple's libc, and `$0` is the file's path.
+musl does not: its `__execvpe` (`src/process/execvp.c`) returns as soon as `execve()` fails with any error other than `EACCES`, `ENOENT` or `ENOTDIR`, so on Alpine `execvp()` reports `ENOEXEC` too, and the lab asserts that branch by asking the probe which C library it was built against (measured in the Alpine 3.22 matrix image, 2026-12).
 A shell asked to run such a file by name decides for itself, which is why a script without a `#!` line "runs under whatever called it": it is the caller's choice (the lab leaves this per-shell behavior to [[Zsh-Emulation-Modes]] and the sibling shell notes and tests only the C library path).
 
 ### `system()`, `popen()`, `make`, and the other `sh -c` callers
@@ -211,9 +212,10 @@ Sources behind the (s) cells: mksh manual page (`local='\builtin typeset'` alias
 The posh `indexed_array`, `assoc_array`, `pattern_subst` and `process_subst` cells come from the posh 0.14.1 manual page and source: it documents only `name[expr]` subscripts (indices 0 to 1023) and `set -A` for arrays, the probe's `a=(x y)` form and `typeset -A` are not documented, `eval.c` implements only the `#` and `%` trims and no `/` substitution, and the manual has no `<(...)`.
 The ksh93u+m `local` cell comes from the `ksh93/ksh` development tree: `data/builtins.c` and `data/aliases.c` define `typeset` but no `local` (as of 2026-11).
 The mksh and yash (s) cells were re-read in the mksh manual page (`local` alias for `\builtin typeset`, `pipefail`, `[[`, `${name//pattern/string}`, `$'...'`, `foo=(a b c)` as an alternative to `set -A`, no associative arrays or `<(...)` documented) and the yash manual (double-bracket command, `-o pipefail`, `${parameter/word1/word2}`, `var=(...)` arrays that are unsupported in the POSIXly-correct mode, dollar-single-quotes, `local` as `typeset`, and `<(command)` as process redirection that "incompatibly differs" from substitution).
-Known-divergence facts from the shell matrix that bear on these cells: posh 0.14.1 and dash 0.5.12 do not support `$'...'`; BusyBox 1.37.0 ash does, without `\c`, `\e` or `\u`; yash's `<(cmd)` is process redirection, so `cat <(echo a) <(echo b)` prints only `b`; ksh93u+ 2012 lacks `local` (measured here), and the ksh93u+m source defines no `local` either.
+Known-divergence facts from the shell matrix that bear on these cells: posh 0.14.1 and dash 0.5.12 do not support `$'...'`, and the `pipefail` cell of dash 0.5.12 is `no` for upstream (Alpine 3.22) but `yes` for Debian 13's 0.5.12-12, which backports it; BusyBox 1.37.0 ash does, without `\c`, `\e` or `\u`; yash's `<(cmd)` is process redirection, so `cat <(echo a) <(echo b)` prints only `b`; ksh93u+ 2012 lacks `local` (measured here), and the ksh93u+m source defines no `local` either.
 The BusyBox ash `dbl_bracket` and `process_subst` cells come from the 1.37.0 source, not a run: `ash.c` maps `[[` to the `test` builtin, but `test.c` switches to glob matching with `fnmatch` when it is invoked as `[[`, so `[[ abc == a* ]]` succeeds (`[[` is still a regular builtin there, so whether `a*` first undergoes pathname expansion against the current directory was not checked), and `<(...)` is compiled in on Linux.
 This also means BusyBox ash, unlike dash, will not catch a `[[` or `<(...)` bashism in a `#!/bin/sh` script.
+Alpine's BusyBox also installs `[[` as a program, `/usr/bin/[[`, so on Alpine even dash runs `[[ abc == a* ]]` successfully, by finding that program on `PATH`; the lab's `dbl_bracket` probe therefore empties `PATH` first, so it asks whether the shell itself knows `[[` (measured in the Alpine 3.22 matrix image, 2026-12).
 The cell `bash 3.2 sh` for `process_subst` is `no` and bash 5.3 `--posix` is `yes` (measured), so POSIX mode is not a uniform switch across bash versions; [[Bash-POSIX-Mode]] covers the rest.
 
 Utilities that the lab and the decision depend on:

@@ -242,7 +242,7 @@ Behavior across shells, from the lab and the cited sources:
 | `OPTIND` after bare `-a` | 2 | 2 | 1 | 1 | 2 | `1:2` | 2 |
 | `local x` unset inside function | outer value | unset | empty | unset | `local: not found` | unset | unset |
 
-BusyBox ash, mksh, and ksh93u+m are not measured here for these rows.
+BusyBox ash, mksh, and ksh93u+m are not measured here for these rows, with one exception from the shell matrix: mksh R59 (Alpine and Debian images) has no `printf` builtin either, so like posh it prints `/usr/bin/printf` for `command -v printf` and fails with 127 when `PATH=/nonexistent`, and the lab asserts that.
 The vault matrix records that mksh and ksh93 accept `$'...'`, that BusyBox ash 1.37.0 accepts it without `\c`, `\e`, `\u`, and `\U`, and that BusyBox ash has no arrays; the lab asserts only `arrays` for them and records the rest.
 
 Utility implementation matters for two rows.
@@ -260,7 +260,7 @@ This is a simplified excerpt of `battery.sh` (the real file adds a usage check, 
 ext_table() {
   cat <<'TABLE'
 arrays @@ a=(x y); [ "${a[*]}" = "x y" ]
-dbracket @@ [[ a = a ]]
+dbracket @@ x=; [[ a = a && -z $x ]]
 local @@ f() { local v=1; [ "$v" = 1 ]; }; f
 substr @@ x=abc; [ "${x:1:1}" = b ]
 ansi-c @@ [ "$(printf %s $'a\tb')" = "$(printf 'a\tb')" ]
@@ -278,6 +278,8 @@ ext_table | while IFS= read -r line; do
   fi
 done
 ```
+
+The `dbracket` snippet uses `&&` and an unquoted empty operand inside the brackets because both need the keyword: Alpine installs BusyBox's `[[` applet as `/usr/bin/[[`, so a plain `[[ a = a ]]` passes in dash there by running that command.
 
 Expected output of `battery.sh ext` (the full 13-line form, as the lab asserts it):
 

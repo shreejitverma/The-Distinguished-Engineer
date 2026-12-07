@@ -15,8 +15,9 @@ Checks, all of which must pass:
     shfmt       `shfmt -d` on all files, configured by labs/.editorconfig
     zsh -n      a syntax check for each zsh file
     bats        every .bats file, under the default LAB_SHELL (the cross-shell matrix is labs/run-matrix.sh),
-                with each test bounded by BATS_TEST_TIMEOUT (default 60 seconds) so a blocking lab fails instead of hanging,
-                and the whole suite killed after LAB_SUITE_TIMEOUT (default 600 seconds) in case a test outlives its own
+                one bats run per lab, LAB_JOBS labs at a time (default half the CPUs), with each test bounded by
+                BATS_TEST_TIMEOUT (default 60 seconds) so a blocking lab fails instead of hanging, and each lab's
+                suite killed after LAB_SUITE_TIMEOUT (default 600 seconds) in case a test outlives its own
 
 A missing linter is an error (exit 2), never a skip.
 Exit 0 when everything passes or no lab files are tracked, 1 on any finding.
@@ -37,6 +38,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 LABS = "19-Shell-and-Unix-Engineering/labs"
@@ -51,7 +53,7 @@ SHELLCHECK_SHELL = {"ash": "busybox", "busybox": "busybox", "yash": "sh", "posh"
                     "ksh93": "ksh", "mksh": "ksh"}
 BATS_TIMEOUT_DEFAULT = "60"
 SUITE_TIMEOUT_DEFAULT = "600"
-INSTALL_HINT = "install the lab toolchain: `brew install shellcheck shfmt bats-core` (macOS) or see 19-Shell-and-Unix-Engineering/labs/README.md"
+INSTALL_HINT = "install the lab toolchain: `brew install shellcheck shfmt bats-core oils-for-unix socat xmlstarlet wireshark` (macOS) or see 19-Shell-and-Unix-Engineering/labs/README.md"
 
 
 def tracked(repo: Path) -> dict[str, str]:
@@ -128,6 +130,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: LAB_SUITE_TIMEOUT must be a number of seconds, not {os.environ['LAB_SUITE_TIMEOUT']!r}",
               file=sys.stderr)
         return 2
+    try:
+        jobs = int(os.environ.get("LAB_JOBS", max(1, (os.cpu_count() or 2) // 2)))
+    except ValueError:
+        jobs = 0
+    if jobs < 1:
+        print(f"error: LAB_JOBS must be a positive whole number, not {os.environ.get('LAB_JOBS')!r}", file=sys.stderr)
+        return 2
 
     modes = tracked(repo)
     shell_files: dict[str, str] = {}
@@ -186,7 +195,16 @@ def main(argv: list[str] | None = None) -> int:
         report("zsh -n", 1, "\n".join(zsh_bad))
     if bats_files:
         bats_env = {**os.environ, "BATS_TEST_TIMEOUT": os.environ.get("BATS_TEST_TIMEOUT", BATS_TIMEOUT_DEFAULT)}
-        report("bats", *run_bounded(["bats", *bats_files], repo, bats_env, suite_limit))
+        by_lab: dict[str, list[str]] = {}
+        for p in sorted(bats_files):
+            by_lab.setdefault(PurePosixPath(p).relative_to(LABS).parts[0], []).append(p)
+        # Each lab is its own bounded session, so one lab's hang or stray costs only that lab's budget,
+        # and the suite's wall time scales with LAB_JOBS rather than with the number of labs.
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda files: run_bounded(["bats", *files], repo, bats_env, suite_limit),
+                                    by_lab.values()))
+        bad = [(lab, out) for lab, (rc, out) in zip(by_lab, results, strict=True) if rc != 0]
+        report("bats", 1 if bad else 0, "\n".join(f"--- {lab}\n{out}" for lab, out in bad))
 
     print(f"result: FAIL ({', '.join(failed)})" if failed else "result: PASS")
     return 1 if failed else 0

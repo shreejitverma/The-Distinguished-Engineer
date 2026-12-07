@@ -417,23 +417,29 @@ EOF'
 
 # --- the shell reading its own script from a here-document or a pipe ------------------------------
 
-@test "a command in a script piped to sh can read the rest of the script, except in dash and BusyBox ash" {
+@test "a command in a script piped to sh can read the rest of the script, except in older dash and BusyBox ash" {
   local family prefix
   family=$(lab_shell_family)
+  if [ "$family" = dash ]; then
+    family=$(lab_dash_lineage) || return 1
+  fi
   # The not-found prefix is the shell's own argv0 (sh versus dash, sh versus ash).
   # Measure it, then require that exact text. It does not vary between runs.
-  if [ "$family" = dash ] || [ "$family" = busybox ]; then
-    lab_shell_words
-    prefix=$("${LAB_SHELL_WORDS[@]}" -c "not_a_command_zz" 2>&1 || true)
-    prefix=${prefix%%:*}
-  fi
+  case $family in
+    upstream-old | debian-patch | busybox)
+      lab_shell_words
+      prefix=$("${LAB_SHELL_WORDS[@]}" -c "not_a_command_zz" 2>&1 || true)
+      prefix=${prefix%%:*}
+      ;;
+    *) ;;
+  esac
   run_lab_c "printf 'cat\nhello\nworld\n' | ${LAB_SHELL:-sh}; echo \"inner=\$?\""
   case $family in
-    bash | zsh | zsh-sh | ksh93 | mksh | posh | yash)
+    bash | zsh | zsh-sh | ksh93 | mksh | posh | yash | upstream-new)
       [ "$status" -eq 0 ]
       [ "$output" = "$(printf '%s\n' hello world inner=0)" ]
       ;;
-    dash)
+    upstream-old | debian-patch)
       [ "$status" -eq 0 ]
       [ "$output" = "$(printf '%s\n' "$prefix: 2: hello: not found" "$prefix: 3: world: not found" inner=127)" ]
       ;;

@@ -184,8 +184,17 @@ async def test_page_envelope_members_and_end_of_collection_signal(profile: Style
 async def test_one_client_recovers_the_same_records_from_every_dialect(
     profile: StyleProfile,
 ) -> None:
+    page_requests = 0
+
+    async def count_page_request(request: httpx.Request) -> None:
+        nonlocal page_requests
+        page_requests += 1
+        assert page_requests <= 3, f"pagination exceeded three requests at {request.url}"
+
     async with client_for(profile) as client:
+        client.event_hooks["request"].append(count_page_request)
         reports, requests = await list_all(client, profile, page_size=2)
+        page_requests = 0
         _, exact_fit_requests = await list_all(client, profile, page_size=5)
     # Stripe lists newest first; the other three dialects keep the store's order.
     assert reports == (REPORTS[::-1] if profile is STRIPE else REPORTS)

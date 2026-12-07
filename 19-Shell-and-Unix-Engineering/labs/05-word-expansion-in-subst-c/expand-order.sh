@@ -224,7 +224,8 @@ case $mode in
     i=1
     bad=
     while [ "$i" -le 255 ]; do
-      o=$(printf '%03o' "$i")
+      # The octal escape comes from arithmetic, so each byte costs one command substitution, not two.
+      o=$((i / 64))$((i / 8 % 8))$((i % 8))
       v=$(printf "a\\${o}c.")
       set -- $v
       if [ "$#" -ne 1 ] || [ "$1" != "$v" ] || [ "${#v}" -ne 4 ]; then
@@ -243,10 +244,10 @@ case $mode in
     high=
     while [ "$i" -le 255 ]; do
       if [ "$i" -ne 97 ] && [ "$i" -ne 98 ]; then
-        o=$(printf '%03o' "$i")
+        o=$((i / 64))$((i / 8 % 8))$((i % 8))
         sep=$(printf "\\${o}.")
         sep=${sep%.}
-        v=$(printf "a\\${o}b")
+        v=a${sep}b
         IFS=$sep
         set -- $v
         if [ "$#" -ne 2 ] || [ "$1" != a ] || [ "$2" != b ]; then

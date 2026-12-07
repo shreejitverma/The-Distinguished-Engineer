@@ -284,6 +284,8 @@ The pipeline probe needs only a failing `false` and a `cat` that reads empty std
 The parser model uses POSIX `awk` and `tail -c 1` to distinguish a final LF from EOF without a newline.
 The runner images differ in the shell that `sh` names, which matters more: dash on Ubuntu, bash 3.2.57 in POSIX mode on macOS images (the macOS image README lists Bash 3.2.57), and whatever the container image provides in `container:` jobs.
 On the macOS bash 3.2.57, bash 4 features are absent (hand): `declare -A` is "invalid option" (status 2), `mapfile` is "command not found" (127), and `${v,,}` is "bad substitution".
+Apple's 3.2.57 is also not upstream 3.2.57 for `-e`: `printf one; (exit 7); printf two` under `bash -e` stops after `one` with status 7 on the macOS host, while the upstream 3.2.57 in the Alpine matrix image (from the official `bash:3.2` image) prints both lines and exits 0, because upstream bash applied `-e` to a failing `(...)` subshell only from 4.0 (bash-4.0 CHANGES, "Changed behavior of shell when -e option is in effect to reflect consensus of Posix shell standardization working group"; measured 2026-12-04).
+The lab's `-e` test therefore fails with a simple command, which stops every shell in the matrix.
 The sibling note [[Unofficial-Strict-Mode-Critique]] records that posh 0.14.1 rejects `pipefail`, and the shell matrix confirms it (`posh: pipefail: bad option`).
 The tested Alpine image exposes a BusyBox applet at `/usr/bin/[[`, so dash succeeds on `[[ a = a ]]` by looking up an external command.
 A simple equality probe with the default PATH can therefore pass even in a shell that lacks double-bracket syntax.

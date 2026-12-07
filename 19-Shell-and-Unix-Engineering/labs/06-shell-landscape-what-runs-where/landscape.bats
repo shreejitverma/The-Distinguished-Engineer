@@ -130,8 +130,11 @@ setup() {
   sh_tag=$(/bin/sh -c "printf '%s' \"$tag\"")
   noshebang="$BATS_TEST_TMPDIR/noshebang.sh"
   # shellcheck disable=SC2016 # expressions inside single quotes belong to the generated script
-  printf 'printf "enoexec_ran: %%s\\n" "$1"\nprintf "interp: %%s\\n" "%s"\n' "$tag" >"$noshebang"
+  printf 'printf "enoexec_ran: %%s\\n" "$1"\nprintf "interp: %%s\\n" "%s"\nprintf "exe: %%s\\n" "$(readlink /proc/$$/exe 2>/dev/null)"\n' "$tag" >"$noshebang"
   chmod +x "$noshebang"
+  lab_shell_words
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+  bb_version=$("${LAB_SHELL_WORDS[@]}" -c 'printf "%s" "${BB_ASH_VERSION-}"' 2>/dev/null) || bb_version=
   run_lab "$PROBE" check-enoexec "$noshebang" "verified-payload"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "enoexec_ran: verified-payload" ]
@@ -142,15 +145,24 @@ setup() {
       ;;
     busybox)
       # busybox-1.37.0 ash.c tryexec: re-executes itself, never /bin/sh.
-      expect=busybox
+      if [ -n "$bb_version" ]; then
+        expect=busybox
+      else
+        # Debian's build sets no BB_ASH_VERSION, so the re-executed shell is identified by its executable.
+        expect=
+        [[ ${lines[2]} == "exe: "*/busybox ]]
+      fi
       ;;
     ksh93)
       # ksh93 path.c: the forked child runs exscript in-process.
       expect=ksh
       ;;
     yash)
-      # yash exec.c exec_fall_back_on_sh: /proc/self/exe where it exists, else the system sh.
-      if [ -e /proc/self/exe ]; then
+      # yash exec.c exec_fall_back_on_sh: itself through /proc/self/exe when the build chose that path,
+      # else the system sh; Alpine's 2.58.1 binary does not contain the path and runs /bin/sh.
+      yash_bin=$(command -v "${LAB_SHELL_WORDS[0]}")
+      # shellcheck disable=SC2312 # the pipeline checks whether the binary embeds /proc/self/exe
+      if [ -e /proc/self/exe ] && LC_ALL=C tr '\0' '\n' <"$yash_bin" | grep -Fq /proc/self/exe; then
         expect=yash
       else
         expect=$sh_tag
@@ -210,11 +222,13 @@ make_chain() {
   "${CC:-cc}" -o "$tryexec" "$BATS_TEST_DIRNAME/try-exec.c"
   printf 'echo not-run\n' >"$BATS_TEST_TMPDIR/noshebang"
   chmod +x "$BATS_TEST_TMPDIR/noshebang"
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c '"$1" "$2"' lab "$tryexec" "$BATS_TEST_TMPDIR/noshebang"
   [ "$status" -eq 99 ]
   [ "$output" = "execv failed: ENOEXEC" ]
   printf '#!%s/no-such-interpreter\n' "$BATS_TEST_TMPDIR" >"$BATS_TEST_TMPDIR/nointerp"
   chmod +x "$BATS_TEST_TMPDIR/nointerp"
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c '"$1" "$2"' lab "$tryexec" "$BATS_TEST_TMPDIR/nointerp"
   [ "$status" -eq 99 ]
   [ "$output" = "execv failed: ENOENT" ]
@@ -226,6 +240,7 @@ make_chain() {
   "${CC:-cc}" -o "$tryexec" "$BATS_TEST_DIRNAME/try-exec.c"
   "${CC:-cc}" -o "$dump" "$BATS_TEST_DIRNAME/argv-dump.c"
   one=$(make_chain "$dump" 1)
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c '"$1" "$2"' lab "$tryexec" "$one"
   [ "$status" -eq 0 ]
   [ "${lines[1]}" = "argv[0]=$dump" ]
@@ -234,10 +249,12 @@ make_chain() {
       # fs/exec.c exec_binprm allows depth 0..5, so the original script plus four script
       # interpreters (execve(2): "four recursions") run, and a sixth script fails with ELOOP.
       five=$(make_chain "$dump" 5)
+      # shellcheck disable=SC2016 # expand the variables in the shell under test
       run_lab_c '"$1" "$2"' lab "$tryexec" "$five"
       [ "$status" -eq 0 ]
       [ "${lines[1]}" = "argv[0]=$dump" ]
       six=$(make_chain "$dump" 6)
+      # shellcheck disable=SC2016 # expand the variables in the shell under test
       run_lab_c '"$1" "$2"' lab "$tryexec" "$six"
       [ "$status" -eq 99 ]
       [ "$output" = "execv failed: ELOOP" ]
@@ -245,6 +262,7 @@ make_chain() {
     Darwin)
       # Measured on macOS 27.3: a script whose interpreter is itself a script fails with ENOEXEC.
       two=$(make_chain "$dump" 2)
+      # shellcheck disable=SC2016 # expand the variables in the shell under test
       run_lab_c '"$1" "$2"' lab "$tryexec" "$two"
       [ "$status" -eq 99 ]
       [ "$output" = "execv failed: ENOEXEC" ]

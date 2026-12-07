@@ -39,10 +39,20 @@ setup() {
   [ "$output" = "two" ]
 }
 
-@test "a failed AND list is exempt at top level but ends the script as a function's last command" {
+@test "a failed AND list is exempt at top level but ends the script as a function's last command, except in posh" {
   run_lab "$LAB/status.sh" errexit-andlist
-  [ "$status" -ne 0 ]
-  [ "$output" = "continued" ]
+  case $(lab_shell_family) in
+    # posh 0.14.1 exempts a failed && list from errexit even as a function's final command.
+    posh)
+      [ "$status" -eq 0 ]
+      [ "$output" = $'continued\nsurvived' ]
+      ;;
+    bash | zsh | zsh-sh | dash | ksh93 | mksh | yash | busybox)
+      [ "$status" -ne 0 ]
+      [ "$output" = "continued" ]
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "export and a command-substitution assignment report different statuses" {

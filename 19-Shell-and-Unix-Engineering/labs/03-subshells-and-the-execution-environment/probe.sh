@@ -106,7 +106,7 @@ probe_pipeline_isolation() {
 
   # Pipelined compound loop executes in a subshell in most shells, but current shell in ksh93/zsh
   c2=0
-  # shellcheck disable=SC2002 # intentional pipeline test to inspect subshell isolation
+  # shellcheck disable=SC2002,SC2312 # intentional pipeline test to inspect subshell isolation
   cat "$input" | while IFS= read -r line; do
     if [ -n "$line" ]; then
       # shellcheck disable=SC2030 # intentional test of pipeline subshell variable isolation

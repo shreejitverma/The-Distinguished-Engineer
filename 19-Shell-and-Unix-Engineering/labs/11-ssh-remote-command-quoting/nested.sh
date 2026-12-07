@@ -6,12 +6,14 @@
 # Usage: nested.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-# shellcheck source=sq.sh
+# shellcheck source=SCRIPTDIR/sq.sh
 . "$here/sq.sh"
 fakessh=$here/fakessh.sh
 showargs=$here/showargs.sh
-once=$("$fakessh" hop1 "$(sq_cmd "$fakessh" hop2 "$showargs" 'a b' c)" </dev/null)
+outer=$(sq_cmd "$fakessh" hop2 "$showargs" 'a b' c) || exit
+once=$("$fakessh" hop1 "$outer" </dev/null) || exit
 printf 'once: %s\n' "$once"
-inner=$(sq_cmd "$showargs" 'a b' c)
-twice=$("$fakessh" hop1 "$(sq_cmd "$fakessh" hop2 "$inner")" </dev/null)
+inner=$(sq_cmd "$showargs" 'a b' c) || exit
+outer=$(sq_cmd "$fakessh" hop2 "$inner") || exit
+twice=$("$fakessh" hop1 "$outer" </dev/null) || exit
 printf 'twice: %s\n' "$twice"

@@ -290,16 +290,24 @@ fi
 
 # From here on the lock is ours: release it on every exit the shell can see.
 # SIGKILL cannot be trapped, which is why a mkdir lock can go stale and a kernel lock cannot.
-trap 'rm -f "$lock/pid"; rmdir "$lock"' EXIT
+# Preserve the incoming status explicitly, including when mksh reaches EXIT from a signal trap.
+# shellcheck disable=SC2329 # EXIT invokes this cleanup indirectly
+cleanup() {
+  rm -f "$lock/pid"
+  rmdir "$lock"
+  exit "$1"
+}
+trap 'cleanup "$?"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 printf '%s\n' "$$" >"$lock/pid"
 
 "$@"
-status=$?
-exit "$status"
+exit "$?"
 ```
+
+The fd 9 test closes the descriptor in the background child and keeps the child alive on a FIFO while the next process checks the lock.
 
 The lab asserts: `with-lock.sh L sh -c 'echo inside; exit 7'` prints `inside`, exits 7, and removes `L`; a nested `with-lock.sh L` exits 75 with `with-lock: L held by pid N`; after `sh -c 'kill -9 $PPID'` kills the holder, the next call exits 76 with `with-lock: L is stale (pid N is gone); remove it by hand`; and a `SIGTERM` to the holder ends it with status 143 and the lock removed.
 

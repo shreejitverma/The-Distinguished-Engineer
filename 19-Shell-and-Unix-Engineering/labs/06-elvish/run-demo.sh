@@ -6,13 +6,13 @@ here=$(cd "$(dirname "$0")" && pwd) || exit 70
 elvish=${1:-elvish}
 work=$(mktemp -d "${TMPDIR:-/tmp}/run-demo.XXXXXX") || exit 70
 trap 'rm -rf "$work"' EXIT
-status=0
+rc=0
 env -i PATH="$PATH" HOME="$work" XDG_CONFIG_HOME="$work/cfg" XDG_STATE_HOME="$work/st" \
-  NO_COLOR=1 LABIMPORTED=from-env "$elvish" "$here/demo.elv" >"$work/out" 2>"$work/err" || status=$?
+  NO_COLOR=1 LABIMPORTED=from-env "$elvish" "$here/demo.elv" >"$work/out" 2>"$work/err" || rc=$?
 cat "$work/out"
-printf '[exit=%s]\n' "$status"
+printf '[exit=%s]\n' "$rc"
 printf '%s\n' '--- stderr' && cat "$work/err"
 {
   cat "$work/out"
-  printf '[exit=%s]\n' "$status"
+  printf '[exit=%s]\n' "$rc"
 } | diff - "$here/demo.expected"

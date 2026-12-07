@@ -23,6 +23,7 @@ case "${MODE}" in
       set +m 2>/dev/null || true
     fi
     "${PROBE}" info >"${TMP}/sh.out"
+    # shellcheck disable=SC2312 # the pipeline is the measurement; the same probe ran unpiped above under set -e
     "${PROBE}" info | cat >"${TMP}/pipe.out"
     "${PROBE}" info >"${TMP}/bg.out" &
     wait
@@ -36,6 +37,7 @@ case "${MODE}" in
   pgid-monitored)
     set -m
     "${PROBE}" info >"${TMP}/sh.out"
+    # shellcheck disable=SC2312 # the pipeline is the measurement; the same probe ran unpiped above under set -e
     "${PROBE}" info | cat >"${TMP}/pipe.out"
     "${PROBE}" info >"${TMP}/bg.out" &
     wait

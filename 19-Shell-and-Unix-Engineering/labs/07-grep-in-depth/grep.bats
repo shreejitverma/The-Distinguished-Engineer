@@ -122,13 +122,17 @@ detect_flavor() {
   esac
 }
 
-@test "appending grep output to its own input: GNU refuses, the others copy" {
+@test "appending grep output to its own input: GNU refuses, the others copy, BusyBox on musl twice" {
   detect_flavor
   probe selfout
   [ "$status" -eq 0 ]
-  case $FLAVOR in
-    gnu) [ "$output" = "rc=2 lines=1 err=<grep: s.txt: input file is also the output>" ] ;;
-    bsd | busybox) [ "$output" = "rc=0 lines=2 err=<>" ] ;;
+  case $FLAVOR:${lines[1]} in
+    gnu:*) [ "${lines[0]}" = "rc=2 lines=1 err=<grep: s.txt: input file is also the output>" ] ;;
+    bsd:* | busybox:libc=glibc) [ "${lines[0]}" = "rc=0 lines=2 err=<>" ] ;;
+    # musl's stdout starts line buffered and switches to full buffering only at its first write,
+    # when it finds no terminal (__stdout_write.c): the first copy reaches the file at once, and
+    # the next read finds that copy and appends it again.
+    busybox:libc=musl) [ "${lines[0]}" = "rc=0 lines=3 err=<>" ] ;;
     *) false ;;
   esac
 }
@@ -146,13 +150,24 @@ detect_flavor() {
   [ "${lines[2]}" = "dot_slash=<./data:secret> status=0" ]
 }
 
-@test "backslash-d is a digit class in BSD and musl regex but a stray backslash in GNU" {
+@test "backslash-d is a digit class in BSD and musl regex but a stray backslash in GNU, warned unless Debian-patched" {
   detect_flavor
   probe escape
   [ "$status" -eq 0 ]
-  case $FLAVOR in
-    gnu) [ "$output" = 'backslash_d=<ad,> err=<grep: warning: stray \ before d>' ] ;;
-    bsd | busybox) [ "$output" = "backslash_d=<a1,> err=<>" ] ;;
+  case $FLAVOR:${lines[2]} in
+    gnu:debian_quiet_patch=no)
+      [ "${lines[0]}" = 'backslash_d=<ad,> err=<grep: warning: stray \ before d>' ]
+      [ "${lines[1]}" = 'deb_warn_env: backslash_d=<ad,> err=<grep: warning: stray \ before d>' ]
+      ;;
+    gnu:debian_quiet_patch=yes)
+      # Same match, but the warning appears only with DEB_GREP_ENABLE_STRAY_BACKSLASH_WARN set.
+      [ "${lines[0]}" = 'backslash_d=<ad,> err=<>' ]
+      [ "${lines[1]}" = 'deb_warn_env: backslash_d=<ad,> err=<grep: warning: stray \ before d>' ]
+      ;;
+    bsd:debian_quiet_patch=no | busybox:debian_quiet_patch=no)
+      [ "${lines[0]}" = "backslash_d=<a1,> err=<>" ]
+      [ "${lines[1]}" = "deb_warn_env: backslash_d=<a1,> err=<>" ]
+      ;;
     *) false ;;
   esac
 }

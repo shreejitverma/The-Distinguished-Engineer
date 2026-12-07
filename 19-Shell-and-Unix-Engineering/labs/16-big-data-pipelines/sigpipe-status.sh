@@ -14,7 +14,8 @@ if (set -o pipefail) 2>/dev/null; then
   pipefail=yes
 fi
 
-dd if=/dev/zero bs=1024 count=102400 2>"$dir/dd.err" | head -c 10 >/dev/null
+# Replace the producer subshell with dd so pipefail sees the actual signal death.
+(exec dd if=/dev/zero bs=1024 count=102400 2>"$dir/dd.err") | head -c 10 >/dev/null
 echo "status=$?"
 echo "pipefail=$pipefail"
 if grep -q '^102400+0 records out' "$dir/dd.err"; then

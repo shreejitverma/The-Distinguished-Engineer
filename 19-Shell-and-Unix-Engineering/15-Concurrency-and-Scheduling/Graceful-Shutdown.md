@@ -130,7 +130,7 @@ The implementations visibly follow it:
 
 `wait` returns the same kind of number in two different situations: its own interruption (child still running) and the child's death by signal (POSIX.1-2024 XCU 2.8.2 assigns "an exit status greater than 128" to a command terminated by a signal, and says implementations may exceed 255).
 Conflating them gives a service that believes its job is done while it is still running, or the reverse.
-The robust loop, used verbatim by the lab, is:
+The robust loop (in simplified form; the lab's `wait_job` also handles the second-signal `forcing` kill) is:
 
 ```sh
 while kill -0 "$child" 2>/dev/null; do
@@ -138,10 +138,15 @@ while kill -0 "$child" 2>/dev/null; do
   rc=$?
 done
 wait "$child" 2>/dev/null   # collect the real status once the child is gone
+last=$?
+if [ "$last" -ge 0 ] && [ "$last" -ne 127 ]; then
+  rc=$last
+fi
 ```
 
 `kill -0` tests existence and permission without delivering anything.
-After the loop the shell still remembers the child's status in every shell the lab ran, so one more `wait` returns it; a 127 means the loop's own `wait` already consumed it (POSIX `wait`: an unknown PID is treated as exited with status 127).
+After the loop the shell still remembers the child's status in most shells, so one more `wait` returns it, while 127 means the loop's own `wait` already consumed it (POSIX `wait`: an unknown PID is treated as exited with status 127).
+Two matrix exceptions matter when a group `SIGTERM` hits the shell and its child at the same instant: bash 5.2.37 can set `$?` to `-1` instead of 127 after that post-loop `wait` (19 of 60 runs of the lab's group-`SIGTERM` case in the Alpine image) after an interrupted `wait` whose child was reaped concurrently, and ksh93's `job_wait` reaps and forgets the child while still returning 1 for the interrupted `wait`.
 The loop's residual hazard is PID reuse between the child's reaping and the `kill -0`; on Linux the kernel's `pid_max` default is 32768 and 64-bit systems can raise it to 2^22 (proc_sys_kernel(5)), and systemd's `sysctl.d/50-pid-max.conf` sets it to 4194304 on 64-bit systems, so the window is small but not zero.
 
 ### 6. Draining versus aborting
@@ -204,16 +209,15 @@ A related rule, XCU 2.12: asynchronous lists run without job control inherit `SI
 | zsh 5.9.2 `--emulate sh` | two traps (`exited 3`) | >128, child alive | lab, 2026-11-21 |
 | dash (macOS `/bin/dash`) | one trap | >128, child alive | lab, 2026-11-21 |
 | ksh93u+ 2012 (macOS `/bin/ksh`) | one trap | 1, child alive | lab, 2026-11-21 |
-| ksh93u+m 1.0.10 | not run here | 1 (`job_wait` sets `exitval = 1`) | shell matrix, 2026-10 |
-| mksh | not asserted by the lab; catches `SIGTERM` non-interactively, so a kill between `fork` and `exec` can be swallowed | not asserted by the lab | shell matrix, 2026-10 |
-| yash | not asserted by the lab; exit status of a signaled child is 384+N | not asserted by the lab | shell matrix, 2026-10 |
-| posh | not asserted by the lab; leaves `SIGINT` and `SIGQUIT` at default in `&` lists | not asserted by the lab | shell matrix, 2026-10 |
-| BusyBox ash | not asserted by the lab | source returns `128 \| pending_sig` | BusyBox shell/ash.c `waitcmd` |
+| ksh93u+m 1.0.10 | one trap | 1 (`job_wait` sets `exitval = 1`) | lab in the Debian matrix image; shell matrix, 2026-10 |
+| mksh R59 | one trap; separately, catches `SIGTERM` non-interactively, so a kill between `fork` and `exec` can be swallowed | >128, child alive | lab in the Alpine and Debian matrix images, 2026-12-03; fork-exec window: shell matrix, 2026-10 |
+| yash 2.58.1 | one trap; separately, the exit status of a signaled child is 384+N | >128, child alive | lab in the Alpine matrix image, 2026-12-03; 384+N: shell matrix, 2026-10 |
+| posh 0.14.1 | one trap; separately, leaves `SIGINT` and `SIGQUIT` at default in `&` lists | >128, child alive | lab in the Debian matrix image, 2026-12-03; `&` lists: shell matrix, 2026-10 |
+| BusyBox ash 1.37.0 | one trap | >128, child alive; the source returns `128 \| pending_sig` | lab in the Alpine and Debian matrix images, 2026-12-03; BusyBox shell/ash.c `waitcmd` |
 | GNU, BSD, BusyBox, uutils utilities | the lab uses only `/bin/sleep`, `kill` (builtin) and `grep`; no utility divergence is relied on | n/a | not exercised |
 
-The `.bats` file asserts only the shells measured for this note in the foreground test and the interrupted-`wait` test: bash, dash and ksh93 (one trap, or `1` from `wait` in ksh93) and zsh (two traps).
-For any other shell family those two tests skip with a message instead of asserting a prediction.
-BusyBox ash's `signal_handler` keeps one `gotsig` flag per signal, like dash, but that is a reading of the source, not a measured result.
+The foreground test and the interrupted-`wait` test assert every shell family in the matrix: one trap in bash, dash, ksh93, mksh, yash, posh and BusyBox ash, two in zsh, and an interrupted `wait` above 128 everywhere except ksh93, which returns `1`; a family the lab has not measured fails the test instead of passing unasserted.
+BusyBox ash's `signal_handler` keeps one `gotsig` flag per signal, like dash, which matches the one trap the lab measured.
 
 ## Worked example
 

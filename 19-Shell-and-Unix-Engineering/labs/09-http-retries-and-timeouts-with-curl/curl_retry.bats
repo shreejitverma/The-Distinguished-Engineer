@@ -2,13 +2,27 @@
 # Tests for HTTP retries, connection timeouts, silent failure prevention,
 # and pipe truncation hazards with curl.
 
+# The server is compiled once per file into BATS_FILE_TMPDIR: the lab directory may be read-only
+# (the matrix mounts it so), and a binary left there would be the wrong architecture elsewhere.
+setup_file() {
+  "${CC:-cc}" -O2 -Wall -Wextra -Werror "$BATS_TEST_DIRNAME/mini_httpd.c" -o "$BATS_FILE_TMPDIR/mini_httpd"
+}
+
 setup() {
   load ../lib/lab
+  case $BATS_TEST_DESCRIPTION in
+    curl*)
+      command -v curl >/dev/null 2>&1 || {
+        echo "curl is not installed" >&2
+        return 1
+      }
+      ;;
+    *) ;;
+  esac
   PROBE="$BATS_TEST_DIRNAME/http_retry_probe.sh"
-  SERVER_BIN="$BATS_TEST_DIRNAME/mini_httpd"
-  if [ ! -x "$SERVER_BIN" ]; then
-    "${CC:-cc}" -O2 -Wall -Wextra -Werror "$BATS_TEST_DIRNAME/mini_httpd.c" -o "$SERVER_BIN"
-  fi
+  SERVER_BIN="$BATS_FILE_TMPDIR/mini_httpd"
+  # the probe's mktemp files stay inside this test's directory
+  export TMPDIR="$BATS_TEST_TMPDIR"
 }
 
 teardown() {
@@ -16,6 +30,18 @@ teardown() {
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
   fi
+}
+
+# curl_at_least MAJOR MINOR: succeed when the curl on PATH is that release or newer ("curl 8.5.0 (...)").
+curl_at_least() {
+  local v major minor
+  v=$(curl --version)
+  v=${v#curl }
+  v=${v%% *}
+  major=${v%%.*}
+  minor=${v#*.}
+  minor=${minor%%.*}
+  [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
 }
 
 # Helper to find an unused port by binding to 0 and immediately closing
@@ -62,6 +88,25 @@ find_unused_port() {
   [ "$status" -eq 0 ]
   [ "$output" = "status:0 retries:1" ]
   wait "$server_pid" 2>/dev/null || true
+
+  # The same exchange with -o /dev/null: the retry must discard the first body, and before 8.14.0
+  # curl does that with ftruncate(2) on any output, which /dev/null refuses (RELEASE-NOTES 8.14.0).
+  port_file="$BATS_TEST_TMPDIR/port_500_devnull.txt"
+  "$SERVER_BIN" always_500 "$port_file" 2 >/dev/null 2>&1 &
+  server_pid=$!
+  lab_poll 5 test -s "$port_file"
+  port=$(cat "$port_file")
+  run_lab "$PROBE" fail-devnull "$port"
+  [ "$status" -eq 0 ]
+  if curl_at_least 8 14; then
+    [ "$output" = "status:0" ]
+    wait "$server_pid" 2>/dev/null || true
+  else
+    [ "$output" = "status:23" ] # CURLE_WRITE_ERROR: "Failed to truncate file"
+    # curl gave up before its retry request, so the server still waits for a second client.
+    kill "$server_pid" 2>/dev/null || true
+    wait "$server_pid" 2>/dev/null || true
+  fi
 }
 
 @test "curl retry: HTTP 500 with -f exits 22 (CURLE_HTTP_RETURNED_ERROR)" {
@@ -118,7 +163,8 @@ find_unused_port() {
   [ "$status" -eq 0 ]
   [ "$output" = "download:success bytes:10" ]
   [ -f "$dest" ]
-  [ "$(cat "$dest")" = "200 OK RES" ]
+  body=$(cat "$dest")
+  [ "$body" = "200 OK RES" ]
   wait "$server_pid" 2>/dev/null || true
 }
 

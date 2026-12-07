@@ -1,4 +1,6 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2016 # the single-quoted probes pass shell or awk source as data
+# shellcheck disable=SC2030,SC2031 # Bats runs each test in its own process with its own fixture environment
 # Lab for the gcloud Scripting note. The real gcloud is not installed in the matrix, so a stub
 # (stub/gcloud) replays the output shapes that were measured against gcloud 594.0.1; the tests
 # prove the shell side: status handling, field splitting, quoting, retries, and the launcher.
@@ -17,7 +19,7 @@ setup() {
 }
 
 calls() {
-  grep -c '^CALL$' "$GCLOUD_STUB_LOG" || true
+  awk '/^CALL$/ { count++ } END { print count + 0 }' "$GCLOUD_STUB_LOG"
 }
 
 @test "an unset property prints (unset) on stderr only, so stdout is empty and the status is 0" {
@@ -99,7 +101,8 @@ calls() {
   run_lab "$LAB/list-instances.sh"
   [ "$status" -eq 0 ]
   [ "$output" = "count=0" ]
-  [ "$(calls)" -eq 1 ]
+  call_count=$(calls)
+  [ "$call_count" -eq 1 ]
 }
 
 @test "list-instances.sh rejects partial rows on a failed listing" {
@@ -112,7 +115,8 @@ calls() {
 @test "list-instances.sh rejects an unknown mode with status 64 and never calls gcloud" {
   run_lab "$LAB/list-instances.sh" bogus
   [ "$status" -eq 64 ]
-  [ "$(calls)" -eq 0 ]
+  call_count=$(calls)
+  [ "$call_count" -eq 0 ]
 }
 
 @test "every installed awk keeps the empty middle field when FS is a literal tab" {
@@ -182,26 +186,30 @@ calls() {
   export GCLOUD_STUB_FAILS=2
   run_lab_c '. "$1/gc-lib.sh"; gc_retry 3 gcloud stub flaky 2>/dev/null; echo "rc=$?"' lab "$LAB"
   [ "$output" = "$(printf 'ok-after-3\nrc=0')" ]
-  [ "$(calls)" -eq 3 ]
+  call_count=$(calls)
+  [ "$call_count" -eq 3 ]
 }
 
 @test "gc_retry gives up after the attempt limit and returns the last status" {
   export GCLOUD_STUB_FAILS=9
   run_lab_c '. "$1/gc-lib.sh"; gc_retry 3 gcloud stub flaky 2>/dev/null; echo "rc=$?"' lab "$LAB"
   [ "$output" = "rc=1" ]
-  [ "$(calls)" -eq 3 ]
+  call_count=$(calls)
+  [ "$call_count" -eq 3 ]
 }
 
 @test "gc_retry never retries status 2, the usage-error status" {
   run_lab_c '. "$1/gc-lib.sh"; gc_retry 5 gcloud no-such-group 2>/dev/null; echo "rc=$?"' lab "$LAB"
   [ "$output" = "rc=2" ]
-  [ "$(calls)" -eq 1 ]
+  call_count=$(calls)
+  [ "$call_count" -eq 1 ]
 }
 
 @test "an unattended delete with stdin at EOF takes the default answer and proceeds" {
   run_lab_c 'gcloud compute instances delete web-1 </dev/null 2>/dev/null; echo "rc=$?"'
   [ "$output" = "rc=0" ]
-  [ "$(cat "$GCLOUD_STUB_STATE")" = "deleted web-1" ]
+  state=$(cat "$GCLOUD_STUB_STATE")
+  [ "$state" = "deleted web-1" ]
 }
 
 @test "answering n to the prompt aborts with status 1 and deletes nothing" {
@@ -235,7 +243,8 @@ calls() {
   : >"$GCLOUD_STUB_LOG"
   run_lab_c '. "$1/gc-lib.sh"; gc_in_project "" compute instances list --format=json' lab "$LAB"
   [ "$status" -eq 0 ]
-  ! grep -q -- '--project' "$GCLOUD_STUB_LOG"
+  run grep -q -- '--project' "$GCLOUD_STUB_LOG"
+  [ "$status" -eq 1 ]
 }
 
 @test "an unquoted --flatten=tags.items[] is a glob: native zsh refuses to run the command" {
@@ -243,7 +252,8 @@ calls() {
   case $(lab_shell_family) in
     zsh)
       [ "$status" -ne 0 ]
-      [ "$(calls)" -eq 0 ]
+      call_count=$(calls)
+      [ "$call_count" -eq 0 ]
       ;;
     bash | zsh-sh | yash | busybox | posh | mksh | ksh93 | dash)
       [ "$status" -eq 0 ]
@@ -284,7 +294,9 @@ calls() {
   run_lab "$LAB/root-dir.sh" "$BATS_TEST_TMPDIR/usr/bin/gcloud"
   [ "$status" -eq 0 ]
   # The function does not normalise "..": compare directories, not strings.
-  [ "$(cd "$output" && pwd -P)" = "$(cd "$BATS_TEST_TMPDIR/sdk" && pwd -P)" ]
+  actual_dir=$(cd "$output" && pwd -P)
+  expected_dir=$(cd "$BATS_TEST_TMPDIR/sdk" && pwd -P)
+  [ "$actual_dir" = "$expected_dir" ]
   case $output in
     *..*) ;;
     *) false ;;

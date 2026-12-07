@@ -1,3 +1,4 @@
+# shellcheck shell=zsh
 # session.zsh: sourced by the interactive `zsh -f -i` that pty.zsh starts inside a pseudo-terminal.
 # It turns on the real completion system and adds one widget that records the line buffer,
 # so the lab never has to parse terminal output.
@@ -16,7 +17,10 @@ case ${LABSTYLE-} in
   tag-veg-only) zstyle ':completion:*:*:labalt:*' tag-order 'veg' - ;;
   tag-veg-first) zstyle ':completion:*:*:labalt:*' tag-order 'veg' ;;
   none) ;;
-  *) print -u2 "session.zsh: unknown LABSTYLE $LABSTYLE"; return 1 ;;
+  *)
+    print -u2 "session.zsh: unknown LABSTYLE $LABSTYLE"
+    return 1
+    ;;
 esac
 dumpbuf() {
   print -r -- "OUTER xtrace=${options[xtrace]} shwordsplit=${options[shwordsplit]} extendedglob=${options[extendedglob]}" >>"$LABOUT"

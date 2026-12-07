@@ -6,7 +6,7 @@
 set -u
 mode=${1:?usage: lifecycle.bash MODE ROOT}
 root=$(cd "${2:?usage: lifecycle.bash MODE ROOT}" && pwd -P) || exit 2
-# shellcheck source=isolate.sh
+# shellcheck source=SCRIPTDIR/isolate.sh
 . "${BASH_SOURCE[0]%/*}/isolate.sh"
 lab_isolate "$root"
 proj=$root/proj

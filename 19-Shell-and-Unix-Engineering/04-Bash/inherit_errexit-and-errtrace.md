@@ -355,6 +355,7 @@ rc=0
 The trap runs once and then `-e` ends the script, so the double firing seen in `errtrace.bats` never happens when `-e` is on.
 `comsub` shows `inherit_errexit` doing its job (the child stops at `false`, so `unreachable` never prints) and its cost: the child prints a full trace with `subshell=1`, then the failed assignment prints a second, shallower one in the parent.
 `masked` is the residual hole: the child stops and traces, but `echo` succeeds, so the script prints `masked: []` and exits 0.
+bash 5.2 adds noise to both: when `-e` exits the substitution from inside functions while the `ERR` trap is itself a function, 5.2.37 prints `strict-trace.sh: line 37: pop_var_context: head of shell_variables not a function context` and the same for the outer line (46 in `comsub`, 50 in `masked`) right after the child's trace; bash 4.4.23, 5.1.16 and 5.3.20 print nothing extra (measured in the shell matrix images, 2026-12-03), and `strict-trace.bats` asserts the two extra lines for 5.2 only.
 `BASH_COMMAND` holds the source text of the failing command, `value=$(load)`, not its expansion, and `BASH_LINENO[i - 1]` is the line inside `FUNCNAME[i]` from which `FUNCNAME[i - 1]` was called, which for the first frame is the failing line.
 Under bash 3.2, `/bin/sh` on macOS, and every non-bash shell the guard exits 2 before any bash-only line runs, which `strict-trace.bats` asserts.
 

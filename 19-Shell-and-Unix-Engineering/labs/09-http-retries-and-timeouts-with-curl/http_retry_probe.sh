@@ -5,25 +5,40 @@
 
 set -eu
 
-# %{num_retries} (curl 8.9.0+) reports how many retries curl actually made,
-# so the connection refused and HTTP 500 probes prove retry behavior, not just
-# the final exit status.
+# retried CURL-ARG...: run curl with the arguments, the body going to a scratch regular file; set rc
+# to its exit status and retries to the number of retries it actually made, so the connection refused
+# and HTTP 500 probes prove retry behavior, not just the final exit status. The file is regular because
+# before 8.14.0 a retry truncates the output with ftruncate(2), which fails on /dev/null (see devnull).
+# %{num_retries} (curl 8.9.0+) reports the count; an older curl rejects the variable ("unknown
+# --write-out variable") and prints nothing, so there the count is the number of "Warning: Problem"
+# lines, one per retry, which curl prints unless -s silences it.
+# The exit status goes in rc, never status: status is a read-only special parameter in native zsh.
+retried() {
+  body=$(mktemp)
+  set +e
+  probe=$(curl -s -o /dev/null -w '%{num_retries}' file:///dev/null 2>/dev/null)
+  if [ "$probe" = 0 ]; then
+    retries=$(curl -s -S -o "$body" -w '%{num_retries}' "$@" 2>/dev/null)
+    rc=$?
+  else
+    log=$(curl --no-progress-meter -o "$body" "$@" 2>&1)
+    rc=$?
+    retries=$(printf '%s\n' "$log" | grep -c '^Warning: Problem')
+  fi
+  set -e
+  rm -f "$body"
+}
+
 probe_connrefused_default() {
   port=$1
-  set +e
-  retries=$(curl -s -S --retry 2 -o /dev/null -w '%{num_retries}' "http://127.0.0.1:$port" 2>/dev/null)
-  status=$?
-  set -e
-  printf 'status:%d retries:%s\n' "$status" "$retries"
+  retried --retry 2 "http://127.0.0.1:$port"
+  printf 'status:%d retries:%s\n' "$rc" "$retries"
 }
 
 probe_connrefused_retry() {
   port=$1
-  set +e
-  retries=$(curl -s -S --retry 2 --retry-connrefused --retry-delay 0 -o /dev/null -w '%{num_retries}' "http://127.0.0.1:$port" 2>/dev/null)
-  status=$?
-  set -e
-  printf 'status:%d retries:%s\n' "$status" "$retries"
+  retried --retry 2 --retry-connrefused --retry-delay 0 "http://127.0.0.1:$port"
+  printf 'status:%d retries:%s\n' "$rc" "$retries"
 }
 
 probe_transient_503() {
@@ -31,38 +46,47 @@ probe_transient_503() {
   tmp=$(mktemp)
   set +e
   curl -s -S --retry 3 --retry-delay 0 "http://127.0.0.1:$port" -o "$tmp"
-  status=$?
+  rc=$?
   set -e
   out=$(cat "$tmp")
   rm -f "$tmp"
-  printf 'status:%d body:%s\n' "$status" "$out"
+  printf 'status:%d body:%s\n' "$rc" "$out"
 }
 
 probe_fail_silent() {
   port=$1
+  retried --retry 1 --retry-delay 0 "http://127.0.0.1:$port"
+  printf 'status:%d retries:%s\n' "$rc" "$retries"
+}
+
+# The same retried 500 with the body sent to /dev/null: before curl 8.14.0 the retry has to throw
+# the first body away with ftruncate(2), which a character device refuses, so curl stops with 23
+# (CURLE_WRITE_ERROR, "Failed to truncate file"); 8.14.0 truncates only regular files.
+probe_fail_devnull() {
+  port=$1
   set +e
-  retries=$(curl -s --retry 1 --retry-delay 0 -o /dev/null -w '%{num_retries}' "http://127.0.0.1:$port" 2>/dev/null)
-  status=$?
+  curl -s --retry 1 --retry-delay 0 -o /dev/null "http://127.0.0.1:$port"
+  rc=$?
   set -e
-  printf 'status:%d retries:%s\n' "$status" "$retries"
+  printf 'status:%d\n' "$rc"
 }
 
 probe_fail_explicit() {
   port=$1
   set +e
   curl -s -f --retry 1 --retry-delay 0 "http://127.0.0.1:$port" >/dev/null 2>&1
-  status=$?
+  rc=$?
   set -e
-  printf 'status:%d\n' "$status"
+  printf 'status:%d\n' "$rc"
 }
 
 probe_timeout_max() {
   port=$1
   set +e
   curl -s -S -m 1 "http://127.0.0.1:$port" >/dev/null 2>&1
-  status=$?
+  rc=$?
   set -e
-  printf 'status:%d\n' "$status"
+  printf 'status:%d\n' "$rc"
 }
 
 probe_pipe_corruption() {
@@ -83,15 +107,17 @@ probe_safe_download() {
   dest_base=$(basename "$dest")
   tmp="$dest_dir/.tmp.$$.$dest_base"
 
+  # Plain --help lists only a few options since curl 7.73.0; --help all lists every one.
   fail_flag="-f"
-  if curl --help 2>&1 | grep -q -- '--fail-with-body'; then
-    fail_flag="--fail-with-body"
-  fi
+  help=$(curl --help all 2>&1) || help=
+  case $help in
+    *--fail-with-body*) fail_flag="--fail-with-body" ;;
+    *) ;;
+  esac
 
   set +e
-  # shellcheck disable=SC2086 # fail_flag intentionally unquoted for option expansion
   curl -s -S \
-    $fail_flag \
+    "$fail_flag" \
     --connect-timeout 2 \
     --max-time 10 \
     --retry 3 \
@@ -104,7 +130,8 @@ probe_safe_download() {
 
   if [ "$curl_status" -eq 0 ] && [ -s "$tmp" ]; then
     mv "$tmp" "$dest"
-    bytes=$(wc -c <"$dest" | tr -d ' ')
+    bytes=$(wc -c <"$dest")
+    bytes=$((bytes)) # BSD wc pads the count with spaces
     printf 'download:success bytes:%s\n' "$bytes"
     return 0
   fi
@@ -129,6 +156,9 @@ case "$subcmd" in
     ;;
   fail-silent)
     probe_fail_silent "$@"
+    ;;
+  fail-devnull)
+    probe_fail_devnull "$@"
     ;;
   fail-explicit)
     probe_fail_explicit "$@"

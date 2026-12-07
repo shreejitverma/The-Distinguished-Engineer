@@ -121,7 +121,7 @@ consumer 2 (lines ending in 0): 20000" ]
   esac
 }
 
-@test "tee >(cmd) is process substitution in bash, zsh and ksh93, and a syntax error in POSIX-only shells" {
+@test "tee >(cmd) is process substitution in bash, zsh, ksh93 and BusyBox ash, and a syntax error in POSIX-only shells" {
   local family
   family=$(lab_shell_family)
   if [ "$family" = bash ]; then
@@ -133,7 +133,8 @@ consumer 2 (lines ending in 0): 20000" ]
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c 'eval '\''printf "x\n" | tee >(cat >"$1/ps") >/dev/null'\''' sh "$BATS_TEST_TMPDIR"
   case $family in
-    bash | zsh | zsh-sh | ksh93)
+    # BusyBox ash 1.37.0 has process substitution too (measured in both matrix images).
+    bash | zsh | zsh-sh | ksh93 | busybox)
       [ "$status" -eq 0 ]
       # The shell does not wait for the substituted process, so poll for its output.
       lab_poll 5 grep -q x "$BATS_TEST_TMPDIR/ps"
@@ -144,7 +145,7 @@ consumer 2 (lines ending in 0): 20000" ]
       /bin/sleep 1
       [ ! -s "$BATS_TEST_TMPDIR/ps" ]
       ;;
-    bash-old-posix | dash | mksh | posh | busybox)
+    bash-old-posix | dash | mksh | posh)
       [ "$status" -ne 0 ]
       [ ! -e "$BATS_TEST_TMPDIR/ps" ]
       ;;

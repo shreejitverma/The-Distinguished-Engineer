@@ -120,7 +120,7 @@ expect() {
   esac
 }
 
-@test "cp keeps holes (GNU, macOS); BusyBox cp and cat-with-redirection fill them" {
+@test "cp keeps holes (GNU, macOS); BusyBox cp fills them; cat fills them unless it is GNU cat 9+ using copy_file_range" {
   run_lab "$TOOL" extend "$F" 67108864
   run "$PROBE" fill "$F" 33554432 4096 x
   [ "$status" -eq 0 ]
@@ -128,7 +128,39 @@ expect() {
   [ "$status" -eq 0 ]
   run "$PROBE" stat "$BATS_TEST_TMPDIR/bycat"
   expect size -eq 67108864
-  expect alloc -ge 67108864
+  cat_alloc=$output
+  run_lab "$TOOL" impl cat
+  cat_impl=$output
+  cat_major=0
+  if [ "$cat_impl" = gnu ]; then
+    cat_version=$(cat --version)
+    cat_version=${cat_version%%$'\n'*} # "cat (GNU coreutils) 9.7"
+    cat_major=${cat_version##* }
+    cat_major=${cat_major%%.*}
+  fi
+  kernel=$(uname -s)
+  if [ "$kernel" = Linux ] && [ "$cat_impl" = gnu ] && [ "$cat_major" -ge 9 ]; then
+    # GNU cat 9.0 and later copies regular files with copy_file_range(2), so the filesystem
+    # decides: a reflink or sparse-aware copy keeps the holes, a splice fills them.
+    # The same call made directly must allocate the same way.
+    run "$PROBE" cfr "$F" "$BATS_TEST_TMPDIR/bycfr"
+    [ "$status" -eq 0 ]
+    run "$PROBE" stat "$BATS_TEST_TMPDIR/bycfr"
+    cfr_alloc=$output
+    output=$cat_alloc
+    if expect alloc -ge 67108864; then
+      output=$cfr_alloc
+      expect alloc -ge 67108864
+    else
+      expect alloc -le 1048576
+      output=$cfr_alloc
+      expect alloc -le 1048576
+    fi
+  else
+    # BSD cat, BusyBox cat, and GNU cat before 9.0 read the zeros and write them back.
+    output=$cat_alloc
+    expect alloc -ge 67108864
+  fi
   run_lab "$TOOL" impl cp
   impl=$output
   run_lab "$TOOL" copy cp "$F" "$BATS_TEST_TMPDIR/bycp"

@@ -34,7 +34,7 @@ clean_env() {
 probe_value() {
   local key=$1 out
   shift
-  out=$(clean_env "$@" -- "$PROBE")
+  out=$(clean_env "$@" -- "$PROBE") || return
   printf '%s\n' "$out" | awk -F= -v k="$key" '$1 == k { print $2 }'
 }
 
@@ -48,18 +48,21 @@ resolve() {
 # bogus_name_accepted: succeed when the C library accepts a locale name that cannot exist
 # (musl does; glibc and macOS return NULL from setlocale).
 bogus_name_accepted() {
-  [ "$(probe_value setlocale LC_ALL=zz_ZZ.UTF-8)" = ok ]
+  local result
+  result=$(probe_value setlocale LC_ALL=zz_ZZ.UTF-8) || return
+  [ "$result" = ok ]
 }
 
 @test "XBD 8.2: LC_ALL beats LC_CTYPE, which beats LANG, and the C library agrees" {
   # check ALL CTYPE LANG WANT MB1: the resolver and the C library must both report WANT for
   # LC_CTYPE, and MB_CUR_MAX is 1 exactly when MB1 is yes.
   check() {
-    local mbmax
+    local mbmax probe_result
     resolve "$1" "$2" "$3"
     [ "$status" -eq 0 ]
     [ "$output" = "$4" ]
-    [ "$(probe_value ctype LC_ALL="$1" LC_CTYPE="$2" LANG="$3")" = "$4" ]
+    probe_result=$(probe_value ctype LC_ALL="$1" LC_CTYPE="$2" LANG="$3")
+    [ "$probe_result" = "$4" ]
     mbmax=$(probe_value mb_cur_max LC_ALL="$1" LC_CTYPE="$2" LANG="$3")
     if [ "$5" = yes ]; then
       [ "$mbmax" = 1 ]
@@ -77,8 +80,10 @@ bogus_name_accepted() {
 @test "XBD 8.2: an empty LC_ALL is ignored, so LC_CTYPE takes effect" {
   resolve '' C.UTF-8 C
   [ "$output" = C.UTF-8 ]
-  [ "$(probe_value ctype LC_ALL= LC_CTYPE=C.UTF-8 LANG=C)" = C.UTF-8 ]
-  [ "$(probe_value mb_cur_max LC_ALL= LC_CTYPE=C.UTF-8 LANG=C)" -gt 1 ]
+  probe_result=$(probe_value ctype LC_ALL= LC_CTYPE=C.UTF-8 LANG=C)
+  [ "$probe_result" = C.UTF-8 ]
+  probe_result=$(probe_value mb_cur_max LC_ALL= LC_CTYPE=C.UTF-8 LANG=C)
+  [ "$probe_result" -gt 1 ]
 }
 
 @test "with every variable unset the resolver says default and the C library picks C or C.UTF-8" {
@@ -133,17 +138,23 @@ bogus_name_accepted() {
 }
 
 @test "C and C.UTF-8 differ in what a character is, and neither changes collation" {
-  [ "$(probe_value mb_cur_max LC_ALL=C)" = 1 ]
-  [ "$(probe_value mb_cur_max LC_ALL=C.UTF-8)" -gt 1 ]
-  [ "$(probe_value mbrtowc_e_acute LC_ALL=C.UTF-8)" = 2 ]
+  probe_result=$(probe_value mb_cur_max LC_ALL=C)
+  [ "$probe_result" = 1 ]
+  probe_result=$(probe_value mb_cur_max LC_ALL=C.UTF-8)
+  [ "$probe_result" -gt 1 ]
+  probe_result=$(probe_value mbrtowc_e_acute LC_ALL=C.UTF-8)
+  [ "$probe_result" = 2 ]
   # In the C locale the two bytes are never one character: a single byte (macOS, musl) or EILSEQ (glibc).
-  case $(probe_value mbrtowc_e_acute LC_ALL=C) in
+  probe_result=$(probe_value mbrtowc_e_acute LC_ALL=C)
+  case $probe_result in
     1 | EILSEQ) true ;;
     *) false ;;
   esac
   # strcoll("a", "B") is positive in both: 'a' (0x61) sorts after 'B' (0x42) by code point.
-  [ "$(probe_value strcoll_a_B LC_ALL=C)" = 1 ]
-  [ "$(probe_value strcoll_a_B LC_ALL=C.UTF-8)" = 1 ]
+  probe_result=$(probe_value strcoll_a_B LC_ALL=C)
+  [ "$probe_result" = 1 ]
+  probe_result=$(probe_value strcoll_a_B LC_ALL=C.UTF-8)
+  [ "$probe_result" = 1 ]
 }
 
 @test "the radix character follows LC_NUMERIC only where the library implements it" {
@@ -163,23 +174,40 @@ bogus_name_accepted() {
 
 @test "LC_ALL decides what grep calls one character" {
   # The line is U+00E9 as the two UTF-8 bytes C3 A9. '^.$' matches only if grep sees one character.
-  count() { printf '\303\251\n' | clean_env "$@" -- grep -c '^.$'; }
-  [ "$(count LC_ALL=C.UTF-8)" = 1 ]
-  [ "$(count LC_ALL=C)" = 0 ]
+  count() {
+    local rc=0
+    printf '\303\251\n' | clean_env "$@" -- grep -c '^.$' || rc=$?
+    case $rc in
+      0 | 1) return 0 ;;
+      *) return "$rc" ;;
+    esac
+  }
+  match_count=$(count LC_ALL=C.UTF-8)
+  [ "$match_count" = 1 ]
+  match_count=$(count LC_ALL=C)
+  [ "$match_count" = 0 ]
   # LC_ALL overrides LC_CTYPE in both directions.
-  [ "$(count LC_ALL=C LC_CTYPE=C.UTF-8)" = 0 ]
-  [ "$(count LC_ALL=C.UTF-8 LC_CTYPE=C)" = 1 ]
+  match_count=$(count LC_ALL=C LC_CTYPE=C.UTF-8)
+  [ "$match_count" = 0 ]
+  match_count=$(count LC_ALL=C.UTF-8 LC_CTYPE=C)
+  [ "$match_count" = 1 ]
   # An empty LC_ALL does not override anything.
-  [ "$(count LC_ALL= LC_CTYPE=C.UTF-8)" = 1 ]
+  match_count=$(count LC_ALL= LC_CTYPE=C.UTF-8)
+  [ "$match_count" = 1 ]
 }
 
 @test "sort uses LC_COLLATE through LC_ALL, and byte order where the locale is not installed" {
   input='B\na\nb\nA\n'
-  order() { printf '%b' "$input" | clean_env "$@" -- sort | tr '\n' ' '; }
+  order() {
+    local sorted
+    sorted=$(printf '%b' "$input" | clean_env "$@" -- sort) || return
+    printf '%s\n' "$sorted" | tr '\n' ' '
+  }
   c_order=$(order LC_ALL=C)
   [ "$c_order" = "A B a b " ]
   # C.UTF-8 collates by code point everywhere, so it matches the C locale.
-  [ "$(order LC_ALL=C.UTF-8)" = "$c_order" ]
+  sorted_order=$(order LC_ALL=C.UTF-8)
+  [ "$sorted_order" = "$c_order" ]
   coll=$(probe_value strcoll_a_B LC_ALL=en_US.UTF-8)
   case $coll in
     -1)
@@ -190,12 +218,15 @@ bogus_name_accepted() {
         *) false ;;
       esac
       # LC_COLLATE alone takes effect, and LC_ALL=C overrides it
-      [ "$(order LC_COLLATE=en_US.UTF-8)" = "$en_order" ]
-      [ "$(order LC_ALL=C LC_COLLATE=en_US.UTF-8)" = "$c_order" ]
+      sorted_order=$(order LC_COLLATE=en_US.UTF-8)
+      [ "$sorted_order" = "$en_order" ]
+      sorted_order=$(order LC_ALL=C LC_COLLATE=en_US.UTF-8)
+      [ "$sorted_order" = "$c_order" ]
       ;;
     1)
       # not installed (setlocale failed, program stayed in C) or musl (strcoll is strcmp)
-      [ "$(order LC_ALL=en_US.UTF-8)" = "$c_order" ]
+      sorted_order=$(order LC_ALL=en_US.UTF-8)
+      [ "$sorted_order" = "$c_order" ]
       ;;
     *) false ;;
   esac

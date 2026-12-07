@@ -140,8 +140,9 @@ That behavior is the default, not an option, in ksh88, ksh93, and zsh, and not i
 6. Look the name up.
    In POSIX mode, `find_special_builtin` is tried first and `builtin_is_special` is set.
    Otherwise (and in POSIX mode when no special builtin matched) `find_function` is tried, and only when it fails does `find_shell_builtin` run; in POSIX mode a name containing a slash (`absolute_program`) is never looked up as a function.
-   In the default mode a function therefore shadows even a special builtin, which the lab asserts (test "a function named like a special builtin ..."): `eval() { echo FUNC; }; eval x` prints `FUNC` in bash and in zsh (both modes), while dash reports `Bad function name` and ksh93u+ reports `invalid function name`.
-   Bash 5.3 with `--posix` refuses to define the function (`` `eval': is a special builtin ``), which was measured by hand and is not a lab assertion.
+   In the default mode a function therefore shadows even a special builtin, which the lab asserts (test "a function named like a special builtin ..."): `eval() { echo FUNC; }; eval x` prints `FUNC` in default bash, in zsh (both modes), and in BusyBox ash, while dash reports `Bad function name` and ksh93 reports `invalid function name`.
+   mksh, yash, and posh accept the definition but find the special builtin first, so `eval x` runs `x` and the status is 127.
+   In POSIX mode bash 4.4 and later refuse to define the function (`` `eval': is a special builtin ``, status 2, and the non-interactive shell exits), while bash 3.2 (macOS `/bin/sh`) accepts it and, like mksh, runs the builtin; the lab asserts both whenever the shell under test is bash started as `sh`.
 7. The `command` builtin is peeled off in a loop with `check_command_builtin`, which accepts only `command [-p] [--] name`; the flags it sets are `CMD_COMMAND_BUILTIN`, `CMD_NO_FUNCTIONS`, and, for `-p`, `CMD_STDPATH`.
    This is why `command` can suppress function lookup `(POSIX.1-2024 utilities/command)` without a fork.
 8. The last word is remembered for `$_`, and job-control special cases run: a `%job` word becomes `fg` or `bg`, and with `auto_resume` set a bare word may resume a stopped job by name.
@@ -183,8 +184,8 @@ It then calls `execute_builtin` or `execute_function`, flushes stdout, and undoe
 - `setjmp_nosigs(return_catch)` is the target of `return`; the body runs with `execute_command_internal(fc, 0, NO_PIPE, NO_PIPE, fds_to_close)`.
 
 Whether an assignment that precedes a function call (`X=1 f`) survives the call is explicitly unspecified `(POSIX.1-2024 XCU 2.9.1.2)`.
-Measured on the host: gone in bash 5.3 (default and `--posix`), bash 3.2 default, dash, and native zsh; kept in `zsh --emulate sh`, ksh93u+, and bash 3.2 in POSIX mode.
-The lab asserts the default-mode cells for bash, native zsh, dash, `zsh --emulate sh`, and ksh93; the two `--posix` cells are hand probes.
+Measured: gone in default bash (3.2 through 5.3), in bash 5.1, 5.2, and 5.3 in POSIX mode, in dash, and in native zsh; kept in `zsh --emulate sh`, ksh93u+, and bash 3.2 and 4.4 in POSIX mode.
+The lab asserts the cells for bash, native zsh, dash, `zsh --emulate sh`, and ksh93, including the POSIX-mode bash cell whenever the shell under test is bash started as `sh` (macOS `/bin/sh` is bash 3.2); bash 5.0 was not measured.
 For a special builtin, POSIX requires the assignment to persist `(POSIX.1-2024 XCU 2.9.1.2)`; bash does so only in POSIX mode (`merge_temporary_env` after a special builtin when `posixly_correct`), and native zsh and default bash do not.
 
 ### 9. External commands: execute_disk_command
@@ -285,27 +286,28 @@ Rows are shells; every cell is either asserted by a lab test (the shell matrix d
 | Shell | `X=1 :` persists | `#!` interpreter missing | Last pipe element in current shell | Redirect error on `:` ends the shell | Async stdin | Async `SIGINT` and `SIGQUIT` | Fatal-signal status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | POSIX sh | yes `(POSIX.1-2024 XCU 2.9.1.2)` | 127 or 126 not specified for this case; 127 for "not found" `(XCU 2.8.2)` | either `(XCU 2.13)` | yes `(XCU 2.8.1)` | `/dev/null` without job control `(XCU 2.9.3.1)` | ignored `(XCU 2.12)` | greater than 128 `(XCU 2.8.2)` |
-| macOS bash 3.2 (`bash`) | no (measured) | 126 (measured; bash 5.2.37 on Debian and Alpine gives 127, measured in the shell matrix) | no (measured, no `lastpipe`) | no (measured) | `/dev/null` (measured) | ignored (shell matrix, bash) | 143 (measured) |
+| macOS bash 3.2 (`bash`) | no, yes as `/bin/sh` (POSIX mode, measured) | 126 (measured; bash 5.2.37 on Debian and Alpine gives 127, measured in the shell matrix) | no (measured, no `lastpipe`) | no, yes as `/bin/sh` (POSIX mode, measured) | `/dev/null` (measured) | ignored (shell matrix, bash) | 143 (measured) |
 | bash 5.3 | no, yes under `--posix` (measured) | 126 (measured) | no, yes with `lastpipe` (measured) | no, yes under `--posix` (measured) | `/dev/null` (measured) | ignored (measured) | 143 (measured) |
 | zsh 5.9 native | no (measured) | 127 (measured) | yes (measured) | no (measured) | inherited, not `/dev/null` (measured) | ignored (shell matrix) | 143 (measured) |
 | zsh `--emulate sh` | yes (measured) | 127 (measured) | no (measured) | yes (measured) | inherited, not `/dev/null` (measured) | ignored (shell matrix) | 143 (measured) |
 | dash | yes (measured) | 127 (measured) | no (measured) | yes (measured) | `/dev/null` (measured) | ignored (shell matrix) | 143 (measured) |
 | ksh93u+ 2012 | yes (measured) | 127 (measured) | yes (measured) | yes (measured) | `/dev/null` (measured) | ignored (shell matrix) | 271 (measured) |
-| mksh | yes (spec) | 127 (spec) | no `(BashFAQ/024)` | yes (spec) | `/dev/null` (spec) | ignored in R59 2025, default in R59 2020 (shell matrix) | 143 (shell matrix) |
-| yash | yes (spec) | 127 (spec) | no (spec; BashFAQ/024 names only ksh88, ksh93, zsh, and bash 4.2 lastpipe as exceptions) | yes (spec) | `/dev/null` (spec) | ignored (shell matrix) | 399 (shell matrix) |
-| posh | yes (spec) | 127 (spec) | no (spec; same BashFAQ/024 list) | yes (spec) | `/dev/null` (spec) | default, not ignored (shell matrix) | 143 (shell matrix) |
+| mksh | yes (spec) | 126, also for a CRLF `#!` line (shell matrix) | no `(BashFAQ/024)` | yes (spec) | `/dev/null` (spec) | ignored in R59 2025, default in R59 2020 (shell matrix) | 143 (shell matrix) |
+| yash | yes (spec) | 127 (spec) | no (spec; BashFAQ/024 names only ksh88, ksh93, zsh, and bash 4.2 lastpipe as exceptions) | no, yes with `-o posix` (shell matrix, 2.58.1; status 2) | `/dev/null` (spec) | ignored (shell matrix) | 399 (shell matrix) |
+| posh | yes (spec) | 1, as for every `execve` failure but `EACCES` once the file is found (shell matrix) | no (spec; same BashFAQ/024 list) | yes (spec) | `/dev/null` (spec) | default, not ignored (shell matrix) | 143 (shell matrix) |
 | BusyBox ash | yes (spec) | 127 (spec) | no (spec; same BashFAQ/024 list) | yes (spec) | `/dev/null` (spec) | ignored (shell matrix) | 143 (shell matrix) |
 
 Other measured facts that fit no column:
 
-- `command_not_found_handle` is invoked by bash 4 and later only; bash 3.2, dash, zsh, and ksh93u+ 2012 print their own message and return 127 (measured).
+- `command_not_found_handle` is invoked by bash 4 and later with the full command line and its return status kept; bash 3.2, dash, zsh, mksh, yash, posh, and ksh93u+ 2012 print their own message and return 127 (measured).
+  BusyBox ash 1.37 also calls the function, but with the command name as its only argument, and the status is 127 whatever the handler returns (measured in both matrix images).
   zsh's analogous hook has a different name.
   ksh93u+m was not measured and the lab accepts either answer there.
 - A shebang-less executable text file runs under the caller itself in bash (the lab asserts `ran:bash` for bash) and in ksh93u+, and under `/bin/sh` in dash and in zsh (both modes) (measured: `ran:bash` on macOS because `/bin/sh` is bash 3.2).
   An empty executable file exits 0 everywhere measured.
 - A binary file with the execute bit: 126 in bash, both zsh modes, and ksh93u+ (measured), and 126 from dash on macOS only because its `/bin/sh` fallback is bash 3.2 there; the lab asserts 126 for bash and zsh and only "not 0" for the other shells, whose answer depends on the fallback.
-- `E2BIG`: 126 in bash, dash, and ksh93u+; 127 in both zsh modes (measured).
-- A function named like a special builtin: accepted in bash default mode and in zsh (both modes); rejected in `bash --posix` (5.3, hand probe), dash, and ksh93u+ (lab test; the lab skips mksh, yash, posh, and BusyBox ash, which were not measured).
+- `E2BIG`: 126 in bash, dash, and ksh93u+; 127 in both zsh modes (measured); 1 in posh 0.14.1, which also returns 1 for a missing or CRLF `#!` interpreter (shell matrix).
+- A function named like a special builtin: shadows it in bash default mode, in zsh (both modes), and in BusyBox ash; accepted but never reached in mksh, yash, posh, and bash 3.2 in POSIX mode, where the special builtin is found first; rejected in bash 4.4 and later in POSIX mode, dash, and ksh93 (all lab assertions, measured in the shell matrix).
 - `$(exit 6) >/dev/null` leaves status 6 in bash, dash, and ksh93u+, and 0 in both zsh modes (measured).
 - Utilities: the lab runs no GNU, BSD, BusyBox, or uutils utility whose behavior matters except `/bin/sh` (identity differs per host, see above), `head`, and `tr` for building the 2000000-byte payload; the C probe is the only compiled program.
 
@@ -403,19 +405,19 @@ The first line was captured from the probe run directly in a pipe; the async lin
 
 > [!warning] The 126 versus 127 split for a missing interpreter
 > Trigger: a script whose `#!` names a missing interpreter, most often a CRLF file (`#!/bin/sh` followed by a carriage return) or a path that exists on the developer's machine only.
-> Symptom: bash 3.2 and 5.3 print `file: /bin/sh^M: bad interpreter: No such file or directory` and return 126; bash 5.2 prints `file: cannot execute: required file not found` and returns 127; zsh prints `bad interpreter: INTERP: no such file or directory` (measured with a missing `/nonexistent/interp`) but returns 127; dash and ksh93u+ print `not found` and return 127; so a wrapper that treats 127 as "dependency missing" and 126 as "permission" classifies the same defect differently by shell and even by bash version.
+> Symptom: bash 3.2 and 5.3 print `file: /bin/sh^M: bad interpreter: No such file or directory` and return 126; bash 5.2 prints `file: cannot execute: required file not found` and returns 127; zsh prints `bad interpreter: INTERP: no such file or directory` (measured with a missing `/nonexistent/interp`) but returns 127; dash and ksh93u+ print `not found` and return 127; mksh R59 returns 126; posh 0.14.1 prints `No such file or directory` and returns 1 (shell matrix); so a wrapper that treats 127 as "dependency missing" and 126 as "permission" classifies the same defect differently by shell and even by bash version.
 > Cause: `shell_execve` returns `EX_NOEXEC` explicitly for the bad-interpreter branch `(bash-5.3 execute_cmd.c, shell_execve)`, a branch bash 5.2 reaches only after its generic `ENOENT` path (`bash-5.3 CHANGES`, 5.3-alpha item i; 5.2.37 measured in the shell matrix); dash maps `ENOENT` to 127 in `shellexec` `(dash src/exec.c)`, and zsh and ksh93u+ were measured at 127.
 > Fix: normalize line endings in CI, and in launchers branch on the message, not the number; where the number matters, test it under each target shell (the lab does).
 
 > [!warning] Function names that shadow special builtins in default bash
 > Trigger: `eval() { ...; }` or `cd() { ...; }` in a script run by bash outside POSIX mode.
-> Symptom: the function replaces the builtin for the rest of the shell; under `bash --posix`, dash, and ksh93u+ the definition is an error instead, and under `zsh --emulate sh` it is accepted.
+> Symptom: the function replaces the builtin for the rest of the shell; under `bash --posix` (4.4 and later), dash, and ksh93 the definition is an error instead; under mksh, yash, posh, and bash 3.2 in POSIX mode it is accepted but silently never called; under `zsh --emulate sh` and BusyBox ash it shadows the builtin.
 > Cause: `execute_simple_command` looks up special builtins first only when `posixly_correct` is set `(bash-5.3 execute_cmd.c, execute_simple_command)`; POSIX says the function name shall not be a special builtin `(POSIX.1-2024 XCU 2.9.5)`.
 > Fix: wrap a builtin with a differently named function that calls `builtin NAME` or `command NAME`, and never override `eval`, `exec`, `set`, `.`, or `trap`.
 
 > [!warning] A redirection error on a special builtin ends one shell and not another
 > Trigger: `: > /read/only/path` or `exec 3< /missing` in a non-interactive script.
-> Symptom: dash, ksh93u+, `bash --posix`, and `zsh --emulate sh` terminate the script; default bash and native zsh print the error and continue with the next line.
+> Symptom: dash, ksh93u+, `bash --posix`, `yash -o posix`, and `zsh --emulate sh` terminate the script; default bash, default yash, and native zsh print the error and continue with the next line.
 > Cause: `execute_builtin_or_function` returns `EX_REDIRFAIL`, and only `posixly_correct && builtin_is_special && interactive_shell == 0` converts it into `jump_to_top_level(ERREXIT)` `(bash-5.3 execute_cmd.c, execute_simple_command)`; POSIX requires the exit `(POSIX.1-2024 XCU 2.8.1)`.
 > Fix: check the open explicitly (`exec 3< file || exit 1`) so the script's behavior does not depend on the shell.
 
@@ -508,7 +510,7 @@ When writing a shell or a portable launcher, the sibling [[How-to-Write-a-Shell]
 > What happens in bash, `bash --posix`, and dash?
 > > [!success]- Answer
 > > Default bash accepts it and later `eval x` calls the function, because `execute_simple_command` only looks for special builtins first when `posixly_correct` is set.
-> > `bash --posix` rejects the definition with `` `eval': is a special builtin ``, dash reports `Bad function name`, and ksh93u+ reports `invalid function name`.
+> > `bash --posix` (4.4 and later) rejects the definition with `` `eval': is a special builtin ``, dash reports `Bad function name`, and ksh93 reports `invalid function name`; bash 3.2 in POSIX mode accepts it but still runs the builtin.
 > > POSIX says the function name shall not be a special built-in `(POSIX.1-2024 XCU 2.9.5)`.
 > > Follow-up: How do you wrap `cd` portably so that your own function can call the original?
 

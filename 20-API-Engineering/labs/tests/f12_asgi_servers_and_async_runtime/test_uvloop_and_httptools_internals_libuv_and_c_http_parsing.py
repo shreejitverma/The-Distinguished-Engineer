@@ -16,6 +16,9 @@ from api_labs.f12_asgi_servers_and_async_runtime.c_http_framing import (
     benchmark_parser_throughput,
 )
 
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = pytest.mark.serial
+
 
 @pytest.mark.unit
 def test_httptools_chunk_boundary_header_stitching() -> None:
@@ -192,4 +195,4 @@ def test_uvloop_fixed_receive_buffer_constant() -> None:
     match = re.search(r"^\s*UV_STREAM_RECV_BUF_SIZE\s*=\s*(\d+)", consts.read_text(), re.M)
     assert match is not None
     assert int(match.group(1)) == 256000
-    assert UvloopDiagnostics.UV_STREAM_RECV_BUF_SIZE == int(match.group(1))
+    assert int(match.group(1)) == UvloopDiagnostics.UV_STREAM_RECV_BUF_SIZE

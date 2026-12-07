@@ -229,16 +229,16 @@ Landlock needs neither, which is why it remains the better self-sandboxing primi
 | Quantity | Value | Source and date |
 |----------|-------|-----------------|
 | Landlock system call numbers | 444, 445, 446 | `include/uapi/asm-generic/unistd.h`, fetched 2026-11-29 |
-| Maximum stacked Landlock layers | 16; the next `restrict_self` fails `E2BIG` | `security/landlock/limits.h` (`LANDLOCK_MAX_NUM_LAYERS 16`) and kernel documentation "Ruleset layers" (`E2BIG`), both read 2026-11-29; the lab asserts `--layers 16` succeeds and `--layers 17` fails on Linux; that arm has not been executed on Linux, so the value rests on the kernel source and documentation |
+| Maximum stacked Landlock layers | 16; the next `restrict_self` fails `E2BIG` | `security/landlock/limits.h` (`LANDLOCK_MAX_NUM_LAYERS 16`) and kernel documentation "Ruleset layers" (`E2BIG`), both read 2026-11-29; the lab asserts `--layers 16` succeeds and `--layers 17` fails with `E2BIG` ("Argument list too long"), and both held in the shell matrix's Alpine and Debian images (unprivileged `lab` user, Docker's built-in seccomp profile, OrbStack Linux 7.2.12 reporting Landlock ABI 10), 2026-12-05 |
 | Maximum Landlock rules per ruleset | `U32_MAX` (`LANDLOCK_MAX_NUM_RULES`) | `limits.h`, fetched 2026-11-29 |
 | Landlock ABI at fetch | 12 in the kernel tree; man-pages 6.19 tabulates 1 to 9 (Linux 5.13 to 7.1) | `syscalls.c` (`landlock_abi_version`), `landlock(7)`, 2026-11 |
-| `landlock_restrict_self` precondition | `no_new_privs` set or `CAP_SYS_ADMIN`, else `EPERM` | `syscalls.c` (`task_no_new_privs` and `ns_capable_noaudit(..., CAP_SYS_ADMIN)` checks in `landlock_restrict_self`); the lab asserts it on Linux through `CapEff` bit 21; that arm has not been executed on Linux, so the value rests on the kernel source |
+| `landlock_restrict_self` precondition | `no_new_privs` set or `CAP_SYS_ADMIN`, else `EPERM` | `syscalls.c` (`task_no_new_privs` and `ns_capable_noaudit(..., CAP_SYS_ADMIN)` checks in `landlock_restrict_self`); the lab asserts it on Linux through `CapEff` bit 21; the `EPERM` arm held in the shell matrix's Alpine and Debian images (unprivileged `lab` user, Docker's built-in seccomp profile, OrbStack Linux 7.2.12 reporting Landlock ABI 10), 2026-12-05, where `CapEff` is 0 |
 | errno for a denied file operation | `EPERM` on Seatbelt; `EACCES` on Landlock | measured on macOS 27.3 arm64 (lab test 1); `landlock(7)` for Landlock |
 | errno for a denied TCP bind or connect | `EPERM` on Seatbelt; `EACCES` on Landlock | measured on macOS 27.3 (lab test 4); `net.c` for Landlock |
 | `sandbox-exec` exit status on a profile that does not compile | 65 | measured on macOS 27.3 (lab test 11) |
 | `sandbox-exec` exit status when `sandbox_apply` fails | 71 | measured on macOS 27.3 (lab tests 6 and the transcript below) |
 | Launcher exit statuses | 64 usage, 66 not a directory, 71 refused or missing, 78 not enforceable | `sandbox-run.sh` and `landlock_exec.c`; lab test 12 asserts 64 and 66 on every host, test 11 asserts `landlock_exec`'s 66 on Linux, and the 71 and 78 refusals are asserted only on Linux hosts without Landlock or below ABI 4 (tests 1 and 4) |
-| Docker default seccomp profile | default action `SCMP_ACT_ERRNO` with `defaultErrnoRet` 1 (`EPERM`); the three Landlock calls are in the unconditional allow list | `moby/profiles` `seccomp/default.json`, fetched 2026-11-29 |
+| Docker default seccomp profile | default action `SCMP_ACT_ERRNO` with `defaultErrnoRet` 1 (`EPERM`); the three Landlock calls are in the unconditional allow list | `moby/profiles` `seccomp/default.json`, fetched 2026-11-29; the three calls succeeded under the built-in profile in the matrix images, 2026-12-05 |
 | Chromium Seatbelt design document | last updated 2025-01-30 | `seatbelt_sandbox_design.md` |
 | CVE-2025-59532 affected range | Codex CLI 0.2.0 to 0.38.0, fixed in 0.39.0 (IDE extension fixed in 0.4.12); published 2025-09-22 | NVD description, fetched 2026-11-29 |
 
@@ -257,14 +257,14 @@ Start-up latency, per-syscall overhead and memory cost of either mechanism were 
 | Needs privilege | none | none, but `no_new_privs` must be set | `syscalls.c` |
 | Container hosts | not applicable | Docker's default seccomp profile allows the three calls unconditionally; the host kernel must still have Landlock enabled | `moby/profiles` `default.json` |
 
-The Linux column was checked against the kernel source and documentation on 2026-11-29 (`syscalls.c`, `limits.h`, `fs.c`, `net.c`, `landlock.h`, `landlock(7)`), but the Linux arms of the lab (Landlock) have not been executed on Linux, so the Linux cells rest on those sources, not on a measurement.
+The Linux column was checked against the kernel source and documentation on 2026-11-29 (`syscalls.c`, `limits.h`, `fs.c`, `net.c`, `landlock.h`, `landlock(7)`), and the Linux arms of the lab (Landlock) passed under every shell of the shell matrix's Alpine and Debian images (unprivileged `lab` user, Docker's built-in seccomp profile, OrbStack Linux 7.2.12 reporting Landlock ABI 10), 2026-12-05: `EACCES` for denied writes, unlinks, and TCP binds, the second layer narrowing, the symlink rule followed, and the 17th layer refused.
 
 | Shell | Launcher behavior | Evidence |
 |-------|-------------------|----------|
 | POSIX sh | uses only `set --`, `eval`, `case`, `$((...))`, `$(...)`, `pwd -P`, `exec`, and `--` as an end-of-options marker; no arrays, no `local`, no double-bracket test | POSIX.1-2024 XCU 2.15 `set`, `eval`, `exec`; XBD 12.2 Guideline 10 |
-| macOS bash 3.2 (`/bin/sh`) | the lab runs the same script; the plan-equality test uses `/bin/sh` as the reference shell | lab test 15 (the 19-test run used `sh` resolving to bash 5.3.15; 3.2 not run separately) |
+| macOS bash 3.2 (`/bin/sh`) | the lab runs the same script; the plan-equality test uses `/bin/sh` as the reference shell | all 19 tests passed under `/bin/sh` and `/bin/bash` (bash 3.2.57) in the host matrix run, 2026-12-05 |
 | current bash 5.3 | all 19 tests passed under `sh` that resolved to GNU bash 5.3.15 on macOS 27.3, 2026-11-29 | this session's single lab run |
-| zsh (native and `--emulate sh`), dash, ksh93, mksh, yash, posh, BusyBox ash | not run under these shells; test 15 fails if the plan differs from `/bin/sh`'s; the launcher avoids the known divergences (no `$'...'`, no `local`, no `set -u` with an empty `"$@"`, no `exec -a`) | design only; no measurement under these shells |
+| zsh (native and `--emulate sh`), dash, ksh93, mksh, yash, posh, BusyBox ash | same plan and results as `/bin/sh` (test 15 fails if the plan differs); the launcher avoids the known divergences (no `$'...'`, no `local`, no `set -u` with an empty `"$@"`, no `exec -a`) | all 19 tests passed under each of these shells in the host matrix (dash 0.5.13, ksh93u+ 2012, zsh 5.9.2) and in the Alpine and Debian matrix images, 2026-12-05 |
 
 The exit status is the same in every shell because the launcher ends in `exec "$@"`; where shells differ is the status a shell reports for a command killed by a signal (128 plus N in most, 256 plus N in ksh93, 384 plus N in yash, as measured in the shell matrix), which matters if the harness maps a sandbox kill to a message.
 
@@ -321,7 +321,7 @@ pb.parent_fd = fd;
 syscall(SYS_landlock_add_rule, ruleset_fd, LL_RULE_PATH_BENEATH, &pb, 0);
 prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
 syscall(SYS_landlock_restrict_self, ruleset_fd, 0);
-execvp(argv[i], argv + i);
+execvp(argv[cmd], argv + cmd);              /* cmd saved before the loops reused i */
 ```
 
 Captured output of the Darwin path on macOS 27.3 (arm64), 2026-11-29, `$DEMO` standing for the scratch directory, `$W` the `--rw` directory and `$OUT` a sibling directory:
@@ -348,7 +348,7 @@ status=66
 ```
 
 The nested case in the transcript was run with `--net` on both layers in the lab test and without it above; the result (71) is the same because Seatbelt refuses the inner `sandbox_apply` either way.
-On Linux the same nested command is expected to print `write $OUT/f: FAIL EACCES` with status 1, because Landlock accepts the second layer and the domain is the intersection of both; this Linux arm has not been executed, so the output rests on the kernel documentation.
+On Linux the same nested command is expected to print `write $OUT/f: FAIL EACCES` with status 1, because Landlock accepts the second layer and the domain is the intersection of both; lab test 6 asserts exactly that, and it held in the shell matrix's Alpine and Debian images (2026-12-05).
 The test run on this host printed `ok` for all 19 tests under `sh` (bash 5.3.15).
 
 ## Pitfalls
@@ -382,6 +382,11 @@ The test run on this host printed `ok` for all 19 tests under `sh` (bash 5.3.15)
 > Trigger: a harness copies the kernel documentation's best-effort example and runs on a kernel without ABI 4, or on a host where Landlock is built but not in `lsm=`.
 > Symptom: network rules are dropped without an error, or `landlock_create_ruleset` returns `ENOSYS` or `EOPNOTSUPP` and the harness proceeds unsandboxed, so the agent looks confined and is not.
 > Fix: decide per policy which rights are mandatory, exit 78 when one is unavailable (the launcher's behavior), and print the ABI in the startup log; the kernel documentation says to check for `landlock: Up and running` in `dmesg`.
+
+> [!warning] A helper that loses track of its command vector
+> Trigger: a C helper parses options with an index `i`, then reuses `i` for the layer loop of `landlock_restrict_self`, and calls `execvp(argv[i], argv + i)` afterwards.
+> Symptom: the helper executes whatever argument sits at `layers + 1`; an earlier version of the lab's `landlock_exec.c` did exactly this and ran `exec /` (the `-r` argument), which failed with `EACCES`, so every enforced Linux test failed instead of sandboxing the command (found in the Alpine and Debian matrix images, 2026-12).
+> Fix: save the command index before any other loop (`cmd = i`), and keep a Linux test that runs a real command through the helper, so a wrong `exec` cannot hide behind the macOS-only runs.
 
 > [!warning] Reading everywhere plus any network path leaks secrets
 > Trigger: a policy that allows reads of the whole filesystem and a network allowlist.

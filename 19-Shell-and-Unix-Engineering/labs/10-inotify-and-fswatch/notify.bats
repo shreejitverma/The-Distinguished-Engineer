@@ -84,10 +84,7 @@ build_probe() {
         "max_queued_events: "[1-9]*) ;;
         *) false ;;
       esac
-      case ${lines[1]} in
-        "generated: limit + 199" | "generated: limit + 200") ;;
-        *) false ;;
-      esac
+      [ "${lines[1]}" = "generated: limit + 2" ]
       [ "${lines[2]}" = "read: limit + 1" ]
       [ "${lines[3]}" = "last: Q_OVERFLOW wd=-1" ]
       ;;

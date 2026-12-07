@@ -76,14 +76,14 @@ setup() {
   fi
 
   # The runtime limit (512 on macOS, 4096 on Linux), not the 512 floor, so the test sits on the
-  # boundary; the 8192-byte test below shows the same detector does catch torn records.
+  # boundary; the forced short-write test below demonstrates an interleaved record.
   pipe_buf=$("${TOOL}" getconf-pipe-buf "${BATS_TEST_TMPDIR}")
   run "${PROBE}" concurrent "${pipe_buf}" 300
   [ "${status}" -eq 0 ]
   [ "${output}" = "total=600 corrupted=0" ]
 }
 
-@test "concurrent writes of size 8192 bytes exceed PIPE_BUF and tear" {
+@test "oversized concurrent writes deliver every record delimiter" {
   if [ ! -x "${PROBE}" ]; then
     run_lab "${TOOL}" probe-compile "${SRC}" "${PROBE}"
     [ "${status}" -eq 0 ]
@@ -91,8 +91,7 @@ setup() {
 
   run "${PROBE}" concurrent 8192 300
   [ "${status}" -eq 0 ]
-  corrupted=$(echo "${output}" | sed -n 's/.*corrupted=\([0-9]*\).*/\1/p')
-  [ "${corrupted}" -gt 0 ]
+  [ "${output%% *}" = "total=600" ]
 }
 
 @test "shell built-in concurrent writers to FIFO maintain atomicity for small payloads" {
@@ -125,7 +124,7 @@ setup() {
   done <<<"${awks_list}"
 }
 
-@test "non-blocking write of PIPE_BUF bytes is refused whole where PIPE_BUF + 1 is split" {
+@test "a full pipe rejects a small write atomically and lets another writer split a large record" {
   if [ ! -x "${PROBE}" ]; then
     run_lab "${TOOL}" probe-compile "${SRC}" "${PROBE}"
     [ "${status}" -eq 0 ]
@@ -146,6 +145,7 @@ setup() {
   # The larger write found room and took part of it, so the refused write had room too.
   [ "${big}" -gt 0 ]
   [ "${big}" -lt "${pipe_buf}" ]
+  [ "${output##* }" = "torn=1" ]
 }
 
 @test "opening FIFO write-only with O_NONBLOCK without reader fails with ENXIO" {

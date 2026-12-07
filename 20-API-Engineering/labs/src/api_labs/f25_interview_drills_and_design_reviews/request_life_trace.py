@@ -415,6 +415,9 @@ class MemoryTransport(asyncio.Transport):
         self.protocol = protocol
 
 
+SERVE_LIMIT_S = 30.0
+
+
 async def serve_bytes(app: ASGIApp, request_bytes: bytes) -> bytes:
     """Feed ``request_bytes`` to Uvicorn's ``HttpToolsProtocol`` and return the response bytes."""
     loop = asyncio.get_running_loop()
@@ -432,13 +435,15 @@ async def serve_bytes(app: ASGIApp, request_bytes: bytes) -> bytes:
     transport.set_protocol(protocol)
     protocol.connection_made(transport)
     protocol.data_received(request_bytes)
-    for _ in range(200):
-        await asyncio.sleep(0)
-        cycle: Any = protocol.cycle
-        if cycle is not None and cycle.response_complete:
-            break
+    # Wait for the ASGI call itself to return, middleware exits and yield-dependency teardown
+    # included, rather than for a fixed number of loop turns: the sync dependency runs in an
+    # AnyIO worker thread, which a loaded host can delay past any turn count. The timeout only
+    # turns a hung app into an error.
+    if state.tasks:
+        async with asyncio.timeout(SERVE_LIMIT_S):
+            await asyncio.wait(set(state.tasks))
     for _ in range(5):
-        await asyncio.sleep(0)
+        await asyncio.sleep(0)  # let the transport's scheduled close callbacks run
     protocol.connection_lost(None)
     return bytes(transport.output)
 

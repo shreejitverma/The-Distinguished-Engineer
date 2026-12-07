@@ -12,7 +12,12 @@ if [ "$#" -ne 1 ]; then
   exit 2
 fi
 awk=${AWK:-awk}
+file=$1
+# Native zsh does not split an unquoted expansion, so "busybox awk" would be one command name.
+if [ -n "${ZSH_VERSION-}" ]; then
+  setopt SH_WORD_SPLIT
+fi
 # The word splitting is intended: AWK may be "busybox awk".
 # shellcheck disable=SC2086,SC2248 # AWK is a command plus optional words
 # shellcheck disable=SC2016 # the dollar signs are awk syntax
-$awk 'NR == 1 { conv = ($0 ~ /\r$/) } { if (conv) sub(/\r$/, ""); print }' "$1"
+$awk 'NR == 1 { conv = ($0 ~ /\r$/) } { if (conv) sub(/\r$/, ""); print }' "$file"

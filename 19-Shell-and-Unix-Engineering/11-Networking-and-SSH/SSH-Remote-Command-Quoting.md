@@ -229,7 +229,7 @@ Utilities and builtins that matter for the alternatives:
 | zsh `${(q)x}` and `${(qq)x}` | `it\'s\ a` and `'it'\''s a'` (zsh 5.9.2, measured) |
 | Native zsh | does not split an unquoted `$cmd`; after the ssh join the string is usually identical (shell matrix) |
 
-Remote login shells that are not POSIX (measured by hand on 2026-11-28, tcsh 6.21 as macOS `/bin/csh -c`, and fish 4.9.3; not part of the lab, because the matrix images do not install them):
+Remote login shells that are not POSIX (measured by hand on 2026-11-28, tcsh 6.21 as macOS `/bin/csh -c`, and fish 4.9.3; not part of the POSIX shell matrix because `run-matrix.sh` only drives POSIX-family shells and the matrix images do not install `tcsh`):
 
 | Probe given to `SHELL -c` | tcsh 6.21 | fish 4.9.3 |
 |---|---|---|
@@ -246,7 +246,8 @@ Remote login shells that are not POSIX (measured by hand on 2026-11-28, tcsh 6.2
 
 The lab contains `fakessh.sh`, a model of the two string steps with the shell under test as the remote shell, `sq.sh` with `sq_quote` and `sq_cmd`, probes `printarg.sh`, `showargs.sh`, `roundtrip.sh`, and `nested.sh`, and `ssh-quoting.bats`.
 It uses no network; the real-ssh figures in this note come from a throwaway loopback `sshd` that I started by hand, bounded by a timer, and stopped.
-Simplified excerpt of the join and the remote parse in `fakessh.sh`:
+The model drains finite stdin even if the remote command exits without reading it.
+The excerpt shows the command join and the `-n` path in `fakessh.sh`.
 
 ```sh
 cmd=

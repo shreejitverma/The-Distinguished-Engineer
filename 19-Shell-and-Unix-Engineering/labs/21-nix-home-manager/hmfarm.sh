@@ -31,14 +31,6 @@ warn() {
   printf '%s\n' "$*"
 }
 
-# is_owned LINKTARGET: true when it points into a *-home-manager-files directory of the store.
-is_owned() {
-  case $1 in
-    "$store"/*-home-manager-files/*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 cmd_build() {
   store=$1
   shift
@@ -108,9 +100,10 @@ check_gen() {
     target=$HOME/$rel
     if [ -L "$target" ] && [ -e "$target" ]; then
       cur=$(readlink "$target")
-      if ! is_owned "$cur"; then
-        check_collision "$src" "$target"
-      fi
+      case $cur in
+        "$store"/*-home-manager-files/*) ;;
+        *) check_collision "$src" "$target" ;;
+      esac
     elif [ -e "$target" ]; then
       check_collision "$src" "$target"
     fi
@@ -150,12 +143,13 @@ clean_old() {
       continue
     fi
     cur=$(readlink "$target" 2>/dev/null || true)
-    if is_owned "$cur"; then
-      rm -f "$target"
-      prune_parents "$rel"
-    else
-      warn "Path '$target' does not link into a Home Manager generation. Skipping delete."
-    fi
+    case $cur in
+      "$store"/*-home-manager-files/*)
+        rm -f "$target"
+        prune_parents "$rel"
+        ;;
+      *) warn "Path '$target' does not link into a Home Manager generation. Skipping delete." ;;
+    esac
   done <"$list"
 }
 

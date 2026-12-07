@@ -338,17 +338,20 @@ no_programmable_completion() {
   esac
 }
 
-@test "a default completion that keeps returning 124 is stopped after 33 calls with a warning" {
+@test "a default completion that keeps returning 124 is stopped after 33 calls with a warning from bash 5.3, and runs once before" {
   case ${FAMILY} in
     bash)
       probe retry-loop
-      if bash_ge 5 0; then
+      if bash_ge 5 3; then
         count_lines 'LOG: '
         [ "${COUNT}" -eq 33 ]
         screen_has 'possible retry loop'
       elif bash_ge 4 1; then
+        # Before 5.3 programmable_completions reset only retry, not found, at the top of each pass
+        # (bash-5.2 pcomplete.c), so the second pass skipped the -D lookup and the loop ended.
         count_lines 'LOG: '
-        [ "${COUNT}" -gt 1 ]
+        [ "${COUNT}" -eq 1 ]
+        ! screen_has 'possible retry loop'
       else
         count_lines 'LOG: '
         [ "${COUNT}" -eq 0 ]

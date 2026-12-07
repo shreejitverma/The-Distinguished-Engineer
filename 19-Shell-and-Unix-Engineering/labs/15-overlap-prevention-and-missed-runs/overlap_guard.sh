@@ -43,11 +43,11 @@ day_number() {
   printf '%d\n' $((dn_era * 146097 + dn_doe - 719468))
 }
 
-# valid_date YYYYMMDD: succeed for eight digits whose year is 1971 or later.
-valid_date() {
+# stamp_year YYYYMMDD: print the year of an eight-digit stamp, or 0 for a malformed stamp.
+stamp_year() {
   case $1 in
-    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) [ "${1%????}" -ge 1971 ] ;;
-    *) return 1 ;;
+    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) printf '%s\n' "${1%????}" ;;
+    *) printf '0\n' ;;
   esac
 }
 
@@ -55,12 +55,19 @@ valid_date() {
 # exit with the conventional 128+N status; the EXIT trap then runs the cleanup exactly once.
 # POSIX 2.12: a trap is not run until a foreground command has finished, so the lock is
 # held for as long as the wrapped command runs.
+# Each release returns the status it was entered with: when exit runs inside a signal trap, mksh R59
+# makes the EXIT trap's last status the script's status, so a cleanup ending in success would turn
+# exit 143 into 0 (measured in both matrix images); the other shells ignore the EXIT trap's status.
 release_dir() {
+  rc=$?
   rmdir "$lockdir" 2>/dev/null || true
+  return "$rc"
 }
 
 release_file() {
+  rc=$?
   rm -f "$lockfile" 2>/dev/null || true
+  return "$rc"
 }
 
 exit_on_signals() {
@@ -180,10 +187,12 @@ case "$mode" in
   anacron)
     [ "$#" -eq 4 ] || usage
     period="$4"
-    valid_date "$3" || usage
+    today_year=$(stamp_year "$3")
+    [ "$today_year" -ge 1971 ] || usage
     today_n=$(day_number "$3")
     # Anacron reads 8 bytes; a stamp that is not a valid date counts as "never ran".
-    if valid_date "$2"; then
+    stamp_year=$(stamp_year "$2")
+    if [ "$stamp_year" -ge 1971 ]; then
       delta=$((today_n - $(day_number "$2")))
       # A negative delta is read as clock skew and the job runs again.
       if [ "$delta" -ge 0 ] && [ "$delta" -lt "$period" ]; then

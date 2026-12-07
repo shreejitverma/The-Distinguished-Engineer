@@ -14,7 +14,7 @@ raw_data="${1:-$default_data}"
 
 if [ -n "${ZSH_VERSION-}" ]; then
   # Execute zsh in-process transformation pipeline
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016 # zsh expands these values inside eval
   eval '
     setopt localoptions noksharrays noshwordsplit
     lines=("${(@f)raw_data}")

@@ -1,10 +1,23 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2016 # literal shell source is the fixture or expected formatter output
 # Tests for shfmt mechanics: canonicalization, simplification, dialects, EditorConfig, here-documents, and write mode.
 # Every test compares shfmt's complete output or checks each expected fragment separately, so a missing behavior fails it.
+
+setup_file() {
+  if ! command -v shfmt >/dev/null 2>&1; then
+    printf '%s\n' '14-shfmt requires shfmt on PATH (the gate uses v3.14.1).' >&2
+    return 1
+  fi
+}
 
 setup() {
   load ../lib/lab
   PROBE="$BATS_TEST_DIRNAME/shfmt_probe.sh"
+  # SHFMT_MINOR: the minor version of the shfmt on PATH (14 for v3.14.1); 3.15.0 changed the posix dialect checks.
+  local version
+  version=$(shfmt --version)
+  [[ $version =~ ^v?3\.([0-9]+)\. ]]
+  SHFMT_MINOR=${BASH_REMATCH[1]}
 }
 
 # assert_contains TEXT FRAGMENT: fail, showing both, unless TEXT contains FRAGMENT.
@@ -64,7 +77,13 @@ echo $((x[$i] + j))'
 @test "shfmt -p rejects the function keyword with a dialect error" {
   run_lab "$PROBE" posix-validate function_keyword
   [ "$status" -eq 1 ]
-  assert_contains "$output" 'the "function" builtin is a bash feature; tried parsing as posix'
+  if [ "$SHFMT_MINOR" -ge 15 ]; then
+    # 3.15.0 rejects the reserved word itself (mvdan/sh #1092).
+    assert_contains "$output" '1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as posix'
+  else
+    # 3.14 parses `function f` as a simple command and fails only at the `{` in column 12.
+    assert_contains "$output" '1:12: the "function" builtin is a bash feature; tried parsing as posix'
+  fi
 }
 
 @test "shfmt -p rejects C-style for loops with a dialect error" {
@@ -73,10 +92,15 @@ echo $((x[$i] + j))'
   assert_contains "$output" 'c-style fors are a bash/zsh feature; tried parsing as posix'
 }
 
-@test "shfmt -p does not reject double-bracket tests: it parses [[ as an ordinary command" {
+@test "shfmt -p parses [[ as an ordinary command before 3.15 and rejects it from 3.15" {
   run_lab "$PROBE" posix-validate dbracket
-  [ "$status" -eq 0 ]
-  [ "$output" = '[[ $a == b && -n $c ]]' ]
+  if [ "$SHFMT_MINOR" -ge 15 ]; then
+    [ "$status" -eq 1 ]
+    [ "$output" = '<standard input>:1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as posix' ]
+  else
+    [ "$status" -eq 0 ]
+    [ "$output" = '[[ $a == b && -n $c ]]' ]
+  fi
 }
 
 @test "shfmt -p tokenizes dollar-single-quotes as literal dollar plus single-quoted word" {
@@ -193,7 +217,8 @@ EOF
   [ "$status" -eq 1 ]
   [ "$output" = "refusing to atomically replace \"$tdir/link.sh\" with a regular file as it is not one already" ]
   # The target is untouched and the link is still a link.
-  [ "$(cat "$tdir/target.sh")" = 'echo  "unformatted"' ]
+  target=$(cat "$tdir/target.sh")
+  [ "$target" = 'echo  "unformatted"' ]
   [ -L "$tdir/link.sh" ]
 }
 

@@ -81,7 +81,7 @@ Each item is proven by the [lab](../labs/16-when-to-stop-writing-shell/).
 3. **Arithmetic is integer, of unspecified width, with no overflow check.**
    POSIX requires only signed long arithmetic and lets an implementation use a wider integer or a floating type (XCU 2.6.4).
    bash documents "All arithmetic is done as intmax_t integers with no checking for overflow" (bash-5.3 expr.c, header comment), dash's evaluator value is an `intmax_t` (dash `arith_yacc.h`, `union yystype`), and mksh documents 32-bit `mksh_ari_t` arithmetic "defying POSIX" on 64-bit systems (mksh.1, "Arithmetic expressions" and "CAVEATS").
-   Measured: `9223372036854775807 + 1` wraps to `-9223372036854775808` in bash, dash, and zsh, and saturates to `9223372036854775807` in macOS ksh93u+, so no shell returned the true value.
+   Measured: `9223372036854775807 + 1` wraps to `-9223372036854775808` in bash, dash, and zsh, and saturates to `9223372036854775807` in macOS ksh93u+; only ksh93u+m 1.0.10 (Debian matrix image) prints the true `9223372036854775808`, because it carries an integer overflow into its long double arithmetic.
    Decimals are rejected in bash and dash (`3 / 2.0` is a syntax error) and accepted in zsh and ksh93u+ (1.5).
    yash also accepts them: its manual says an expression may be "a floating-point number (of the double type in C)", and "In the POSIXly-correct mode, you can use integers only" (yash manual, "Arithmetic expansion").
 4. **Arrays are flat, and POSIX has none.**
@@ -94,6 +94,7 @@ Each item is proven by the [lab](../labs/16-when-to-stop-writing-shell/).
 6. **`set -e` is not an error model.**
    POSIX lists the exceptions: failure of a pipeline stage or of a command substitution does not exit, `-e` is ignored in an `if`, `while`, `until`, or `elif` condition, in a `!` pipeline, and in any non-last command of an AND-OR list (POSIX.1-2024 XCU 2.15, `set -e`).
    The lab shows `false` inside a function called from `if` continuing past the failure, `false && true` continuing, and `false | cat` continuing in all six shells run here.
+   The failing `( false; ... )` subshell at the end of the probe does stop the script everywhere except upstream bash 3.2.57 built on Linux, where the subshell stops at `false` but the parent ignores its status and continues (measured in the Alpine matrix image, 2026-12-06; Apple's bash 3.2.57 exits like every later bash).
    The Wooledge wiki's BashFAQ/105 catalogs how the same script changes behavior when a function is moved into a condition; [[errexit-Semantics-and-Exceptions]] covers the mechanism and [[Error-Handling-Patterns]] the workarounds.
    When the script's correctness depends on a precise failure policy, a language with exceptions or typed results states that policy in the code instead of in an option.
 7. **State lives in the process tree.**
@@ -236,16 +237,9 @@ $ bash count_execs.sh sum-awk 200 DIR
 sum=20100 execs=1
 ```
 
-The structural probes, run the same way, print what each limit looks like (the `csv` and `errexit` blocks are byte-identical excerpts of `probe.sh`):
+The structural probes, run the same way, print what each limit looks like (the `errexit` and `csv` blocks are byte-identical excerpts of `probe.sh`):
 
 ```sh
-  csv)
-    line='1,"x,y",3'
-    IFS=, read -r a b c <<EOF
-$line
-EOF
-    echo "a=<$a> b=<$b> c=<$c>"
-    ;;
   errexit)
     set -e
     f() {
@@ -256,6 +250,7 @@ EOF
     if f; then echo if-true; fi
     false && true
     echo and-or-continued
+    # shellcheck disable=SC2312 # the masked status of false is what this line demonstrates
     false | cat
     echo pipe-continued
     (
@@ -263,6 +258,13 @@ EOF
       echo subshell-continued
     )
     echo after-subshell
+    ;;
+  csv)
+    line='1,"x,y",3'
+    IFS=, read -r a b c <<EOF
+$line
+EOF
+    echo "a=<$a> b=<$b> c=<$c>"
     ;;
 ```
 

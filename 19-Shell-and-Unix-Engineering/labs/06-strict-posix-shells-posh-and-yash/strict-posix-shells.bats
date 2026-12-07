@@ -17,8 +17,10 @@ lines() {
 @test "baseline: every construct POSIX requires is accepted by the shell under test" {
   run_lab "$BATTERY" baseline
   [ "$status" -eq 0 ]
-  [ "$(printf '%s\n' "$output" | grep -c ':yes$')" -eq 13 ]
-  [ "$(printf '%s\n' "$output" | grep -c ':no$')" -eq 0 ]
+  local accepted
+  accepted=$(grep -c ':yes$' <<<"$output")
+  [ "$accepted" -eq 13 ]
+  [[ $output != *:no* ]]
 }
 
 @test "battery: an unknown mode is a usage error with exit status 2" {
@@ -43,7 +45,10 @@ lines() {
       ;;
     dash)
       # ansi-c and pipefail are left out: dash 0.5.13 and later has both, Debian's 0.5.12-12 has pipefail but not ansi-c.
-      [ "$(printf '%s\n' "$output" | grep -v -e '^ansi-c:' -e '^pipefail:')" = "$(lines arrays:no dbracket:no function-kw:no local:yes substr:no replace:no random:no pow:no incr:no herestring:no procsub:no)" ]
+      actual=$(grep -v -e '^ansi-c:' -e '^pipefail:' <<<"$output")
+      expected=$(lines arrays:no dbracket:no function-kw:no local:yes substr:no replace:no random:no \
+        pow:no incr:no herestring:no procsub:no)
+      [ "$actual" = "$expected" ]
       ;;
     bash | zsh | zsh-sh | ksh93 | mksh)
       printf '%s\n' "$output" | grep -qx 'arrays:yes'
@@ -114,7 +119,7 @@ lines() {
   esac
 }
 
-@test "command -v: yash names an absolute path for echo and printf, posh for printf, the rest print the bare name" {
+@test "command -v: yash names an absolute path for echo and printf, posh and mksh for printf, the rest print the bare name" {
   run_lab_c 'command -v echo'
   echo_out=$output
   run_lab_c 'command -v printf'
@@ -124,11 +129,12 @@ lines() {
       [[ $echo_out == /*/echo ]]
       [[ $printf_out == /*/printf ]]
       ;;
-    posh)
+    posh | mksh)
+      # Neither posh 0.14.1 nor mksh R59 has a printf builtin, so printf is the PATH binary.
       [ "$echo_out" = echo ]
       [[ $printf_out == /*/printf ]]
       ;;
-    dash | bash | zsh | zsh-sh | ksh93 | mksh | busybox)
+    dash | bash | zsh | zsh-sh | ksh93 | busybox)
       [ "$echo_out" = echo ]
       [ "$printf_out" = printf ]
       ;;
@@ -136,7 +142,7 @@ lines() {
   esac
 }
 
-@test "PATH=/nonexistent: yash loses echo and printf, posh loses printf, the other shells keep both" {
+@test "PATH=/nonexistent: yash loses echo and printf, posh and mksh lose printf, the other shells keep both" {
   run_lab_c '{ PATH=/nonexistent; echo hi; } 2>/dev/null'
   echo_status=$status
   echo_out=$output
@@ -150,13 +156,13 @@ lines() {
       [ "$printf_status" -eq 127 ]
       [ "$printf_out" = "" ]
       ;;
-    posh)
+    posh | mksh)
       [ "$echo_status" -eq 0 ]
       [ "$echo_out" = hi ]
       [ "$printf_status" -eq 127 ]
       [ "$printf_out" = "" ]
       ;;
-    dash | bash | zsh | zsh-sh | ksh93 | mksh | busybox)
+    dash | bash | zsh | zsh-sh | ksh93 | busybox)
       [ "$echo_status" -eq 0 ]
       [ "$echo_out" = hi ]
       [ "$printf_status" -eq 0 ]
@@ -213,6 +219,7 @@ lines() {
 }
 
 @test "arithmetic: a leading zero is octal in POSIX shells, so 08 is an error except where the shell is lenient" {
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c '{ echo "$((08))"; } 2>/dev/null'
   case $(lab_shell_family) in
     posh | dash | bash | zsh-sh)
@@ -263,7 +270,8 @@ lines() {
   [ "$status" -eq 0 ]
   first=${output%%$'\n'*}
   rest=${output#*$'\n'}
-  [ "$rest" = "$(lines 'opt=b OPTIND=4' 'final OPTIND=4' 'rest=file')" ]
+  expected=$(lines 'opt=b OPTIND=4' 'final OPTIND=4' 'rest=file')
+  [ "$rest" = "$expected" ]
   case $(lab_shell_family) in
     yash) [ "$first" = 'opt=a OPTIND=1:2' ] ;;
     posh | dash | bash | ksh93) [ "$first" = 'opt=a OPTIND=2' ] ;;

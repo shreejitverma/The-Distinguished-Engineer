@@ -11,6 +11,8 @@ exec 2>/dev/null
 feature=${1:?feature name required}
 # shellcheck disable=SC2034 # d is read by the evaluated snippets
 d=${2:?scratch directory required}
+# An empty working directory keeps unquoted patterns such as a* literal for a shell that globs them.
+cd "$d" || exit 2
 # shellcheck disable=SC2016 # each snippet is code for the shell under test, not for this script
 case $feature in
   dbracket) snippet='[[ abc == a* ]] && echo result=match' ;;

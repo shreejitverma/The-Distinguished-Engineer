@@ -123,6 +123,14 @@ case $mode in
     grep x s.txt >>s.txt 2>e.txt
     rc=$?
     echo "rc=$rc lines=$(wc -l <s.txt | tr -d ' ') err=<$(head -n 1 e.txt)>"
+    # The copy count depends on when the C library first flushes stdout (musl: at the first newline).
+    if ls /lib/ld-musl-* >/dev/null 2>&1; then
+      echo "libc=musl"
+    elif getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
+      echo "libc=glibc"
+    else
+      echo "libc=other"
+    fi
     ;;
 
   dashfile)
@@ -142,6 +150,14 @@ case $mode in
   escape)
     out=$(printf 'a1\nad\n' | grep '\d' 2>e.txt | join)
     echo "backslash_d=<$out> err=<$(head -n 1 e.txt)>"
+    # Debian (and so Ubuntu) patch GNU grep to print stray-backslash warnings only when this variable is set.
+    out=$(printf 'a1\nad\n' | DEB_GREP_ENABLE_STRAY_BACKSLASH_WARN=1 grep '\d' 2>e.txt | join)
+    echo "deb_warn_env: backslash_d=<$out> err=<$(head -n 1 e.txt)>"
+    if grep -q -a DEB_GREP_ENABLE_STRAY_BACKSLASH_WARN "$(command -v grep)" 2>/dev/null; then
+      echo "debian_quiet_patch=yes"
+    else
+      echo "debian_quiet_patch=no"
+    fi
     ;;
 
   *)

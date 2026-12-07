@@ -218,7 +218,7 @@ The pin-and-verify rows are the subject of [[Supply-Chain-Pinning-and-Verificati
 |---|---|---|
 | curl | exit 18 partial, 22 with `-f`, `--retry` duplicates into a pipe | curl man page, 8.23.1; this host runs 8.22.0 |
 | SHA-256 | GNU and BusyBox `sha256sum`; macOS `shasum -a 256`, plus `/sbin/sha256sum` on this macOS 27.3 host | lab `sha256-of.sh`; measured |
-| `head -c N` | works on GNU and BSD; BSD `head` rejects `-c 0`, so the sweep starts at 1 | lab `truncate-sweep.sh` |
+| Truncation sweep | pipes every nonempty strict prefix to the shell, preserving newlines and counting in bytes | lab `truncate-sweep.sh` |
 | uutils coreutils | not run here | not covered |
 
 ## Worked example

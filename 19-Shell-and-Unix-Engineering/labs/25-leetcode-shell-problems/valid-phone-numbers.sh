@@ -10,8 +10,9 @@ if [ "$#" -ne 1 ]; then
   exit 2
 fi
 grep -E '^([0-9]{3}-|\([0-9]{3}\) )[0-9]{3}-[0-9]{4}$' -- "$1"
-status=$?
-if [ "$status" -le 1 ]; then
+# status is read-only in native zsh (an alias of ?), so the exit code lives in rc.
+rc=$?
+if [ "$rc" -le 1 ]; then
   exit 0
 fi
-exit "$status"
+exit "$rc"

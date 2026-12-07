@@ -28,7 +28,7 @@ sync_impl() {
   local out rc=0
   out=$(sync --version 2>&1 </dev/null) || rc=$?
   case $out in
-    *"GNU coreutils"*) echo gnu ;;
+    *"GNU coreutils"* | *"(coreutils)"*) echo gnu ;;
     *uutils*) echo uutils ;;
     *BusyBox*) echo busybox ;;
     "") if [ "$rc" -eq 0 ]; then echo bsd; else echo unknown; fi ;;
@@ -41,7 +41,7 @@ dd_impl() {
   local out
   out=$(dd --version 2>&1 </dev/null) || true
   case $out in
-    *"GNU coreutils"*) echo gnu ;;
+    *"GNU coreutils"* | *"(coreutils)"*) echo gnu ;;
     *uutils*) echo uutils ;;
     *BusyBox*) echo busybox ;;
     *"unknown operand"*) echo bsd ;;

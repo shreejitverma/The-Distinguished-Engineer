@@ -344,7 +344,7 @@ The numbered tests encode these expectations for subsequent runs.
 | dash 0.5.13.5 (Homebrew) | yes (M) | yes (M) | unchanged (M) | yes (M) | yes (M) |
 | dash 0.5.12 (Debian `sh`) | no: it reads ahead, so after `seekctl exit` it still runs `echo two`, and `loopdump` prints `goto did not move the offset` (M) | no: `cat` gets nothing and the shell runs the following lines itself (M) | unchanged (M) | yes (M) | yes (M) |
 | ksh93u+ 2012-08-01 (macOS `/bin/ksh`) | yes (M) | yes (M) | unchanged (M) | yes (M) | yes (M) |
-| ksh93u+m 1.0.10 (Debian) | yes (M) | yes (M) | unchanged (M) | yes (M) | no: ksh93 aborts with `realloc(): invalid pointer`, status 262, both under `-c` and in a script file (M) |
+| ksh93u+m 1.0.10 (Debian) | yes (M) | yes (M) | unchanged (M) | yes (M) | unreliable: 1.0.10 corrupts its heap on this path, and the symptom depends on how many variables the shell holds: an abort with `realloc(): invalid pointer` before the script runs (status 262, both under `-c` and in a script file), a `Memory fault` after it ran (status 267, under `env -i`), or a clean run with a large environment such as the one bats passes (M, re-measured 2026-12) |
 | mksh R59 (Debian 59c, Alpine 2020/10/31) | yes (M) | yes (M) | unchanged (M) | yes (M) | yes (M) |
 | yash (Alpine) | yes (M) | yes (M) | unchanged (M) | yes (M) | yes (M) |
 | posh 0.14.1 (Debian, invoked as `posh < script`) | yes (M) | yes (M) | unchanged (M) | yes (M) | yes (M) |

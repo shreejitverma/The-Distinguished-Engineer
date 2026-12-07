@@ -22,10 +22,17 @@ field() {
     case $_l in
       "$_k":*)
         _v=${_l#"$_k":}
-        _v=${_v#"${_v%%[![:space:]]*}"}
+        # Strip leading blanks one at a time: posh has no [:space:] class in patterns.
+        while :; do
+          case $_v in
+            ' '* | '	'*) _v=${_v#?} ;;
+            *) break ;;
+          esac
+        done
         printf '%s\n' "$_v"
         return 0
         ;;
+      *) ;;
     esac
   done <"$_f"
   return 1
@@ -102,7 +109,7 @@ fi
 state=$(field "$statusfile" State) || state='?'
 tracer=$(field "$statusfile" TracerPid) || tracer=0
 uidline=$(field "$statusfile" Uid) || uidline=
-tuid=${uidline%%[![:digit:]]*}
+tuid=${uidline%%[!0-9]*}
 printf 'state=%s\ntracer=%s\ntarget_uid=%s\n' "${state%"${state#?}"}" "$tracer" "$tuid"
 
 case $state in

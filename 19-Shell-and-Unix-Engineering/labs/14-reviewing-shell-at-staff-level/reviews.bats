@@ -221,22 +221,34 @@ would remove $dir/backup-20261102.tar" ]
   [ ! -e "$BATS_TEST_TMPDIR/here/marker2" ]
 }
 
-@test "CDPATH redirects a relative cd and (except in native zsh) makes cd print the directory" {
+@test "CDPATH redirects a relative cd and makes cd print the directory, except in native zsh, which tries the current directory first" {
   root=$BATS_TEST_TMPDIR
   mkdir -p "$root/cdp/sub" "$root/other/sub"
   cdp_target=$(cd "$root/cdp/sub" && pwd -P)
   other_target=$(cd "$root/other/sub" && pwd -P)
   run_lab_c 'CDPATH=$1; cd "$2"; d=$(cd sub && pwd -P); printf "%s\n" "$d"' lab "$root/cdp" "$root/other"
   [ "$status" -eq 0 ]
-  [ "${lines[${#lines[@]} - 1]}" = "$cdp_target" ]
   case $(lab_shell_family) in
-    zsh) [ "${#lines[@]}" -eq 1 ] ;;
-    bash | zsh-sh | yash | busybox | posh | mksh | ksh93 | dash) [ "${#lines[@]}" -eq 2 ] ;;
+    # Native zsh tries the current directory before cdpath unless POSIX_CD is set (zshoptions(1)),
+    # so the local sub wins and nothing is printed.
+    zsh) [ "$output" = "$other_target" ] ;;
+    bash | zsh-sh | yash | busybox | posh | mksh | ksh93 | dash)
+      [ "${#lines[@]}" -eq 2 ]
+      [ "${lines[1]}" = "$cdp_target" ]
+      ;;
     *) false ;;
   esac
   run_lab_c 'CDPATH=$1; cd "$2"; d=$(cd ./sub && pwd -P); printf "%s\n" "$d"' lab "$root/cdp" "$root/other"
   [ "$status" -eq 0 ]
-  [ "$output" = "$other_target" ]
+  case $(lab_shell_version) in
+    # ksh93u+ 2012 (macOS /bin/ksh) searches CDPATH even for ./sub, which POSIX cd step 5 forbids;
+    # ksh93u+m fixed it.
+    *"93u+ 2012"*)
+      [ "${#lines[@]}" -eq 2 ]
+      [ "${lines[1]}" = "$cdp_target" ]
+      ;;
+    *) [ "$output" = "$other_target" ] ;;
+  esac
 }
 
 @test "rm with an unquoted operand that starts with a hyphen reads it as options; -- ends option parsing" {
@@ -287,10 +299,21 @@ handled" ]
 cond-false" ]
 }
 
-@test "errexit: a function whose last command is a failed && list kills the caller" {
+@test "errexit: a function whose last command is a failed && list kills the caller, except in posh" {
   run_lab "$LAB/errexit-holes.sh" and-list-return
-  [ "$status" -eq 1 ]
-  [ "$output" = "start" ]
+  case $(lab_shell_family) in
+    # posh 0.14.1 exempts a failed && list from errexit even as a function's final command.
+    posh)
+      [ "$status" -eq 0 ]
+      [ "$output" = "start
+survived" ]
+      ;;
+    bash | zsh | zsh-sh | dash | ksh93 | mksh | yash | busybox)
+      [ "$status" -eq 1 ]
+      [ "$output" = "start" ]
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "errexit: a pipeline that begins with ! never aborts" {
@@ -361,8 +384,18 @@ no-pipefail"
   [ -n "${lines[0]}" ] && [ ! -e "${lines[0]}" ]
 }
 
-@test "cleanup: a TERM trap that calls exit runs the EXIT trap and reports 143" {
+@test "cleanup: a TERM trap that calls exit runs the EXIT trap and reports 143, except in mksh" {
   run_lab "$LAB/cleanup-trap.sh" term
+  case $(lab_shell_family) in
+    # mksh R59 replaces the status of an exit called from a trap with the EXIT trap's own status.
+    mksh) [ "$status" -eq 0 ] ;;
+    *) [ "$status" -eq 143 ] ;;
+  esac
+  [ -n "${lines[0]}" ] && [ ! -e "${lines[0]}" ]
+}
+
+@test "cleanup: an EXIT trap that exits with the status it was entered with reports 143 everywhere" {
+  run_lab "$LAB/cleanup-trap.sh" term-keep
   [ "$status" -eq 143 ]
   [ -n "${lines[0]}" ] && [ ! -e "${lines[0]}" ]
 }

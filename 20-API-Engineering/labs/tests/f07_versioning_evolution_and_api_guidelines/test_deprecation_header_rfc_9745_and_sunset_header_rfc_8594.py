@@ -831,7 +831,11 @@ async def test_client_telemetry_warns_once_and_counts_every_call() -> None:
             for _ in range(3):
                 await client.get("/v1/orders/7")
             await client.get("/v2/orders/7")
-    assert [(w.category, str(w.message)[:31]) for w in caught] == [
+    # A ResourceWarning is the garbage collector reporting a socket or file that an earlier
+    # test in the same worker leaked; it fires wherever collection happens to run, so it is
+    # not something this client emitted (seen once under pytest-xdist).
+    emitted = [w for w in caught if not issubclass(w.category, ResourceWarning)]
+    assert [(w.category, str(w.message)[:31]) for w in emitted] == [
         (ApiRetirementWarning, "GET /v1/orders/7 is deprecated;")
     ]
     assert telemetry.calls == {("GET", "/v1/orders/7"): 3}

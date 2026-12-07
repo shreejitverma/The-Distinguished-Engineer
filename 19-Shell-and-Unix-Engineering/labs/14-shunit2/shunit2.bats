@@ -193,7 +193,7 @@ EOF
   gen_suite discovery.sh <<'EOF'
 . "$LAB_INCLUDE"
 oneTimeSetUp() {
-  if type testFromInclude >/dev/null 2>&1; then
+  if command -v testFromInclude >/dev/null 2>&1; then
     echo 'testFromInclude is defined'
   fi
 }
@@ -448,8 +448,17 @@ EOF
       [[ $output == *$'\nASSERT:['"$line"'] two words expected:<x> but was:<y>'* ]]
       ;;
     dash)
-      # dash's LINENO inside eval is a negative offset, not the line in the file.
-      grep -Eq '^ASSERT:\[-[0-9]+\] two words expected:<x> but was:<y>$' <<<"$output"
+      # Debian's dash 0.5.12 leaves LINENO unset, so the macro passes an empty line number and
+      # shUnit2 prints no prefix; a dash with LINENO (Alpine, macOS) reports a negative offset inside eval.
+      case $(lab_dash_lineage) in
+        debian-patch)
+          grep -Eq '^ASSERT:two words expected:<x> but was:<y>$' <<<"$output"
+          ;;
+        upstream-old | upstream-new)
+          grep -Eq '^ASSERT:\[-[0-9]+\] two words expected:<x> but was:<y>$' <<<"$output"
+          ;;
+        *) false ;;
+      esac
       ;;
     zsh | zsh-sh)
       grep -Eq '^ASSERT:\[1\] two words expected:<x> but was:<y>$' <<<"$output"
@@ -601,23 +610,61 @@ EOF
 }
 
 @test "set -e: a passing assertEquals is fine, a passing string assertTrue kills the run" {
+  local family command_exempt
+  family=$(lab_shell_family)
+  # Probe: does -e spare a failing "command [ ... ]" on the left of &&?  shUnit2's first line is
+  # 'command [ -n "${SHUNIT_VERSION:-}" ] && exit 0'.  A bash 3.2.57 built from GNU source (the Alpine
+  # matrix) exits there, status 1, before printing anything; Apple's /bin/bash 3.2.57 and later bash do not.
+  run_lab_c 'set -e; command false && :; echo survived'
+  if [ "$output" = survived ]; then command_exempt=yes; else command_exempt=no; fi
+  if [ "$command_exempt" = no ]; then
+    [ "$family" = bash ]
+    case $(lab_shell_version) in 3.*) ;; *) false ;; esac
+  fi
+
   gen_suite sete_eq.sh <<'EOF'
 set -e
 testA() { assertEquals 1 1; echo reached-after-assert; }
 EOF
   suite "$SUITE"
-  [ "$status" -eq 0 ]
-  [ "$output" = $'testA\nreached-after-assert\n\nRan 1 test.\n\nOK' ]
+  if [ "$command_exempt" = no ]; then
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+  else
+    [ "$status" -eq 0 ]
+    [ "$output" = $'testA\nreached-after-assert\n\nRan 1 test.\n\nOK' ]
+  fi
 
   gen_suite sete_cond.sh <<'EOF'
 set -e
 testA() { assertTrue '[ 1 -eq 1 ]'; echo reached-after-assert; }
 EOF
   suite "$SUITE"
-  case $(lab_shell_family) in
-    bash | dash | ksh93 | mksh | yash | posh | busybox)
+  local unknown=$'testA\nASSERT:unknown failure encountered running a test\n\nRan 1 test.\n\nFAILED (failures=1)'
+  case $family in
+    bash)
+      if [ "$command_exempt" = no ]; then
+        [ "$status" -eq 1 ]
+        [ -z "$output" ]
+      else
+        [ "$status" -eq 2 ]
+        case $(lab_shell_version) in
+          5.2.*)
+            # bash 5.2 also reports unwinding the test function's variable context.
+            [ "$output" = "testA"$'\n'"$SUITE: line 1330: pop_var_context: head of shell_variables not a function context${unknown#testA}" ]
+            ;;
+          *) [ "$output" = "$unknown" ] ;;
+        esac
+      fi
+      ;;
+    dash | ksh93 | mksh | yash | busybox)
       [ "$status" -eq 2 ]
-      [ "$output" = $'testA\nASSERT:unknown failure encountered running a test\n\nRan 1 test.\n\nFAILED (failures=1)' ]
+      [ "$output" = "$unknown" ]
+      ;;
+    posh)
+      # posh 0.14.1 ignores -e for every command run through eval, and shUnit2 runs each test with eval.
+      [ "$status" -eq 0 ]
+      [ "$output" = $'testA\nreached-after-assert\n\nRan 1 test.\n\nOK' ]
       ;;
     zsh | zsh-sh)
       # zsh leaves at the failed command substitution without running shUnit2's exit trap: no report at all.

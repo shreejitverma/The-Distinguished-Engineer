@@ -19,6 +19,16 @@ setup() {
   mkdir -p "$W"
 }
 
+# sc_version_ge MAJOR MINOR: the installed ShellCheck is at least MAJOR.MINOR.
+sc_version_ge() {
+  local out version major minor
+  out=$(shellcheck --version) || return 2
+  version=${out#*version: }
+  version=${version%%$'\n'*}
+  IFS=. read -r major minor _ <<<"$version"
+  [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
+}
+
 # lines_to FILE LINE...: write each LINE to FILE on its own line.
 lines_to() {
   local file=$1
@@ -174,9 +184,12 @@ EOF
   finding none.sh 1 SC2148
 }
 
-@test "only sh, ash, dash, bash, ksh, oksh, bats and busybox sh are accepted as shebang interpreters" {
-  local pair interp expect got
-  for pair in sh:none ash:SC2187 dash:none bash:none ksh:none ksh93:none oksh:none mksh:SC1008 yash:SC1008 posh:SC1008 "busybox sh:none" "busybox ash:SC1008" zsh:SC1071 bats:none; do
+@test "only sh, ash, dash, bash, ksh, oksh (from 0.11.0), bats and busybox sh are accepted as shebang interpreters" {
+  local pair interp expect got oksh=SC1008
+  # "Recognize "oksh" executable name as ksh" (koalaman/shellcheck 944d879) first shipped in v0.11.0;
+  # Debian 13 and Alpine 3.22 package 0.10.0.
+  if sc_version_ge 0 11; then oksh=none; fi
+  for pair in sh:none ash:SC2187 dash:none bash:none ksh:none ksh93:none "oksh:$oksh" mksh:SC1008 yash:SC1008 posh:SC1008 "busybox sh:none" "busybox ash:SC1008" zsh:SC1071 bats:none; do
     interp=${pair%:*}
     expect=${pair##*:}
     lines_to "$W/shebang.sh" "#!/bin/$interp" true
@@ -457,7 +470,7 @@ EOF
   finding masked.sh 2 SC2312
 }
 
-@test "ShellCheck knows the variables that bats' run sets, and a plain script does not" {
+@test "ShellCheck knows the variables that bats' run sets, and before 0.12.0 a plain script does not" {
   # bats rewrites every line that starts with @test, even inside a heredoc, so the fixture spells
   # the keyword TEST and the real one is substituted when the file is written.
   local body
@@ -482,8 +495,15 @@ EOF
   scn -f gcc t.bats
   [ "$status" -eq 0 ]
   scn -f gcc t.sh
-  finding t.sh 3 SC2154
-  finding t.sh 4 SC2154
+  if sc_version_ge 0 12; then
+    # "fix(bats): treat run as setting status, output and lines" (koalaman/shellcheck 2be06cc,
+    # first in v0.12.0) applies to any script that calls run, so a helper file passes too
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  else
+    finding t.sh 3 SC2154
+    finding t.sh 4 SC2154
+  fi
 }
 
 @test "command checks key on the literal command name, so a variable name hides the command" {

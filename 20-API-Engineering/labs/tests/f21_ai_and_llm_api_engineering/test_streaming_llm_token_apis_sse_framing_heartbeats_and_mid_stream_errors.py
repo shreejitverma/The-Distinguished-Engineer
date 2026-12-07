@@ -26,7 +26,7 @@ from api_labs.f21_ai_and_llm_api_engineering.llm_token_stream import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+    from collections.abc import AsyncGenerator, Sequence
 
     from starlette.applications import Starlette
     from starlette.types import ASGIApp, Message
@@ -377,6 +377,7 @@ async def test_closing_the_stream_early_cancels_the_producer_and_closes_upstream
     assert pump.done
     assert asyncio.all_tasks() == {asyncio.current_task()}
 
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_a_lone_surrogate_becomes_an_error_frame_not_an_abrupt_close() -> None:
@@ -412,7 +413,7 @@ async def test_an_upstream_cancelled_error_ends_in_an_error_frame_instead_of_han
 
 
 @contextlib.asynccontextmanager
-async def running(app: Starlette, http: Http) -> AsyncIterator[int]:
+async def running(app: Starlette, http: Http) -> AsyncGenerator[int]:
     config = uvicorn.Config(
         app, host="127.0.0.1", port=0, lifespan="off", log_level="critical", http=http
     )

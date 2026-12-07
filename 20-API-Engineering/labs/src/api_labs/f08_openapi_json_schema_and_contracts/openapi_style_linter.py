@@ -48,7 +48,7 @@ class RefError(ValueError):
     """A `$ref` that is remote, dangling, or circular."""
 
 
-def _pointer_tokens(ref: str) -> JsonPath:
+def _pointer_tokens(ref: str) -> tuple[str, ...]:
     if not ref.startswith("#/"):
         raise RefError(f"refusing non-local $ref {ref!r}: the linter never fetches")
     return tuple(t.replace("~1", "/").replace("~0", "~") for t in ref[2:].split("/"))
@@ -63,13 +63,14 @@ def resolve(doc: Mapping[str, Any], node: Any) -> tuple[Any, JsonPath | None]:
         if ref in seen:
             raise RefError(f"circular $ref chain through {ref!r}")
         seen.add(ref)
-        where = _pointer_tokens(ref)
+        tokens = _pointer_tokens(ref)
+        where = tokens
         node = doc
-        for token in where:
+        for token in tokens:
             if not isinstance(node, Mapping) or token not in node:
                 raise RefError(f"dangling $ref {ref!r}")
             node = cast("Mapping[str, Any]", node)[token]
-    return node, where
+    return cast("Any", node), where
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +91,8 @@ def operations(doc: Mapping[str, Any], methods: tuple[str, ...]) -> Iterator[Ope
         for method in methods:
             op = path_item.get(method)
             if isinstance(op, Mapping):
-                yield Operation(template, method, ("paths", template, method), op, path_item)
+                node = cast("Mapping[str, Any]", op)
+                yield Operation(template, method, ("paths", template, method), node, path_item)
         if "query" in methods:  # OpenAPI 3.2 `additionalOperations`: custom methods by name
             extra = cast("Mapping[str, Any]", path_item.get("additionalOperations") or {})
             for method, op in extra.items():

@@ -127,6 +127,7 @@ inode() { ls -i "$1" | awk '{ print $1 }'; }
   [ "$status" -eq 0 ]
   case $output in
     *unrecognized*) false ;;
+    *) ;;
   esac
   rm -f Makefile config.h config.log config.status
   configure --enable-bogus-thing
@@ -148,6 +149,7 @@ inode() { ls -i "$1" | awk '{ print $1 }'; }
   [ "$status" -eq 0 ]
   case $output in
     *unrecognized*) false ;;
+    *) ;;
   esac
 }
 

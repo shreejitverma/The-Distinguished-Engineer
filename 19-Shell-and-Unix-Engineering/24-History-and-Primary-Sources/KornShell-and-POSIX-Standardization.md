@@ -149,7 +149,7 @@ ksh93u+m 1.0.10 on Debian 13 gives the same four answers as ksh93u+ 2012 (measur
 In a non-interactive POSIX shell a special built-in error, a redirection error on a special built-in, an expansion error, and a variable assignment error "shall exit" (XCU 2.8.1); "command not found" only "may exit", because "there is a historical difference in sh and ksh non-interactive error behavior" where "some implementations of sh exit immediately, but ksh continues" (C.2.8.2).
 The fifteen special built-ins are `break`, `:`, `continue`, `.`, `eval`, `exec`, `exit`, `export`, `readonly`, `return`, `set`, `shift`, `times`, `trap`, and `unset` (XCU 2.15).
 A shell that defaults to ksh-like leniency has to be switched: default bash keeps running after `. /missing`, `bash --posix` or `set -o posix` makes it exit, and the exit is implemented in two steps: `execute_simple_command` sets `special_builtin_failed` when a special built-in fails, and `execute_command_internal` then calls `jump_to_top_level (ERREXIT)` when `posixly_correct` is set in a non-interactive shell (bash-5.3 execute_cmd.c, `execute_simple_command`, `execute_command_internal`).
-Wrapping the call in `command` removes the abort: the table note says "If it is executed via the command utility, the shell shall not exit" (XCU 2.8.1, note 1), so `command . ./file || exit 1` behaves the same everywhere (lab test 14).
+Wrapping the call in `command` removes the abort in modern shells: the table note says "If it is executed via the command utility, the shell shall not exit" (XCU 2.8.1, note 1), though bash 3.2 in POSIX mode (macOS `/bin/sh`) and posh 0.14.1 still exit on `command . /missing` (lab test 14).
 
 **Assignments before special built-ins.**
 "Variable assignments preceding the invocation of a special built-in utility affect the current execution environment" (XCU 2.15).
@@ -430,7 +430,7 @@ ok 10 an assignment before a special built-in persists (POSIX 2.15), except in b
 ok 11 an error in a special built-in ends a non-interactive shell (POSIX 2.8.1), but not in bash's default mode or native zsh
 ok 12 a leading zero is octal in POSIX arithmetic, and ksh descendants keep decimal behind a switch
 ok 13 the program name picks the personality: sh is POSIX mode for bash and ksh93u+m, sh emulation for zsh
-ok 14 command in front of a special built-in keeps the shell alive when it fails (POSIX.1-2024 2.8.1, note 1)
+ok 14 command in front of a special built-in keeps the shell alive when it fails (POSIX.1-2024 2.8.1, note 1), except in bash 3.2 POSIX mode and posh
 ```
 
 ## Pitfalls

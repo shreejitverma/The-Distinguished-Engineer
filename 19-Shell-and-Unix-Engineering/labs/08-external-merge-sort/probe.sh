@@ -21,7 +21,8 @@ awk 'BEGIN { for (i = 0; i < 200; i++) printf "%03d\n", (i * 37) % 200 }' >"$scr
 
 # lines FILE: print the lines of FILE joined by single spaces.
 lines() {
-  tr '\n' ' ' <"$1" | sed 's/ $//'
+  lines_out=$(tr '\n' ' ' <"$1") || return
+  printf '%s\n' "${lines_out% }"
 }
 
 case ${1-} in
@@ -52,11 +53,17 @@ case ${1-} in
     cp "$here/count-compress.sh" "$d/cz"
     COUNT_LOG=$scratch/log
     export COUNT_LOG
-    TMPDIR=$scratch sort -S 1b --compress-program="$d/cz" \
-      "$scratch/in" >"$scratch/out" 2>/dev/null
+    # Two records suffice to spill and each exceeds the compressor pipe's capacity.
+    printf '%65536s\n%65536s\n' b a >"$scratch/in"
+    (
+      # The truncated Apple compressor can exit before sort writes to its pipe.
+      # Keep sort alive through EPIPE to observe its exit status and output.
+      trap '' PIPE
+      TMPDIR=$scratch exec sort -S 1b --compress-program="$d/cz" "$scratch/in"
+    ) >"$scratch/out" 2>/dev/null
     st=$?
-    n=$(wc -l <"$scratch/out" | tr -d ' ')
-    printf 'status=%s lines=%s\n' "$st" "$n"
+    n=$(wc -l <"$scratch/out") || exit
+    printf 'status=%s lines=%s\n' "$st" "${n##* }"
     ;;
   merge-unsorted)
     printf 'b\na\n' >"$scratch/x"
@@ -75,7 +82,8 @@ case ${1-} in
     LC_ALL=C sort -o "$scratch/f" "$scratch/f"
     if cmp -s "$scratch/f" "$scratch/g"; then link='shared'; else link='split'; fi
     # shellcheck disable=SC2012 # the name is fixed; only the mode string is read
-    mode=$(ls -l "$scratch/f" | cut -c1-10)
+    listing=$(ls -l "$scratch/f") || exit
+    mode=$(printf '%s\n' "$listing" | cut -c1-10)
     f=$(lines "$scratch/f")
     printf 'f=%s link=%s mode=%s\n' "$f" "$link" "$mode"
     ;;
@@ -98,8 +106,13 @@ case ${1-} in
     printf 'victim=%s\n' "$v"
     ;;
   batch-limit)
+    # posh 0.14.1 has no ulimit builtin, so it sets the same limit with util-linux prlimit.
     # shellcheck disable=SC3045 # POSIX.1-2024 XCU ulimit specifies -n
-    (ulimit -n 20 && exec sort --batch-size=100 "$scratch/in") >"$scratch/out" 2>"$scratch/err"
+    if (ulimit -n 20) 2>/dev/null; then
+      (ulimit -n 20 && exec sort --batch-size=100 "$scratch/in") >"$scratch/out" 2>"$scratch/err"
+    else
+      prlimit --nofile=20 sort --batch-size=100 "$scratch/in" >"$scratch/out" 2>"$scratch/err"
+    fi
     st=$?
     printf 'status=%s\n' "$st"
     sed -n 's/.*\(with current rlimit is [0-9]*\).*/\1/p' "$scratch/err"

@@ -6,6 +6,7 @@
 setup() {
   load ../lib/lab
   load helpers
+  need_openssh ssh ssh-keygen
   SSHWIRE=$BATS_TEST_DIRNAME/sshwire.sh
   cd "$BATS_TEST_TMPDIR" || return 1
 }

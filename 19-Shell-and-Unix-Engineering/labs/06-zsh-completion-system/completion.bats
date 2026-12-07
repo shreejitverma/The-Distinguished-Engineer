@@ -34,6 +34,17 @@ count_lines() {
   printf '%s\n' "$output" | grep -c -- "$1" || true
 }
 
+# zsh_on_musl: succeed when the zsh on PATH is linked against musl (Alpine); ldd is absent on macOS.
+zsh_on_musl() {
+  local zsh libs
+  zsh=$(command -v zsh) || return 1
+  libs=$(ldd "$zsh" 2>/dev/null) || return 1
+  case $libs in
+    *musl*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # comps_line: the comps= line of the last output.
 comps_line() {
   printf '%s\n' "$output" | grep '^comps='
@@ -108,7 +119,13 @@ labcmd --mode=al${TAB}${REC}"
   pty ci "labcmd --mode=AL${TAB}${REC}"
   calls=$(count_lines '^CALL ')
   [ "$calls" -eq 2 ]
-  has_line 'BUF[labcmd --mode=alp] CUR[17]'
+  if zsh_on_musl; then
+    # Alpine 3.22 zsh 5.9 (musl), measured: when the candidates part at h and i (alpha, alpine) the
+    # case-insensitive pass adds a stray I to the unambiguous prefix; alpha and alpxne give alp.
+    has_line 'BUF[labcmd --mode=alpI] CUR[18]'
+  else
+    has_line 'BUF[labcmd --mode=alp] CUR[17]'
+  fi
   pty none "labcmd --mode=AL${TAB}${REC}"
   calls=$(count_lines '^CALL ')
   [ "$calls" -eq 1 ]

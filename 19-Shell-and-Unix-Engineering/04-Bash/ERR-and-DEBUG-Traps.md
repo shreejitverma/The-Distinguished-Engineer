@@ -133,6 +133,7 @@ For forked children, trap.c `reset_or_restore_signal_handlers` clears `DEBUG` an
 The consequence for a failing function without `-E`: the body runs with no `ERR` trap, the call returns 1, and the caller's simple-command site fires once, but `BASH_COMMAND` was last written by the `false` inside the body, so the trap reports `cmd=false` with `LINENO` at the call (lab).
 With `-E` the same failure fires twice, once inside the function with `FUNCNAME[0]` set and once at the call with an empty `FUNCNAME` (lab: `E:g`, then `E:top`).
 `RETURN` "is executed each time a shell function or a script executed with the . or source builtins finishes executing" (bash-5.3 doc/bashref.texi), but because untraced functions clear it, a global `RETURN` trap fires for `.` and never for a plain function; the idiom is to set it inside the function, and it then persists (lab: `R:f`, then `R:top` for a later `. /dev/null`).
+Bash 4.4 prints `source` instead of `top` in both probes, because the probes run at the top level of a file read with `.` and 4.4 leaks the `source` frame into `FUNCNAME[0]` outside any function (lab, bash 4.4.23; fixed in bash 5.0, bash-5.0 CHANGES beta2 item p), so a handler that keys on `FUNCNAME[0]` to detect the top level misfires in sourced code on that version.
 
 ### zsh, ksh93, mksh, and BusyBox ash
 

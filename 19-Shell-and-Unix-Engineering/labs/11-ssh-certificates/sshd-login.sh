@@ -2,6 +2,7 @@
 # sshd-login.sh DIR HOST CMD... - log in as the current user with a real ssh client against a real
 # sshd that runs in inetd mode (sshd -i) as a ProxyCommand, so there is no listening port, no
 # root, and no background process: sshd exits when the connection ends.
+# sshd-login.sh --version prints MAJOR.MINOR of the sshd it would run, for example 10.0.
 #
 # Expects DIR/ca.pub (TrustedUserCAKeys), DIR/host (host key), DIR/user (client identity), and
 # optionally DIR/user-cert.pub and DIR/known_hosts. Environment:
@@ -10,14 +11,6 @@
 # Writes DIR/sshd_config, DIR/sshd.log (sshd -E, LogLevel VERBOSE) and DIR/ssh.err (client stderr);
 # stdout is the remote command's stdout and the exit status is ssh's.
 set -eu
-
-if [ "$#" -lt 3 ]; then
-  echo "usage: sshd-login.sh DIR HOST CMD..." >&2
-  exit 2
-fi
-dir=$1
-host=$2
-shift 2
 
 sshd=$(command -v sshd 2>/dev/null) || sshd=
 if [ -z "$sshd" ]; then
@@ -32,6 +25,21 @@ if [ -z "$sshd" ]; then
   echo "sshd-login: no sshd found" >&2
   exit 127
 fi
+
+if [ "${1-}" = --version ]; then
+  # sshd -V prints "OpenSSH_10.0p2, OpenSSL ..."; a release without -V prints the same line in its usage text.
+  banner=$("$sshd" -V 2>&1) || true
+  printf '%s\n' "$banner" | sed -n 's/^OpenSSH_\([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | sed 1q
+  exit 0
+fi
+
+if [ "$#" -lt 3 ]; then
+  echo "usage: sshd-login.sh DIR HOST CMD..." >&2
+  exit 2
+fi
+dir=$1
+host=$2
+shift 2
 
 # sshd keeps the first value of a keyword, so the caller's extra lines go before the defaults.
 {

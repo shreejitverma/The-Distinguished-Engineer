@@ -280,7 +280,7 @@ search() {
 }
 
 @test "a background job started inside parentheses is not the parent's child, so wait does not wait for it" {
-  local flag_direct="$BATS_TEST_TMPDIR/direct" flag_detached="$BATS_TEST_TMPDIR/detached"
+  local flag_direct="$BATS_TEST_TMPDIR/direct" flag_detached="$BATS_TEST_TMPDIR/detached" fam ver
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
   run_lab_c '
     ( /bin/sleep 2; : >"$1" ) &
@@ -291,7 +291,16 @@ search() {
     if [ -e "$2" ]; then detached=yes; else detached=no; fi
     printf "direct=%s detached=%s\n" "$direct" "$detached"' sh "$flag_direct" "$flag_detached"
   [ "$status" -eq 0 ]
-  [ "$output" = 'direct=yes detached=no' ]
+  fam=$(lab_shell_family)
+  ver=$(lab_shell_version)
+  case $fam:$ver in
+    ksh93:*93u+m*)
+      # ksh93u+m runs ( ... & ) as a virtual subshell without forking, so the job is the shell's
+      # own child and wait does wait for it; ksh93u+ 2012 forks and detaches like the others.
+      [ "$output" = 'direct=yes detached=yes' ]
+      ;;
+    *) [ "$output" = 'direct=yes detached=no' ] ;;
+  esac
   # The detached job really was running; let it finish so no process outlives the test.
   lab_poll 10 test -e "$flag_detached"
 }

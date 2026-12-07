@@ -29,11 +29,11 @@ list_filter_out() (
   pattern="$2"
   IFS=,
   set -f
-  # shellcheck disable=SC2046
+  # shellcheck disable=SC2046 # split the comma-separated list with IFS and globbing disabled
   set -- $(printf '%s\n' "$1")
   set +f
-  for item in "$@"; do
-    # shellcheck disable=SC2254
+  for item; do
+    # shellcheck disable=SC2254 # the filter argument is a case pattern
     case "$item" in
       $pattern) ;;
       *)
@@ -57,6 +57,7 @@ parse_numeric() {
           # No.
           return
           ;;
+        *) ;;
       esac
       ;;
     "" | *[!A-Fa-f0-9]*)
@@ -74,17 +75,17 @@ parse_numeric() {
 }
 
 # panic_action VALUE: the case statement from panic(), which decides what the panic= boot
-# argument means (verbatim, with the actions printed instead of run).
+# argument means, with ASCII digits spelled out and the actions printed instead of run.
 panic_action() {
   panic=$1
   delay=
   case "${panic}" in
-    -*[![:digit:].]*) # invalid: wait forever
+    -*[!0123456789.]*) # invalid: wait forever
       ;;
     -*) # timeout < 0: reboot immediately
       delay=0
       ;;
-    0 | *[![:digit:].]*) # timeout = 0 or invalid: wait forever
+    0 | *[!0123456789.]*) # timeout = 0 or invalid: wait forever
       ;;
     *) # timeout > 0: seconds before rebooting
       delay="${panic}"
@@ -117,6 +118,7 @@ maybe_break() {
       echo "break: $1"
       panic "Spawning shell within the initramfs"
       ;;
+    *) ;;
   esac
 }
 
@@ -166,7 +168,7 @@ sim_run() {
   if [ "$noglob" = y ]; then
     set -f
   fi
-  # shellcheck disable=SC2013
+  # shellcheck disable=SC2013 # reproduce the word splitting in the Debian init loop
   for x in $(printf '%s\n' "$cmdline"); do
     case $x in
       init=*)
@@ -185,9 +187,10 @@ sim_run() {
       rootdelay=*)
         ROOTDELAY="${x#rootdelay=}"
         case ${ROOTDELAY} in
-          *[![:digit:].]*)
+          *[!0123456789.]*)
             ROOTDELAY=
             ;;
+          *) ;;
         esac
         ;;
       panic=*)
@@ -208,6 +211,7 @@ sim_run() {
       break)
         break=premount
         ;;
+      *) ;;
     esac
   done
   set +f

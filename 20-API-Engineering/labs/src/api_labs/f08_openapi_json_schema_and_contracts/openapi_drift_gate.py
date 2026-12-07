@@ -296,12 +296,12 @@ def build_priced_orders_app() -> FastAPI:
     """One added `Decimal` field on the model shared by the request and the response."""
     store = OrderStore()
 
-    class LineItem(BaseModel):
+    class LineItem(BaseModel):  # pyright: ignore[reportUnusedClass]  # misses shadowed use
         sku: str
         quantity: int = Field(ge=1)
         unit_price: Decimal
 
-    class OrderCreate(BaseModel):
+    class OrderCreate(BaseModel):  # pyright: ignore[reportUnusedClass]  # misses shadowed use
         customer_id: str
         items: list[LineItem]
 

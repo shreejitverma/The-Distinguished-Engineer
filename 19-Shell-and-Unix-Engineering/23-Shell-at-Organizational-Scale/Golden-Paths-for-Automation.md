@@ -236,10 +236,16 @@ cleanup() {
   fi
 }
 
+exit_on_signal() {
+  trap - EXIT
+  cleanup || :
+  exit "$1"
+}
+
 trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'exit_on_signal 129' HUP
+trap 'exit_on_signal 130' INT
+trap 'exit_on_signal 143' TERM
 
 do_work() {
   for arg; do

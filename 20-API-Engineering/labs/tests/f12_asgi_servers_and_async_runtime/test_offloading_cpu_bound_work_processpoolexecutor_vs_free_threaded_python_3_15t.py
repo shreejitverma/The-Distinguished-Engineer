@@ -18,12 +18,13 @@ import anyio.to_thread
 import httpx
 import pytest
 
+from api_labs.f12_asgi_servers_and_async_runtime import cpu_offload
 from api_labs.f12_asgi_servers_and_async_runtime.cpu_offload import (
-    best_of,
     build_app,
     crash_worker,
     hash_buffer,
     make_payload,
+    measure_parallelism,
     measure_stall,
     nap,
     offload,
@@ -31,15 +32,23 @@ from api_labs.f12_asgi_servers_and_async_runtime.cpu_offload import (
     runtime_info,
     spawn_pool,
     spin,
+    timed_spin,
     transform_and_hash,
+    usable_cpus,
     worker_pid,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+# Wall-clock or CPU-parallelism assertions: the gate runs this module after the parallel phase.
+pytestmark = pytest.mark.serial
+
 SPIN_N = 3_000_000
-WORKERS = 4
+UNIT_N = SPIN_N // 4  # one unit of a speedup round: short, so that many rounds stay cheap
+# More workers claim a larger share of a host that other processes contend for, because the
+# scheduler shares CPU time among runnable threads; 8 bounds the cost of each speedup round.
+WORKERS = min(8, usable_cpus())
 PAYLOAD = make_payload(2000)
 
 
@@ -91,19 +100,45 @@ def thread_parallelism(fn: Callable[[], object]) -> float:
     return run_in_threads(fn, WORKERS).cpu_parallelism
 
 
+def needs_four_cpus() -> None:
+    # With W workers on W cores, each core also running one competing thread, fair sharing gives
+    # a W * W / (2W - 1) speedup, which clears the 2.0 floor only from W = 4.
+    if WORKERS < 4:
+        pytest.skip(f"a parallelism floor of 2.0 needs 4 usable CPUs, this process has {WORKERS}")
+
+
+def thread_parallelism_best(fn: Callable[[], object]) -> float:
+    needs_four_cpus()
+    return measure_parallelism(
+        lambda: run_in_threads(fn, 1), lambda: run_in_threads(fn, WORKERS).cpu_s, units=WORKERS
+    ).best
+
+
+def pool_parallelism_best(pool: cf.Executor, results: set[int]) -> float:
+    needs_four_cpus()
+
+    def many() -> float:
+        done = list(pool.map(timed_spin, [UNIT_N] * WORKERS))
+        results.update(acc for acc, _ in done)
+        return sum(cpu_s for _, cpu_s in done)
+
+    return measure_parallelism(
+        lambda: results.add(pool.submit(timed_spin, UNIT_N).result()[0]), many, units=WORKERS
+    ).best
+
+
 @pytest.mark.unit
 def test_pure_python_threads_use_more_than_one_core_only_without_the_gil() -> None:
-    work = functools.partial(spin, SPIN_N)
     if runtime_info().gil_enabled:
-        assert thread_parallelism(work) < 1.5
+        assert thread_parallelism(functools.partial(spin, SPIN_N)) < 1.5
     else:
-        assert best_of(lambda: thread_parallelism(work), at_least=2.0) > 2.0
+        assert thread_parallelism_best(functools.partial(spin, UNIT_N)) > 2.0
 
 
 @pytest.mark.unit
 def test_hashlib_updates_of_at_least_2048_bytes_run_in_parallel_on_every_build() -> None:
-    work = functools.partial(hash_buffer, 1 << 20, 256 << 20)
-    assert best_of(lambda: thread_parallelism(work), at_least=2.0) > 2.0
+    work = functools.partial(hash_buffer, 1 << 20, 64 << 20)
+    assert thread_parallelism_best(work) > 2.0
 
 
 @pytest.mark.unit
@@ -112,7 +147,7 @@ def test_hashlib_updates_under_2048_bytes_serialize_on_a_gil_build() -> None:
     if runtime_info().gil_enabled:
         assert thread_parallelism(work) < 1.5
     else:
-        assert best_of(lambda: thread_parallelism(work), at_least=2.0) > 2.0
+        assert thread_parallelism_best(work) > 2.0
 
 
 @pytest.mark.unit
@@ -120,17 +155,9 @@ def test_process_pool_runs_pure_python_in_parallel_on_every_build() -> None:
     results: set[int] = set()
     with spawn_pool(WORKERS) as pool:
         list(pool.map(nap, [0.3] * WORKERS))
-
-        def speedup() -> float:
-            t0 = time.perf_counter()
-            results.add(spin(SPIN_N))
-            serial = time.perf_counter() - t0
-            t0 = time.perf_counter()
-            results.update(pool.map(spin, [SPIN_N] * WORKERS))
-            return (serial * WORKERS) / (time.perf_counter() - t0)
-
-        assert best_of(speedup, at_least=2.0) > 2.0
-    assert len(results) == 1
+        parallelism = pool_parallelism_best(pool, results)
+    assert parallelism > 2.0
+    assert results == {spin(UNIT_N)}
 
 
 @pytest.mark.unit
@@ -302,12 +329,29 @@ def test_interpreter_pool_executor_exists_from_3_14_and_runs_on_separate_gils() 
     results: set[int] = set()
     with pool_cls(max_workers=WORKERS) as pool:
         list(pool.map(nap, [0.3] * WORKERS))
+        parallelism = pool_parallelism_best(pool, results)
+    assert parallelism > 2.0
+    assert results == {spin(UNIT_N)}
 
-        def parallelism() -> float:
-            cpu0 = time.process_time()
-            wall0 = time.perf_counter()
-            results.update(pool.map(spin, [SPIN_N] * WORKERS))
-            return (time.process_time() - cpu0) / (time.perf_counter() - wall0)
 
-        assert best_of(parallelism, at_least=2.0) > 2.0
-    assert results == {spin(SPIN_N)}
+@pytest.mark.unit
+def test_benchmark_reports_all_three_offload_strategies() -> None:
+    rows = cpu_offload.run_benchmark(records=3, requests=3, concurrency=2, workers=1)
+    assert [row.strategy for row in rows] == ["inline", "thread", "process"]
+    assert all((row.requests, row.concurrency) == (3, 2) for row in rows)
+    assert all(0 < row.p50_ms <= row.max_ms for row in rows)
+    header, *results = cpu_offload.format_rows(rows).splitlines()
+    assert header.split() == [
+        "strategy",
+        "reqs",
+        "conc",
+        "wall_s",
+        "p50_ms",
+        "max_ms",
+        "loop_gap_ms",
+    ]
+    assert [row.split()[:3] for row in results] == [
+        ["inline", "3", "2"],
+        ["thread", "3", "2"],
+        ["process", "3", "2"],
+    ]

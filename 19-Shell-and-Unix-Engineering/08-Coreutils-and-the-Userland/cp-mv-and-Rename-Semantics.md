@@ -60,7 +60,7 @@ Part of [Coreutils and the Userland](README.md) in [Shell and Unix Engineering](
 - Mechanism: `mv a b` on one file system is `rename("a", "b")` (or `renameat2` with flags in GNU), which replaces the directory entry `b` in one step; `cp a b` opens an existing `b` with `O_WRONLY|O_TRUNC` and rewrites the same inode in place (`(POSIX.1-2024 XCU cp, DESCRIPTION)`, lab tests 1-2).
 - Rule: to replace a file that others read, write a temporary file in the same directory, set its mode, flush it, and `mv` it over the target; never `cp` onto a live file, and never stage the temporary file on another file system, where `mv` silently degrades to copy-and-delete.
 - Trap: `mv src dst` means "rename" the first time and "move into" the second time once `dst` exists as a directory (or a symlink to one), so the same command nests on a rerun (lab test 11); `cp -R src/ dst` copies the contents on BSD and macOS but the directory on GNU and BusyBox (lab test 10).
-- Portability fact: `-n` never overwrites anywhere, but `cp -n` exits 1 on macOS and FreeBSD, 0 on GNU 9.5+ and BusyBox, and 1 on GNU 9.2 to 9.4 (lab test 18, GNU NEWS 9.2 and 9.5); `mv --exchange` exists only in GNU 9.5+ and uutils.
+- Portability fact: `-n` never overwrites anywhere, but `cp -n` exits 1 on macOS and FreeBSD, 0 on GNU 9.5+ and BusyBox, and 1 on GNU 9.2 to 9.4, except Debian's 9.4-3 package (also Ubuntu 24.04's 9.4-3ubuntu6), which reverted `cp -n` alone to exit 0 with a warning while `mv -n` still exits 1 (lab test 18, GNU NEWS 9.2 and 9.5, Debian #1058752); `mv --exchange` exists only in GNU 9.5+ and uutils.
 - When not to use it: shell `mv` cannot express no-replace, exchange, durable (fsync) replace, or directory-descriptor-anchored renames portably; when those matter use `renameat2`/`renamex_np` from C, Rust, Go, or Python, or `install`, `rsync --delay-updates`, or a symlink swap for whole trees.
 
 ## Mental model
@@ -219,7 +219,7 @@ The shell has no portable `fsync`: GNU `sync FILE` syncs only the named files an
 | `RENAME_WHITEOUT` | Linux 3.18, needs `CAP_MKNOD` | rename(2) |
 | Linux flag values | `NOREPLACE` 1, `EXCHANGE` 2, `WHITEOUT` 4 | `include/uapi/linux/fs.h` |
 | macOS flag values | `RENAME_SWAP` 0x2, `RENAME_EXCL` 0x4, `NOFOLLOW_ANY` 0x10, `RESOLVE_BENEATH` 0x20; since 10.12 | macOS SDK `sys/stdio.h` (as of 2026-11) |
-| GNU `-n` exit status on skip | 0 before 9.2, 1 in 9.2 to 9.4, 0 from 9.5 (2024-03-28) | GNU NEWS; lab test 18 on 9.12 |
+| GNU `-n` exit status on skip | 0 before 9.2, 1 in 9.2 to 9.4, 0 from 9.5 (2024-03-28); Debian's 9.4-3 (and Ubuntu 24.04) patch `cp -n` back to 0 with "warning: behavior of -n is non-portable", leaving `mv -n` at 1 | GNU NEWS; Debian changelog 9.4-3 (#1058752); lab test 18 on 9.12 and on Ubuntu 24.04's 9.4-3ubuntu6 (CI-host replica) |
 | GNU race-free `mv -n` | since 8.30 (2018-07-01), needs `renameat2` or `renameatx_np` | GNU NEWS |
 | GNU `mv --exchange`, `--update=none-fail` | 9.5 (2024-03-28) | GNU NEWS; lab test 19 |
 | GNU `cp --reflink=auto` default, `copy_file_range` | 9.0 (2021-09-24) | GNU NEWS |
@@ -243,7 +243,7 @@ The behavior below belongs to the `cp` and `mv` binaries, not the shell: the lab
 | `cp -R src/ existing_dir` | target gets `src` hierarchy | `dir/src` (test 10) | contents only (test 10, `cp.1`) | `dir/src` (source; test 10) | not measured |
 | `cp a a` | may diagnose, skips | exit 1 (test 5) | exit 1 "identical (not copied)" (test 5) | exit 1 (source; test 5) | not measured |
 | `mv a a`, `mv` between hard links | either no-op or diagnostic | exit 1 "are the same file" (tests 5, 6) | exit 0 no-op (tests 5, 6) | exit 0 no-op (source; tests 5, 6) | not measured |
-| `cp -n` exit on skip | `-n` not specified | 0 (9.5+), 1 (9.2-9.4) (test 18) | 1 (test 18, `utils.c`) | 0 (source; test 18) | not measured |
+| `cp -n` exit on skip | `-n` not specified | 0 (9.5+), 1 (9.2-9.4), 0 with a warning in Debian's and Ubuntu's 9.4 (test 18) | 1 (test 18, `utils.c`) | 0 (source; test 18) | not measured |
 | `mv -n` exit on skip | `-n` not specified | 0 (9.5+), 1 (9.2-9.4) (test 18) | 0 (test 18) | 0 (source; test 18) | 0 (`mv.rs`) |
 | `mv -n` race-free | - | yes, `RENAME_NOREPLACE` | no, `access` then `rename` | no, `stat` then `rename` | no, `exists` then `rename` |
 | `mv --exchange` | - | yes, 9.5+ (test 19) | exit 64 (test 19) | rejected (source; test 19) | yes, `RENAME_EXCHANGE` (`mv.rs`) |
@@ -357,7 +357,7 @@ The C probe (lab tests 7 to 9) prints `ok`, then `EEXIST` for a no-replace onto 
 
 > [!warning] -n and its exit status
 > Trigger: `cp -n src dst || die` or `mv -n` used as a lock or an "only if absent" test.
-> Symptom: `cp -n` exits 1 on macOS and FreeBSD and 0 on GNU 9.5+ and BusyBox when it skips (lab test 18); GNU 9.2 to 9.4 exited 1, and 9.5 reverted because scripts broke; GNU's NEWS for 9.5 says "The -n,--no-clobber option is best avoided due to platform differences"; BSD, BusyBox, and uutils `mv -n` also check and act in two steps, so a concurrent writer can still be clobbered.
+> Symptom: `cp -n` exits 1 on macOS and FreeBSD and 0 on GNU 9.5+ and BusyBox when it skips (lab test 18); GNU 9.2 to 9.4 exited 1 (but Debian's and Ubuntu 24.04's 9.4 packages already exit 0 for `cp -n` and 1 for `mv -n`), and 9.5 reverted because scripts broke; GNU's NEWS for 9.5 says "The -n,--no-clobber option is best avoided due to platform differences"; BSD, BusyBox, and uutils `mv -n` also check and act in two steps, so a concurrent writer can still be clobbered.
 > Fix: compare the destination afterwards instead of trusting the status; in GNU use `--update=none-fail` for a diagnosed failure; for a portable atomic no-clobber move of a regular file within one file system, `ln -- "$src" "$dst" && rm -- "$src"`, because `link()` fails with `EEXIST` when the new name exists (`(POSIX.1-2024 XSH link, ERRORS)`).
 
 > [!warning] Trailing slash on a directory copy

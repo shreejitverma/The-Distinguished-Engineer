@@ -194,8 +194,9 @@ async def fan_out(
     outcomes: dict[str, Outcome] = {}
     attempts = {name: _Attempts() for name in calls}
     failures: tuple[Outcome, ...] = ()
+    budget = anyio.move_on_after(total_deadline_s)
     try:
-        with anyio.move_on_after(total_deadline_s) as budget:
+        with budget:
             async with anyio.create_task_group() as tg:
                 for name, call in calls.items():
                     tg.start_soon(

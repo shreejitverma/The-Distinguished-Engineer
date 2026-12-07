@@ -70,10 +70,10 @@ case $mode in
           ;;
       esac
       words=
-      case $flags in *p*) words="$words path" ;; esac
-      case $flags in *l*) words="$words list" ;; esac
-      case $flags in *u*) words="$words wsl-from-win32-only" ;; esac
-      case $flags in *w*) words="$words win32-from-wsl-only" ;; esac
+      case $flags in *p*) words="$words path" ;; *) ;; esac
+      case $flags in *l*) words="$words list" ;; *) ;; esac
+      case $flags in *u*) words="$words wsl-from-win32-only" ;; *) ;; esac
+      case $flags in *w*) words="$words win32-from-wsl-only" ;; *) ;; esac
       echo "$name${words:- plain}"
     done
     ;;

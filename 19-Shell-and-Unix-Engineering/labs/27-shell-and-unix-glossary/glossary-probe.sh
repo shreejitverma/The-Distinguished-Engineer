@@ -125,14 +125,16 @@ probe_links() {
   ln "$d/orig" "$d/hard"
   ln -s "$d/orig" "$d/soft"
   # shellcheck disable=SC2012 # the inode number is the datum; find cannot print it portably
-  ls -i "$d/orig" | {
-    read -r i1 _
-    # shellcheck disable=SC2012 # same reason as above
-    ls -i "$d/hard" | {
-      read -r i2 _
-      if [ "$i1" = "$i2" ]; then echo "hard_inode=same"; else echo "hard_inode=different"; fi
-    }
-  }
+  l1=$(ls -i "$d/orig") || exit 99
+  # shellcheck disable=SC2012 # same reason as above
+  l2=$(ls -i "$d/hard") || exit 99
+  read -r i1 _ <<EOF
+$l1
+EOF
+  read -r i2 _ <<EOF
+$l2
+EOF
+  if [ "$i1" = "$i2" ]; then echo "hard_inode=same"; else echo "hard_inode=different"; fi
   if [ -L "$d/soft" ]; then s=symlink; else s=not-symlink; fi
   if [ -L "$d/hard" ]; then h=symlink; else h=not-symlink; fi
   rm "$d/orig"
@@ -160,8 +162,21 @@ probe_env() {
   shellonly=1
   exported=2
   export exported
-  seen=$(prefix=3 /usr/bin/env | grep -c '^\(shellonly\|exported\|prefix\)=')
-  names=$(prefix=3 /usr/bin/env | grep '^\(shellonly\|exported\|prefix\)=' | sort | tr '\n' ' ')
+  envout=$(prefix=3 /usr/bin/env) || exit 99
+  seen=0
+  in_exported='' in_prefix='' in_shellonly=''
+  while IFS= read -r line; do
+    case $line in
+      exported=*) in_exported="$line " ;;
+      prefix=*) in_prefix="$line " ;;
+      shellonly=*) in_shellonly="$line " ;;
+      *) continue ;;
+    esac
+    seen=$((seen + 1))
+  done <<EOF
+$envout
+EOF
+  names=$in_exported$in_prefix$in_shellonly
   after=${prefix-unset}
   printf 'count=%s names=%safter_prefix=%s\n' "$seen" "$names" "$after"
 }
@@ -177,53 +192,97 @@ probe_reserved() {
   printf 'quoted_if=%s quoted_true=%s bare_if=%s\n' "$quoted_if" "$quoted_true" "$bare_if"
 }
 
-# stat_of PID: print the process state letter(s) from the kernel (/proc on Linux, ps elsewhere).
+# proc_fields PID: print the /proc/PID/stat fields after the command name (state first, then ppid).
+# The name sits in parentheses and may itself hold ") ", so strip through the last one.
+proc_fields() {
+  # The braces put stderr on /dev/null before the open: a process can exit between the -r test
+  # and this read, and the shell would report the failed redirection on the old stderr.
+  { read -r line <"/proc/$1/stat"; } 2>/dev/null || return 1
+  printf '%s\n' "${line##*") "}"
+}
+
+# stat_of PID: print the process state letter from the kernel (/proc on Linux, ps elsewhere),
+# or nothing once the process is gone.
 stat_of() {
   if [ -r "/proc/$1/stat" ]; then
-    sed 's/^[0-9]* (.*) //' "/proc/$1/stat" | cut -c1
+    f=$(proc_fields "$1") || return 0
   else
-    ps -o stat= -p "$1" 2>/dev/null | cut -c1
+    f=$(ps -o stat= -p "$1" 2>/dev/null) || return 0
+    f=${f#"${f%%[! ]*}"}
+  fi
+  printf '%.1s\n' "$f"
+}
+
+# ppid_of PID: print the parent pid of PID, or nothing once the process is gone.
+ppid_of() {
+  if [ -r "/proc/$1/stat" ]; then
+    f=$(proc_fields "$1") || return 0
+    f=${f#* }
+    printf '%s\n' "${f%% *}"
+  else
+    f=$(ps -o ppid= -p "$1" 2>/dev/null) || return 0
+    printf '%s\n' "${f##* }"
   fi
 }
 
-ppid_of() {
-  if [ -r "/proc/$1/stat" ]; then
-    sed 's/^[0-9]* (.*) [A-Za-z] //' "/proc/$1/stat" | cut -d' ' -f1
+# is_sleep PID: succeed once PID runs the sleep program (the parent shell has exec'd).
+is_sleep() {
+  if [ -r "/proc/$1/comm" ]; then
+    read -r comm <"/proc/$1/comm" || return 1
   else
-    ps -o ppid= -p "$1" 2>/dev/null | tr -d ' '
+    comm=$(ps -o comm= -p "$1" 2>/dev/null) || return 1
   fi
+  case $comm in
+    sleep | */sleep) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # A child that exited and was never waited for stays a zombie (state Z) while its parent lives.
+# Every step waits for an observed state rather than a fixed time, so load cannot reorder them:
+# the child is killed only after its parent has exec'd sleep, because a shell still running
+# there would reap it.
 probe_zombie() {
   scratch
-  # The parent starts a child that exits at once, records its pid, then execs a program that never waits.
+  # The parent starts a child, records its pid, then execs a program that never waits.
   (
-    /bin/sh -c 'exit 0' &
+    /bin/sleep 30 &
     echo $! >"$d/pid"
-    exec /bin/sleep 3
+    exec /bin/sleep 30
   ) &
   holder=$!
   n=0
-  while [ ! -s "$d/pid" ] && [ "$n" -lt 30 ]; do
+  until [ -s "$d/pid" ] && is_sleep "$holder"; do
+    [ "$n" -lt 100 ] || break
     /bin/sleep 0.1
     n=$((n + 1))
   done
   read -r pid <"$d/pid"
+  kill "$pid"
   n=0
   state=$(stat_of "$pid")
-  while [ "$state" != Z ] && [ "$n" -lt 20 ]; do
+  while [ "$state" != Z ] && [ "$n" -lt 100 ]; do
     /bin/sleep 0.1
     n=$((n + 1))
     state=$(stat_of "$pid")
   done
-  wait "$holder"
+  # The parent goes away; init or the nearest subreaper adopts the zombie and reaps it.
+  kill "$holder"
+  wait "$holder" 2>/dev/null
+  n=0
   after=$(stat_of "$pid")
+  while [ -n "$after" ] && [ "$n" -lt 100 ]; do
+    /bin/sleep 0.1
+    n=$((n + 1))
+    after=$(stat_of "$pid")
+  done
   rm -rf "$d"
   printf 'while_parent_lives=%s after_parent_exits=%s\n' "$state" "${after:-reaped}"
 }
 
 # A child whose parent exits is re-parented: its parent pid changes.
+# The parent is an asynchronous subshell, which every shell forks (ksh93 runs a plain ( ... )
+# in its own process without forking, so the sleep's parent would be the shell itself).
 probe_orphan() {
   scratch
   (
@@ -231,12 +290,8 @@ probe_orphan() {
     child=$!
     parent=$(ppid_of "$child")
     echo "$child $parent" >"$d/ids"
-  )
-  n=0
-  while [ ! -s "$d/ids" ] && [ "$n" -lt 30 ]; do
-    /bin/sleep 0.1
-    n=$((n + 1))
-  done
+  ) &
+  wait "$!"
   read -r pid parent <"$d/ids"
   now=$(ppid_of "$pid")
   kill "$pid" 2>/dev/null

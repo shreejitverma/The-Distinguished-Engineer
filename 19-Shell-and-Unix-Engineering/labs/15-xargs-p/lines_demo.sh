@@ -6,7 +6,7 @@
 # makes it atomic: no line is torn, but the order of lines from different jobs is not defined.
 here=$(cd "$(dirname "$0")" && pwd)
 x=${XARGS:-xargs}
-out=$(seq 1 8 | "$x" -P 8 -n 1 "$here/line_writer.sh")
+out=$(printf '%s\n' 1 2 3 4 5 6 7 8 | "$x" -P 8 -n 1 "$here/line_writer.sh")
 lines=$(printf '%s\n' "$out" | wc -l)
 intact=$(printf '%s\n' "$out" | grep -c -E '^w[0-9] x{96}$')
 printf 'lines=%s intact=%s\n' "$((lines))" "$((intact))"

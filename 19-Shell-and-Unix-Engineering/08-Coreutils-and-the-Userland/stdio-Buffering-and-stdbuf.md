@@ -63,7 +63,7 @@ Part of [Coreutils and the Userland](README.md) in [Shell and Unix Engineering](
 
 ## TL;DR
 
-- Mechanism: C stdio decides each standard stream's mode lazily, at its first I/O, from `fstat` and `isatty`; on a pipe or file stdout becomes fully buffered (4096 bytes on glibc with a 4 KiB-page kernel, 16384 on macOS, 1024 on musl), so nothing reaches the next stage until the buffer fills, the program flushes, or it calls `exit`.
+- Mechanism: C stdio decides each standard stream's mode lazily, at its first I/O, from `fstat` and `isatty`; on a pipe or file stdout becomes fully buffered (4096 bytes on glibc with a 4 KiB-page kernel, 16384 on macOS, 1024 on musl, which still writes its first line at once), so nothing reaches the next stage until the buffer fills, the program flushes, or it calls `exit`.
 - Rule: fix lag at the stage that buffers, with that tool's own flag first (`grep --line-buffered`, `sed -u`, awk `fflush()`, `mawk -W interactive`), and reach for `stdbuf -oL` only for a dynamically linked C program that has no flag.
 - Trap: `stdbuf` sets environment variables and a preload; it silently does nothing to programs that call `setvbuf` themselves (the lab's `chatter own` does), that never use stdio (`cat`, `dd`, GNU `head` input), that are static, setuid, or not C, and its settings leak into every descendant.
 - Portability fact: GNU `stdbuf` preloads `libstdbuf.so`; FreeBSD's preloads `/usr/lib/libstdbuf.so`; macOS `/usr/bin/stdbuf` preloads nothing because Apple's libc reads `_STDBUF_I`, `_STDBUF_O`, and `_STDBUF_E` itself; uutils forks instead of exec; BusyBox has no `stdbuf` at all; exit statuses differ (GNU 125, 126, 127; macOS 2).
@@ -106,7 +106,7 @@ Its size argument is a hint: with a null buffer pointer "size may determine the 
 Termination decides whether a held buffer is ever written.
 "If the main() function returns to its original caller, or if the exit() function is called, all open files are closed (hence all output streams are flushed) before program termination.
 Other paths to program termination, such as calling abort(), need not close all files properly" `(POSIX.1-2024 XSH 2.5)`.
-A default-action signal is one of those other paths, and the kernel cannot flush memory it does not know is a buffer, so the bytes vanish; lab test 10 shows a filter that copied `hello` and died of `SIGTERM` delivering 0 bytes.
+A default-action signal is one of those other paths, and the kernel cannot flush memory it does not know is a buffer, so the bytes vanish; lab test 10 shows a filter that copied `hello` and `world` and died of `SIGTERM` delivering 0 bytes (6 on musl, which had already written its first line).
 
 ### When and how each libc chooses
 
@@ -122,6 +122,8 @@ A macOS pipe reports `st_blksize` 16384, and the lab's `bufsize` probe measured 
 musl: `stdout` is a static `FILE` with a `BUFSIZ + UNGET` array (`BUFSIZ` is 1024 in musl's `stdio.h`, `UNGET` is 8) and starts line buffered (`.lbf = '\n'` in `src/stdio/stdout.c`).
 On the first write `__stdout_write` asks `ioctl(fd, TIOCGWINSZ)`, and if that fails and the program has not called `setvbuf` (`F_SVB`), it sets `lbf = -1`, which is full buffering.
 musl's terminal test is therefore "does this descriptor have a window size", not `isatty`, and its pipe buffer is 1024 bytes.
+Because the test runs only at the first write, and that write happens while `lbf` is still `'\n'`, the first line a musl program writes to a pipe goes out at once and only later lines are held; the Alpine image measured it in lab tests 1, 3, 10, 11 and 12 (2026-12-03): `chatter plain` forwarded its line (`early=6`), a killed `chatter die` lost only its second line, `out` came before `err`, and `bufsize stdout` printed `mode=line size=1025`, the 1024-byte buffer plus the overflowing byte, which `__overflow` writes in the same `writev`.
+A program that calls `setvbuf` first (lab test 4, `chatter own`) sets `F_SVB` and holds even its first line.
 `stderr` has `buf_size = 0` and `lbf = -1` in `src/stdio/stderr.c`: unbuffered.
 
 Line buffering has a second trigger that surprises people reading a prompt: glibc flushes line-buffered output when input is read "from any stream attached to a terminal device" (Linux man-pages `setbuf(3)`), which is the XSH 2.5 rule about requesting input.
@@ -162,6 +164,7 @@ On Apple targets `preload_strings` returns `DYLD_LIBRARY_PATH`, a search path, n
 
 BusyBox: no `stdbuf` applet exists (it is absent from the applet list at busybox.net and from the source tree), so a BusyBox-only system has no `stdbuf` command.
 On musl, a size set through GNU `libstdbuf` becomes `size - UNGET` bytes, because musl's `setvbuf` keeps 8 bytes of pushback space in a caller's buffer (`f->buf_size = size - UNGET`); musl never allocates in `setvbuf` ("No allocation of buffers is performed").
+That is a source reading, not a measurement: the Alpine matrix image has BusyBox and no coreutils, so its `stdbuf` tests assert only that the shell cannot find `stdbuf` (status 127).
 
 ### Who `stdbuf` cannot reach
 
@@ -180,6 +183,7 @@ POSIX handles the seekable case: "When a standard utility reads a seekable input
 For files that are not seekable, the state of the file offset ... is unspecified" `(POSIX.1-2024 XCU 1.4, INPUT FILES)`.
 The same paragraph warns that `(sed -n 1q; cat) < file` equals `tail -n +2 file` only when the file is seekable, and that `cat file | (sed -n 1q; cat)` leaves the offset unspecified.
 Lab test 14 shows both sides: from a file `cat` prints `2` and `3`; from a pipe it prints nothing, because `sed` read the whole 6-byte input into its stdin buffer and exited.
+BusyBox `sed` leaves only `3` even from the file, because it reads one line ahead to know which line is `$` (`editors/sed.c`, `process_files`), so the position it reports at exit is already past line 2 (Alpine image, 2026-12-03).
 
 Implementations meet the seekable rule in libc or in the tool.
 musl does it for every program: `__stdio_exit` calls `close_file`, which seeks each stream back by its unread bytes (`f->seek(f, f->rpos-f->rend, SEEK_CUR)`).
@@ -209,7 +213,7 @@ Every long-lived filter worth using in a live pipeline has its own switch, and t
 - GNU `grep --line-buffered`: "Use line buffering on output.
 This can cause a performance penalty" (Linux man-pages `grep(1)`); FreeBSD and macOS `grep` call `setlinebuf(stdout)` when `lbflag` is set (`usr.bin/grep/grep.c`).
 - GNU `sed -u`: "load minimal amounts of data from the input files and flush the output buffers more often" (`sed(1)`); FreeBSD and macOS `sed -l` calls `setvbuf(stdout, NULL, _IOLBF, 0)` and `sed -u` calls it with `_IONBF` (`usr.bin/sed/main.c`).
-- awk `fflush()`: with no argument POSIX flushes "all such open files and piped streams, and standard output" `(POSIX.1-2024 awk)`; mawk needs `-W interactive` as above.
+- awk `fflush()`: with no argument POSIX flushes "all such open files and piped streams, and standard output" `(POSIX.1-2024 awk)`; mawk needs `-W interactive` as above, and BusyBox awk 1.37.0 forwarded each record even without `fflush()`, on glibc and musl alike (lab test 9, 2026-12-03).
 - `tail -f` flushes each batch itself; coreutils 7.6 (2009-09-11) fixed a bug, introduced in 7.5, where inotify-enabled `stdbuf -o 4K tail -f /etc/passwd` printed nothing before blocking (coreutils `NEWS`).
 - BusyBox `grep` and `sed` have no such option: BusyBox `sed` parses only `i::rEne:*f:*` (`editors/sed.c`, `sed_main`), and BusyBox `grep` has no `--line-buffered` (`findutils/grep.c`); BusyBox `tee` makes every output unbuffered with `setbuf(*fp, NULL)` and, without `FEATURE_TEE_USE_BLOCK_IO`, `setvbuf(stdout, NULL, _IONBF, 0)` (`coreutils/tee.c`).
 
@@ -222,8 +226,8 @@ This can cause a performance penalty" (Linux man-pages `grep(1)`); FreeBSD and m
 | Apple Libc maximum stdio buffer | 16 MiB (`MAXBUFSIZE`, `1 << 24`) | Apple Libc `stdio/FreeBSD/makebuf.c` |
 | Apple Libc terminal buffer cap | 4096 bytes (`TTYBUFSIZE`) | Apple Libc `makebuf.c` |
 | Apple Libc line buffer from `_STDBUF_O=L` | 1024 bytes (`BUFSIZ` fallback) | measured by lab `bufsize`, macOS 27.3 |
-| musl stdout and stdin buffer | 1024 bytes (`BUFSIZ`), plus 8 bytes `UNGET` | musl `include/stdio.h`, `src/stdio/stdout.c` |
-| musl buffer from `stdbuf -o 1000` | 992 bytes (`size - UNGET`) | musl `src/stdio/setvbuf.c`; lab test 12 asserts it on Alpine |
+| musl stdout and stdin buffer | 1024 bytes (`BUFSIZ`), plus 8 bytes `UNGET`; stdout is line buffered until its first write, and the first full-buffer write is 1025 bytes | musl `include/stdio.h`, `src/stdio/stdout.c`, `__stdout_write.c`; lab test 12 measured `mode=line size=1025` on Alpine |
+| musl buffer from `stdbuf -o 1000` | 992 bytes (`size - UNGET`) | musl `src/stdio/setvbuf.c`; not measured, the Alpine image has no `stdbuf` |
 | `stdbuf -o 1000` on glibc and macOS | 1000 bytes | measured on macOS 27.3; glibc by lab test 12 |
 | mawk initial pipe read | 262144 bytes before the first record is parsed | mawk `fin.c` 1.62 and `sizes.h`, default `SPRINTF_LIMIT` 8192 |
 | dash output buffer | `BUFSIZ` (`OUTBUFSIZ`) | dash `src/output.c` |
@@ -260,13 +264,13 @@ Utility behavior.
 | `grep --line-buffered` | yes | yes (`setlinebuf`) | no | n/a |
 | `sed` unbuffered | `-u` (input and output) | `-u` (output `_IONBF`), `-l` (line) | none | n/a |
 | `tee` | `read`/`write`, forwards at once (`src/tee.c`) | not checked | unbuffered outputs (`setbuf NULL`) | not checked |
-| `head` honors `stdbuf -i0` | no (measured, `ghead` 9.12) | yes (measured) | yes (`getc` on stdio, lab asserts) | not checked |
-| awk forwards with `fflush()` | gawk yes | onetrue awk yes | yes (lab asserts) | n/a; mawk needs `-W interactive` |
+| `head` honors `stdbuf -i0` | no (measured, `ghead` 9.12) | yes (measured) | n/a: no `stdbuf`; BusyBox `head` reads stdin through stdio and swallowed a whole pipe chunk (Alpine image) | not checked |
+| awk forwards with `fflush()` | gawk yes | onetrue awk yes | yes, and also without `fflush()` (lab asserts) | n/a; mawk needs `-W interactive` |
 
 ## Worked example
 
 The [lab](../labs/08-stdio-buffering-and-stdbuf/) builds three C probes and drives them through the shell under test.
-`pipeprobe` sits at both ends of a pipeline and uses a FIFO as a side channel, so the stage in the middle sees one line but no end of file; the watcher reports how many bytes arrived within 2 seconds and how many arrived in total.
+`pipeprobe` sits at both ends of a pipeline and uses a FIFO as a side channel, so the stage in the middle sees one line but no end of file; the watcher reports how many bytes arrived within 2 seconds (it keeps reading until a newline arrives, because a stage may write one line in two `write` calls) and how many arrived in total.
 `chatter` is a minimal `fgets`/`fputs` filter, and `bufsize` puts a pipe on its own stdout and counts bytes with `ioctl(FIONREAD)` after every `fputc` to read off the buffer mode and size.
 
 `lagcheck.sh` (verbatim):
@@ -313,9 +317,9 @@ case $mode in
     exit 2
     ;;
 esac
-status=$?
+rc=$? # not "status": zsh reserves that name as a read-only alias of $?
 rm -rf "$dir"
-exit "$status"
+exit "$rc"
 ```
 
 Simplified excerpt of `stdio_buffering.bats` (the real tests also branch on the libc and utility implementation):
@@ -330,29 +334,29 @@ run_lab_c '"$1" stdout 3>&1' sh "$BUFSIZE"                # mode=full size=16384
 run_lab_c 'stdbuf -oL "$1" stdout 3>&1' sh "$BUFSIZE"     # mode=line size=1024 (macOS)
 ```
 
-Output captured from one run on macOS 27.3 (`LAB_SHELL=sh`, which is bash 3.2.57 in POSIX mode), `bats --timing`:
+Output captured from one run on macOS 27.3 on 2026-12-03 (`LAB_SHELL=sh`, which on that host resolved to a Nix bash 5.3.15 as `sh`), `bats --timing`:
 
 ```text
 1..16
-ok 1 a stdio filter holds a line it already copied while stdout is a pipe, and exit flushes it in 2194ms
-ok 2 stdbuf -oL and -o0 make the same filter forward each line, including in grandchildren in 225ms
-ok 3 _STDBUF_O=L without stdbuf works only where libc itself reads it in 178ms
-ok 4 a program that calls setvbuf itself overrides stdbuf in 2172ms
-ok 5 cat uses read and write directly, so it forwards at once with no stdbuf in 128ms
-ok 6 a shell read and printf loop forwards each line in every shell in 130ms
-ok 7 grep holds matches on a pipe; --line-buffered forwards them where it exists in 2176ms
-ok 8 sed holds output on a pipe; sed -u forwards it where it exists in 2265ms
-ok 9 awk needs fflush() to forward a record, and mawk also needs -W interactive in 4408ms
-ok 10 a process killed by a signal loses its stdio buffer; exit at EOF does not in 115ms
-ok 11 stderr overtakes stdout when both go into one pipe in 96ms
-ok 12 libc picks the stdout buffer size on a pipe, and stdbuf replaces it in 177ms
-ok 13 stderr starts unbuffered in 108ms
-ok 14 a buffered reader on a pipe takes more input than it uses; on a file it seeks back in 83ms
-ok 15 stdbuf -i0 stops a stdio reader at the line it needs, but not a read(2) reader in 60ms
-ok 16 stdbuf exports _STDBUF_O and reports failures with implementation-specific statuses in 67ms
+ok 1 a stdio filter holds a line it already copied while stdout is a pipe, and exit flushes it in 2195ms
+ok 2 stdbuf -oL and -o0 make the same filter forward each line, including in grandchildren in 240ms
+ok 3 _STDBUF_O=L without stdbuf works only where libc itself reads it in 181ms
+ok 4 a program that calls setvbuf itself overrides stdbuf in 4260ms
+ok 5 cat uses read and write directly, so it forwards at once with no stdbuf in 238ms
+ok 6 a shell read and printf loop forwards each line in every shell in 214ms
+ok 7 grep holds matches on a pipe; --line-buffered forwards them where it exists in 2154ms
+ok 8 sed holds output on a pipe; sed -u forwards it where it exists in 2215ms
+ok 9 awk needs fflush() to forward a record, and mawk also needs -W interactive in 4257ms
+ok 10 a process killed by a signal loses its stdio buffer; exit at EOF does not in 184ms
+ok 11 stderr overtakes stdout when both go into one pipe in 126ms
+ok 12 libc picks the stdout buffer size on a pipe, and stdbuf replaces it in 189ms
+ok 13 stderr starts unbuffered in 187ms
+ok 14 a buffered reader on a pipe takes more input than it uses; on a file it seeks back in 85ms
+ok 15 stdbuf -i0 stops a stdio reader at the line it needs, but not a read(2) reader in 71ms
+ok 16 stdbuf exports _STDBUF_O and reports failures with implementation-specific statuses in 69ms
 ```
 
-The timings are the readout: every test that waits about 2 seconds is a stage holding its line until the watcher released the feeder, and every test under 250 ms is a stage that forwarded at once.
+The timings are the readout: each stage that held its line until the watcher released the feeder costs about 2 seconds (tests 4 and 9 hold twice), and every test under 250 ms is a stage that forwarded at once.
 The `bufsize` probe printed these lines on the same host:
 
 ```text
@@ -389,7 +393,7 @@ for `bufsize stdout`, `stdbuf -o 1000 bufsize stdout`, `stdbuf -oL bufsize stdou
 
 > [!warning] Interleaved stdout and stderr in CI logs
 > Trigger: `make 2>&1 | tee build.log`, where the tools print progress to stdout and errors to stderr.
-> Symptom: errors appear in the log before the stdout lines that preceded them, because stderr is unbuffered and stdout is held (lab test 11 prints `err` before `out`).
+> Symptom: errors appear in the log before the stdout lines that preceded them, because stderr is unbuffered and stdout is held (lab test 11 prints `err` before `out`, except on musl, whose first stdout line goes out at once).
 > Fix: `stdbuf -oL -eL` for C tools, line-buffering flags for the rest, or log to two files with timestamps; never infer causality from the order of a merged stream.
 
 > [!warning] The stdin thief

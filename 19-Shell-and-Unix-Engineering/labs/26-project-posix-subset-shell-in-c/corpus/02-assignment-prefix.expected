@@ -1,0 +1,5 @@
+FOO=bar
+[unset]
+BAR=2
+1
+exit=0

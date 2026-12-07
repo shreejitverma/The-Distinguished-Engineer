@@ -28,6 +28,8 @@ fi
 
 total=0
 unexplained=0
+cr=$(printf '\r')
+# Literal space and tab inside [...] avoid [[:space:]], which posh 0.14.1 does not implement.
 for file in "$@"; do
   if [ ! -r "$file" ]; then
     echo "suppression-audit.sh: cannot read $file" >&2
@@ -37,19 +39,20 @@ for file in "$@"; do
   # The || test keeps a last line that has no trailing newline.
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
-    body=${line#"${line%%[![:space:]]*}"}
+    line=${line%"$cr"}
+    body=${line#"${line%%[! 	]*}"}
     case $body in
       '#'*) ;;
       *) continue ;;
     esac
     body=${body#'#'}
-    body=${body#"${body%%[![:space:]]*}"}
+    body=${body#"${body%%[! 	]*}"}
     case $body in
       'shellcheck '*disable=*) ;;
       *) continue ;;
     esac
     rest=${body#*disable=}
-    codes=${rest%%[[:space:]]*}
+    codes=${rest%%[ 	]*}
     after=${rest#"$codes"}
     reason=
     case $after in
@@ -66,13 +69,11 @@ for file in "$@"; do
       esac
     done
     # A reason is any non-blank text after the second #.
-    case $reason in
-      *[![:space:]]*) ;;
-      *)
-        unexplained=$((unexplained + 1))
-        printf '%s:%d: no reason for %s\n' "$file" "$n" "$codes"
-        ;;
-    esac
+    trimmed=${reason#"${reason%%[! 	]*}"}
+    if [ -z "$trimmed" ]; then
+      unexplained=$((unexplained + 1))
+      printf '%s:%d: no reason for %s\n' "$file" "$n" "$codes"
+    fi
   done <"$file"
 done
 

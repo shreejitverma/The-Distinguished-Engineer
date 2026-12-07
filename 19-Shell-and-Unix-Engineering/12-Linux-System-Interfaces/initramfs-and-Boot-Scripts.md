@@ -327,7 +327,12 @@ Utilities that the boot machinery depends on differ too.
 ## Worked example
 
 The [lab](../labs/12-initramfs-and-boot-scripts/) builds a real `newc` archive with the shell, lists it with an independent reader, builds the `ORDER` file the way `mkinitramfs` does, and runs a model of the initramfs-tools `init` against it.
-The excerpts are simplified; the lab files are `cpio-newc.sh`, `cpio-list.sh`, `mkorder.sh`, `kcmdline.sh`, `initsim.sh` and `initramfs.bats`.
+The excerpts are simplified.
+The lab files are `cpio-newc.sh`, `cpio-list.sh`, `mkorder.sh`, `kcmdline.sh`, `initsim.sh` and `initramfs.bats`.
+The lab uses `tsort` when available.
+The Alpine image lacks it, so `mkorder.sh` feeds the same pairs to `order-pairs.awk`, which lists every prerequisite before its dependents and fails on a cycle.
+The generated lab fragment forwards arguments as `${1+"$@"}` because posh 0.14.1 raises an unset-parameter error for empty `"$@"` under `set -u`.
+The model uses explicit ASCII characters for the case patterns that filter script names and validate numeric boot arguments because posh 0.14.1 mishandles the POSIX bracket classes in these patterns.
 
 The writer emits one header per entry (simplified excerpt of `cpio-newc.sh`):
 

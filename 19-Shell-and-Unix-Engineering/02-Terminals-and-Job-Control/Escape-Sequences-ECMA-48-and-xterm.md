@@ -132,7 +132,9 @@ yash goes the other way: its `printf` handles only `\\`, `\a`, `\b`, `\f`, `\n`,
 ## Portability
 
 Cells marked "lab" were produced by running this note's lab with that shell on macOS (aarch64) on 2026-11-02 and 2026-11-03; cells marked "matrix" come from running the same lab under the vault's shell matrix (Alpine 3.22 and Debian 13, as of 2026-11), where all 20 tests pass in every installed shell; cells marked "spec" are what the cited text requires.
-The lab asserts one exact result per cell, including the dash cells: the three dash lineages (upstream up to 0.5.12 and Apple's dash, Debian's 0.5.12-12 and Ubuntu's 0.5.12-6ubuntu5, upstream 0.5.13 and later) are told apart by the installed package version, or by `LAB_DASH_VERSION` for a hand-built dash, and a dash of unknown version fails the test instead of passing with either outcome.
+The lab asserts one exact result per cell, including the dash cells: the three dash lineages (upstream up to 0.5.12 and Apple's dash, Debian's 0.5.12-12 and Ubuntu's 0.5.12-6ubuntu5, upstream 0.5.13 and later) are identified by the shared `lab_dash_lineage` helper.
+It reads version metadata from the installed system package, Homebrew, or the Nix store and accepts `LAB_DASH_VERSION` as an override for a hand-built dash.
+An unknown version fails the test.
 
 | Shell | `printf '\033Z'` | `printf '\e'` | `printf '\x1b'` | `$'\033'` | `echo -e '\033Z'` |
 | --- | --- | --- | --- | --- | --- |

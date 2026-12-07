@@ -230,6 +230,9 @@ The lab's scripts run unchanged under every shell; the only shell-dependent resu
 | zsh `--emulate sh` | 2 | 2 | measured here; lab arm |
 | dash, ksh93, mksh, yash, posh, BusyBox ash | 2 | 2 | lab arms; the same expansions measured ad hoc under macOS dash and ksh93u+ 2012; mksh, yash, posh, and BusyBox ash not run |
 
+`pid-list.sh` saves one `lsof -t` listing that shows both holders and splits that listing both ways (`$pids`, and `$(cat LISTING)` for the command substitution).
+A separate `lsof` run for each split is not reliable: on this macOS host under a load average above 100, a third `lsof -t` call returned no PID while both holders still had the file open (2026-12-06).
+
 The lab's offset check `dd bs=1 count=5 <&3` followed by `cat <&3` printed ` world` under bash 5.3, dash, and macOS ksh93u+ 2012 in an ad hoc run here, confirming that the description is shared; the other shells are covered by the lab arm only.
 Every shell supports `exec 3<file` and `exec 5<>file` in the lab's scripts; shells differ for descriptor numbers above 9 (`exec 10<file`), which the lab deliberately avoids.
 
@@ -304,8 +307,22 @@ Who holds a file, and what `lsof -t` returns when nobody does (`holders.sh`, ver
 # Starts a reader in the background, finds it with lsof -t, and prints the exit status lsof
 # returns while FILE is held and after the reader has exited.
 file=$1
-# shellcheck disable=SC2217 # sleep never reads stdin; the redirection only makes it hold the file
-/bin/sleep 5 <"$file" &
+gate=$file.gate
+mkfifo "$gate" || exit 1
+job=
+cleanup() {
+  if [ -n "$job" ]; then
+    kill -KILL "$job" 2>/dev/null || :
+    { wait "$job" || :; } 2>/dev/null
+  fi
+  rm -f "$gate"
+}
+trap cleanup EXIT
+(
+  exec 3<"$file"
+  # Block until the parent ends the holder after its last query.
+  read -r _ <"$gate"
+) &
 job=$!
 tries=0
 pids=
@@ -323,7 +340,8 @@ else
 fi
 lsof -t -- "$file" >/dev/null 2>&1
 echo "status-while-held=$?"
-wait "$job"
+cleanup
+job=
 lsof -t -- "$file" >/dev/null 2>&1
 echo "status-after-release=$?"
 ```
@@ -365,7 +383,8 @@ output-lines=3
 An unlinked 1 MiB file found by link count (`holder.c` mode `unlinked` writes the file, calls `unlink`, and keeps the descriptor; the `unlinked` branch of `holder-probe.sh`, simplified excerpt):
 
 ```sh
-lsof -nP +L1 -a -p "$pid" -d "$fd" -F ksn | awk '
+listing=$(lsof -nP +L1 -a -p "$pid" -d "$fd" -F ksn) || exit 3
+printf '%s\n' "$listing" | awk '
   /^k/ { print "link-count=" substr($0, 2) }
   /^s/ { print "size=" substr($0, 2) }
   /^n/ { if ($0 ~ / \(deleted\)$/) print "lsof-name-deleted=yes"; else print "lsof-name-deleted=no" }'

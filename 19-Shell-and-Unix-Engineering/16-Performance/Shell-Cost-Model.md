@@ -109,7 +109,9 @@ The consequence for a shell is size dependence: a parent with a large resident s
 Baumann et al. measured exactly this on Ubuntu 16.04.3: fork plus exec time grows with the parent's size, while "posix_spawn() takes the same time (around 0.5 ms) regardless of the parent's size or memory layout" (HotOS 2019, Figure 1 and surrounding text).
 
 macOS differs, and the lab measures the difference instead of assuming it: with 256 MiB of touched ballast in the parent, `fork` took 733.5 us against 679.9 us with none (1.08x), and `posix_spawn` 1678.4 us against 1508.2 us, so on this host neither call followed resident size.
-On Linux the same harness, run once by hand in the shell matrix's Debian container (Linux 7.2.12 under OrbStack, arm64, gcc 14.2.0, 2026-11-28), showed the growth plainly: `fork` took 78.1 us with no ballast and 2553.8 us with 256 MiB touched (about 33x), while `posix_spawn` stayed within noise (168.6 to 231.9 us without ballast, 179.2 to 395.4 us with it, over three runs); the lab's Linux arm asserts at least 1.5x for `fork`.
+Taken instead as the fastest single creation, which load cannot inflate, `fork` from a parent with 1024 MiB touched cost between 0.6x and 3.5x of `fork` with 64 MiB across several runs on 2026-12-06, nowhere near the 16x a proportional cost would give; the spread itself comes from the two kinds of core in Apple silicon, because the same bare `fork` measured 0.5 ms as its fastest creation in one run and 1.8 ms an hour later, so a ratio between two runs can be off by that factor even when every sample is uncontended.
+The lab's Darwin arm therefore asserts only that 1024 MiB costs less than six times 64 MiB, and both arms allow `posix_spawn` a factor of four before calling it size-dependent.
+On Linux the same harness, run once by hand in the shell matrix's Debian container (Linux 7.2.12 under OrbStack, arm64, gcc 14.2.0, 2026-11-28), showed the growth plainly: `fork` took 78.1 us with no ballast and 2553.8 us with 256 MiB touched (about 33x), while `posix_spawn` stayed within noise (168.6 to 231.9 us without ballast, 179.2 to 395.4 us with it, over three runs); the lab's Linux arm asserts at least 1.5x for `fork`, comparing the fastest single creation of each kind over three runs of 50.
 
 Then comes `execve(2)`.
 For a dynamically linked ELF program "the interpreter named in the PT_INTERP segment is used to load the needed shared objects" (execve(2)), so a tiny `/bin/true` still pays image mapping and dynamic linking.
@@ -154,7 +156,8 @@ If they match, the external command is a direct child (one fork); if not, anothe
 Measured by hand on 2026-11-28 with the final probe: bash 3.2.57 `x=$(tick)` is nested and bash 5.3.15 is direct, which is the 5.1 change visible from the outside; a `{ tick; }` group as a pipeline stage is nested in both bash versions and direct in dash and zsh.
 A trailing `:` forces nesting in a shell that forks the subshell, because the subshell must survive to run it, so `( tick; : )` and `x=$(tick; :)` were nested in bash, dash, zsh, mksh, posh, yash, and BusyBox ash.
 ksh93 is the exception: its virtual subshell is not a process, so the shell itself forks `tick` and both constructs were direct in ksh93u+m 1.0.10 and in macOS ksh93u+ 2012 (measured in the shell matrix and on the host, 2026-11-28); the lab asserts that per family.
-For the same reason a trap set inside the subshell, `( trap : EXIT; tick )` or `x=$(trap : EXIT; tick)`, forces nesting, because the exit trap must run after `tick` returns; the lab asserts `nested` for both constructs in every family, and it was measured nested in bash 3.2.57, bash 5.3.15, dash, zsh 5.9.2, ksh93u+m 1.0.10, mksh, posh, yash, and BusyBox ash (the last five in the shell matrix containers on 2026-11-28).
+For the same reason a trap set inside the subshell, `( trap : EXIT; tick )` or `x=$(trap : EXIT; tick)`, forces nesting, because the exit trap must run after `tick` returns; it was measured nested in bash 3.2.57, bash 5.3.15, dash, zsh 5.9.2, ksh93u+m 1.0.10, mksh, posh, yash, and BusyBox ash (the last five in the shell matrix containers on 2026-11-28).
+macOS ksh93u+ 2012 is the exception again: it keeps even the trapping subshell virtual, runs the trap in the shell process, and forks `tick` itself, so both constructs are direct there (measured on the host, 2026-12-06), and the lab asserts that for ksh93 versions other than u+m.
 
 ### Pipes: the cost per byte is really a cost per call
 
@@ -196,7 +199,7 @@ The only Linux numbers are the parent-size `fork` row and the ksh93 row, each fr
 | C `fork` plus `execv` of the harness | 2495.2 us (2317.5 and 2272.1 in other tests) | lab, `spawn forkexec` |
 | C `vfork` plus `execv` | 2424.8 us (n=20) | lab, `spawn vforkexec 20 0` |
 | C `posix_spawn` | 1605.4 us (n=20), 1508.2 us (n=50) | lab, `spawn spawn` |
-| `fork` with 256 MiB touched in the parent | 733.5 us vs 679.9 us with none (1.08x) on macOS; 2553.8 us vs 78.1 us (about 33x) on Linux | lab, `spawn fork 50 256`; Linux from the Debian container, Linux 7.2.12 arm64 |
+| `fork` with 256 MiB touched in the parent | 733.5 us vs 679.9 us with none (1.08x) on macOS as 50-creation averages, and 0.6x to 3.5x for 1024 MiB against 64 MiB as fastest creations; 2553.8 us vs 78.1 us (about 33x) on Linux | lab, `spawn fork 50 256`; Linux from the Debian container, Linux 7.2.12 arm64 |
 | ksh93 `( : )` and `x=$(:)` per iteration | 5.53 us and 6.18 us in ksh93u+m 1.0.10 (Linux); 28.1 us and 29.7 us in macOS ksh93u+ 2012 | lab `loop subshell 300` and `loop comsub-builtin 300`, one hand run each |
 | Pipe, 1-byte writes, 256 KiB total | 262144 writes, 2.9 MB/s | lab, `pipe 1 262144` |
 | Pipe, 4096-byte writes | 64 writes, 712.3 MB/s | lab, `pipe 4096 262144` |
@@ -290,47 +293,68 @@ Simplified excerpt of the test that ties the model to the measurement:
 ```bash
 @test "an external command costs at least 20 times a builtin in a loop" {
   build_harness
-  builtin=$(loop_cost builtin 2000)
-  external=$(loop_cost external 200)
+  m=$(measure loop:builtin:2000:4 loop:external:50)
+  read -r builtin external <<<"$m"
   at_least "$external" 20 "$builtin"
 }
 ```
 
+`measure` runs each loop in three interleaved rounds and keeps the fastest per-iteration time of each, because load only ever adds time and interleaving makes both sides meet the same load; the short in-process loops take four samples a round (`:4`), because Apple silicon and the matrix's virtual machine run on two kinds of core, and one sample can run three times slower than the next.
+Every timed shell-level ratio compares processes with in-process work, where the true ratio is in the hundreds and the asserted one is 10 or 20, and the loop counts (2000 builtins, 50 externals, 60 subshells) keep each test inside the 60-second bound on a heavily loaded host.
+Ratios between two process-creating constructs are not timed at all, because on a contended host every process creation also waits for a CPU and the same absolute delay on both sides squeezes the ratio toward 1 (at a host load average above 300 the Alpine bash 5.2 row measured an external at 537 us against 450 us for `( : )`, 1.19x, as the best of five 200- and 300-iteration averages).
+Instead, test 7 counts that `x=$(cmd)` in a loop runs `cmd` in one process per iteration, a direct child of the shell, and the model check (test 8) counts that a loop of N external commands creates exactly N direct children, so its cost is N times the fork-plus-exec unit that the C harness times.
+The C-only ratios use the fastest single creation, which needs no clock process and which some creation reaches without interference however busy the machine is: "exec is the expensive half" (test 9) has the harness alternate `fork` and `fork` plus `exec` in one process (`race`) and compares the fastest of 150 each, so both modes sample the same moments and the same kind of core, and the parent-size test (test 11) compares `min_op_us` over three interleaved runs of 50 creations.
+Two load-proof alternatives failed in the matrix and are not used: CPU time from `getrusage`, because in the matrix's virtual machine the time a vCPU is descheduled is charged to whatever task was running (the same 50-iteration loop of external commands under zsh measured 207 ms of CPU time in one round and 48 ms in another), and the fastest of many short samples less the cost of the clock reads, because each clock read is itself a process creation whose variance under load (20 to 60 ms on the host at a load average near 300) is larger than a short sample.
+
 Run it under any shell in the matrix with `LAB_SHELL=dash bats --tap 19-Shell-and-Unix-Engineering/labs/16-shell-cost-model/cost_model.bats`.
-Captured output from the one full run under bash 5.3.15 on 2026-11-28 (the `#` lines are the measured numbers the note quotes; all 16 tests passed):
+Captured output from a full run under bash 5.3.15 on the macOS host on 2026-12-06, while the host ran at a load average above 100, which is why an external command took 11.1 to 14.3 ms instead of the 2.4 ms in the table above; the per-round `kind=` and `mode=` lines are left out, and the `# min` and `# race=` lines are the values each test compared:
 
 ```text
-1..16
+1..17
 ok 1 harness: nop exits 0, now prints a bounded integer, an unknown mode is rejected
 ok 2 probe: an unknown mode, kind, or construct is rejected
-# kind=builtin n=2000 total_us=8441 per_iter_us=4.22
-# kind=external n=200 total_us=537792 per_iter_us=2688.96
+# min loop:builtin:2000:4 us=4.98
+# min loop:external:50 us=11095.18
 ok 3 an external command costs at least 20 times a builtin in a loop
-# kind=builtin n=2000 total_us=9491 per_iter_us=4.75
-# kind=subshell n=300 total_us=291757 per_iter_us=972.52
-# kind=comsub-builtin n=300 total_us=250099 per_iter_us=833.66
-# kind=external n=200 total_us=505041 per_iter_us=2525.20
+# min loop:builtin:2000:4 us=4.82
+# min loop:function:2000:4 us=8.57
+# min loop:external:50 us=14276.88
+ok 4 a shell function call is cheap: it stays within 30 builtins and far below an external
+# min loop:builtin:2000:4 us=5.21
+# min loop:subshell:60 us=8375.75
+# min loop:comsub-builtin:60 us=8899.82
 ok 5 fork without exec: subshell and command substitution of a builtin cost a fork (virtual in ksh93)
-# kind=builtin n=2000 total_us=8407 per_iter_us=4.20
-# kind=pipeline n=300 total_us=378625 per_iter_us=1262.08
+# min loop:builtin:2000:4 us=4.73
+# min loop:pipeline:60 us=24380.23
 ok 6 a two-stage pipeline of builtins costs at least 10 builtins: every stage is a process
-# mode=fork n=100 ballast_mib=0 total_us=66734 per_op_us=667.3
-# mode=forkexec n=100 ballast_mib=0 total_us=249516 per_op_us=2495.2
+# kind=comsub-external n=20 processes=20 direct=20
+ok 7 command substitution of an external command costs one external, not two: one process runs it, a direct child
+# kind=external n=20 processes=20 direct=20
+ok 8 model check: a loop of N external commands is N fork-plus-execs of direct children, the unit tests 9 to 11 time in C
+# race=fork,forkexec n=50 min_a_us=871 min_b_us=3067
+# race=fork,forkexec n=50 min_a_us=632 min_b_us=3211
+# race=fork,forkexec n=50 min_a_us=693 min_b_us=3320
 ok 9 exec is the expensive half: fork+exec costs at least 1.5 times fork alone
-# mode=fork n=50 ballast_mib=0 total_us=33996 per_op_us=679.9
-# mode=fork n=50 ballast_mib=256 total_us=36674 per_op_us=733.5
-ok 11 parent size: fork cost tracks resident memory on Linux, not on macOS; posix_spawn is flat on both
-# chunk=1 total=262144 writes=262144 us=90745 mb_per_s=2.9
-# chunk=4096 total=262144 writes=64 us=368 mb_per_s=712.3
-# chunk=65536 total=262144 writes=4 us=325 mb_per_s=806.6
+ok 10 every process-creation primitive runs: fork, fork+exec, vfork+exec, posix_spawn
+# min min:fork:50:64 us=1105
+# min min:fork:50:1024 us=857
+# min min:spawn:50:64 us=2223
+# min min:spawn:50:1024 us=2207
+ok 11 parent size: fork cost tracks resident memory on Linux, not proportionally on macOS; posix_spawn stays flat
+# chunk=4096 total=262144 writes=64 us=29677 mb_per_s=8.8
+# chunk=1 total=262144 writes=262144 us=417322 mb_per_s=0.6
+# chunk=65536 total=262144 writes=4 us=621 mb_per_s=422.1
+# chunk=1 total=262144 writes=262144 us=151962 mb_per_s=1.7
+# chunk=65536 total=262144 writes=4 us=21133 mb_per_s=12.4
+# chunk=1 total=262144 writes=262144 us=292022 mb_per_s=0.9
+# chunk=65536 total=262144 writes=4 us=1141 mb_per_s=229.7
 ok 12 pipe crossings: the cost is per write call first and per byte second
-ok 13 where the forks sit: a plain command, a pipeline stage, and a two-command subshell
+ok 13 where the forks sit: a plain command, a pipeline stage, a two-command subshell, and a subshell with its own EXIT trap
 ok 14 where the forks sit: the last command of a subshell is exec'd in place
 ok 15 where the forks sit: command substitution of one external (bash 5.1 added the optimization)
 ok 16 where the forks sit: a brace group as a pipeline stage
+ok 17 the last pipeline stage runs in the current shell only in native zsh and ksh93 (bash with lastpipe)
 ```
-
-After this capture the lab gained three things, each run once on its own under bash 5.3 and passing: an `empty`-loop baseline assertion in test 4, the `subshell-trap` and `comsub-trap` assertions in test 13, and a seventeenth test for the last pipeline stage.
 
 Reading it with the model: a loop of 1,000,000 iterations that runs one external command each takes about 2,500 seconds on this host, 42 minutes, while the same loop with a builtin takes about 4 seconds.
 
@@ -477,14 +501,14 @@ Finally, enforce the budget mechanically: a CI check that counts `execve` calls 
 > > dash's `vforkexec` calls `vfork()` and goes straight to `shellexec`, so the parent shares the address space only until exec, and the fork cost does not scale with the shell's size on Linux.
 > > bash calls `fork()` in `make_child`, which keeps the child a full process copy so it can run arbitrary shell code before exec (functions, traps, redirections), at the cost of duplicating page tables on Linux.
 > > The `vfork` risk is that the child shares memory and the parent is suspended until exec or exit (vfork(2)), so any code that runs in the child must not touch parent state, which is why dash keeps a `vforked` flag.
-> > The `fork` risk is cost that scales with resident size on Linux (Baumann et al.), though not on macOS in the lab.
+> > The `fork` risk is cost that scales with resident size on Linux (Baumann et al.), though not proportionally on macOS in the lab.
 > >
 > > Follow-up: Why does `posix_spawn` avoid the hazard while keeping the speed?
 
 > [!question] L7: How do you decide whether to change a service that shells out with `fork` from a 6 GiB parent?
 >
 > > [!success]- Answer
-> > Measure fork plus exec latency against parent size on the production kernel, because the macOS lab showed no growth but Linux copies page tables (fork(2), `copy_mm`), Baumann et al. show growth with size, and the lab's Linux run measured `fork` about 33 times slower with 256 MiB touched than with none.
+> > Measure fork plus exec latency against parent size on the production kernel, because the macOS lab showed no proportional growth (0.6x to 3.5x for sixteen times the memory) but Linux copies page tables (fork(2), `copy_mm`), Baumann et al. show growth with size, and the lab's Linux run measured `fork` about 33 times slower with 256 MiB touched than with none.
 > > Compare it with `posix_spawn`, which uses `CLONE_VM|CLONE_VFORK` in glibc 2.24 and later, and with a small pre-forked helper that does the spawning.
 > > Decide on the tail latency and the memory-commit behavior, not the mean, and keep the old path behind a flag until the new one has run under load.
 > >

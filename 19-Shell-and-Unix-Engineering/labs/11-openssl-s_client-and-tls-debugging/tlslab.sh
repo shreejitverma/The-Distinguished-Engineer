@@ -4,6 +4,7 @@
 #
 #   tlslab.sh openssl-path                 print the OpenSSL 3.x or 4.x binary the lab uses
 #   tlslab.sh openssl-version              print its version number, for example 3.5.9
+#   tlslab.sh errstr CODE...               print the library's text for packed error codes (openssl errstr)
 #   tlslab.sh build DIR                    compile labtool.c into DIR/labtool
 #   tlslab.sh pki DIR                      create ca, int, leaf, other, leaf2 and client credentials
 #   tlslab.sh serve DIR NAME [S_SERVER...] start an s_server on 127.0.0.1, print its port
@@ -27,12 +28,13 @@ find_openssl() {
   else
     set -- openssl /opt/homebrew/opt/openssl@4/bin/openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl
   fi
+  # The variable is bin, not path: in zsh, path is the array tied to PATH, so assigning it rewrites PATH.
   for cand in "$@"; do
-    path=$(command -v "$cand") || continue
-    ver=$("$path" version 2>/dev/null) || continue
+    bin=$(command -v "$cand") || continue
+    ver=$("$bin" version 2>/dev/null) || continue
     case $ver in
       "OpenSSL 3."* | "OpenSSL 4."*)
-        printf '%s\n' "$path"
+        printf '%s\n' "$bin"
         return 0
         ;;
       *) ;;
@@ -120,7 +122,10 @@ cmd_serve() {
   cert=${CERT:-leaf}
   : >"$dir/$name.log"
   # Only modes that do not read stdin work here: s_server's default mode exits on stdin EOF.
-  "$OSSL" s_server -accept 127.0.0.1:0 -cert "$dir/$cert.pem" -key "$dir/$cert.key" "$@" >"$dir/$name.log" 2>&1 </dev/null &
+  # exec makes the background job the server itself: without it yash forks a shell that waits for the
+  # server while holding the caller's stdout (saved to restore after the redirection), so a $(...)
+  # around `tlslab.sh serve`, which is how bats `run` reads it, never sees end of file.
+  { exec "$OSSL" s_server -accept 127.0.0.1:0 -cert "$dir/$cert.pem" -key "$dir/$cert.key" "$@"; } >"$dir/$name.log" 2>&1 </dev/null &
   pid=$!
   printf '%s\n' "$pid" >"$dir/$name.pid"
   wait_port "$dir" "$name" "$pid"
@@ -129,7 +134,7 @@ cmd_serve() {
 cmd_serve_tcp() {
   dir=$1 name=$2 mode=$3
   : >"$dir/$name.log"
-  "$dir/labtool" banner "$mode" "$dir/$name.port" "$dir/$name.log" >"$dir/$name.out" 2>&1 </dev/null &
+  { exec "$dir/labtool" banner "$mode" "$dir/$name.port" "$dir/$name.log"; } >"$dir/$name.out" 2>&1 </dev/null &
   pid=$!
   printf '%s\n' "$pid" >"$dir/$name.pid"
   wait_port "$dir" "$name" "$pid"
@@ -151,6 +156,7 @@ cmd_probe() {
   host=${TLS_PROBE_HOST:-127.0.0.1}
   hold=${HOLD:-0}
   if [ "$hold" -gt 0 ]; then
+    # shellcheck disable=SC2312 # the feeder's status is irrelevant: the pipeline reports s_client's, as documented above
     {
       printf '%b' "${INPUT-}"
       /bin/sleep "$hold"
@@ -168,7 +174,7 @@ fetch_pem() {
     printf 'tlslab: no certificate received from port %s\n' "$port" >&2
     return 3
   fi
-  sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p' "$out.raw" | sed '/END CERTIFICATE/q' >"$out"
+  awk '/BEGIN CERTIFICATE/ { on = 1 } on { print } on && /END CERTIFICATE/ { exit }' "$out.raw" >"$out"
 }
 
 # expires-within: x509 -checkend exits 1 both for "will expire" and for unreadable input, so the
@@ -183,14 +189,14 @@ cmd_expires_within() {
 cmd_split_chain() {
   dir=$1 port=$2 outdir=$3
   mkdir -p "$outdir"
-  "$dir/labtool" bounded 20 "$OSSL" s_client -connect "127.0.0.1:$port" -showcerts </dev/null 2>/dev/null \
-    | awk -v out="$outdir" '
+  "$dir/labtool" bounded 20 "$OSSL" s_client -connect "127.0.0.1:$port" -showcerts </dev/null >"$dir/chain.raw" 2>/dev/null
+  awk -v out="$outdir" '
       /^Certificate chain/ { inchain = 1 }
       /^Server certificate/ { inchain = 0 }
       inchain && /-----BEGIN CERTIFICATE-----/ { f = sprintf("%s/cert-%d.pem", out, n++); keep = 1 }
       inchain && keep { print > f }
       inchain && /-----END CERTIFICATE-----/ { keep = 0; close(f) }
-      END { printf "%d\n", n }'
+      END { printf "%d\n", n }' "$dir/chain.raw"
 }
 
 usage() {
@@ -201,7 +207,12 @@ sub=${1-}
 [ "$#" -gt 0 ] && shift
 case $sub in
   openssl-path) printf '%s\n' "$OSSL" ;;
-  openssl-version) "$OSSL" version | awk '{ print $2 }' ;;
+  openssl-version)
+    v=$("$OSSL" version) || exit 1
+    v=${v#* }
+    printf '%s\n' "${v%% *}"
+    ;;
+  errstr) "$OSSL" errstr "$@" ;;
   build) cmd_build "$@" ;;
   pki) cmd_pki "$@" ;;
   serve) cmd_serve "$@" ;;

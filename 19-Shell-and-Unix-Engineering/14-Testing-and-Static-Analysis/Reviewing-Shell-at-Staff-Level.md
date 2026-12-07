@@ -48,7 +48,7 @@ Part of [Testing and Static Analysis](README.md) in [Shell and Unix Engineering]
 - Mechanism: shell has no types and no exceptions, so the whole contract is exit statuses and word expansion, and `set -e` suppression is a property of the dynamic call stack (bash-5.3 `execute_function` copies `CMD_IGNORE_RETURN` onto a function body; dash `evalfun` passes `EV_TESTED` down), which is why a diff that looks correct can be wrong at a call site the diff does not show.
 - Rule: let `shfmt`, ShellCheck, and the tests spend the machine's time first, then review in a fixed order (should it be shell, interpreter contract, failure propagation, operands, blast radius, resource lifetime, evidence), and spend the human attention on the questions no analyzer can answer.
 - Trap: the dangerous line is rarely the one that looks dangerous; in the 2015 Steam for Linux incident the `rm -rf "$STEAMROOT/"*` line was fine and the bug was an unchecked `cd "${0%/*}"` near the top of `steam.sh` that made `STEAMROOT` empty (commenters in issue 3671 quoted it at line 19 and the `rm` at line 468).
-- Portability fact: the errexit holes are specified, so every shell I ran agrees on them, but the edges differ: `pipefail` is POSIX.1-2024 yet must be feature-detected, native zsh turns an unmatched glob into an error, native zsh does not print the directory after a `CDPATH` `cd`, and `mktemp` is not in POSIX.1-2024 at all.
+- Portability fact: the errexit holes are specified, so almost every shell agrees on them, with posh 0.14.1 additionally exempting a failed `&&` list at the end of a function, while the edges differ: `pipefail` is POSIX.1-2024 yet must be feature-detected, native zsh turns an unmatched glob into an error, native zsh tries the current directory before `CDPATH` unless `POSIX_CD` is set, ksh93u+ 2012 searches `CDPATH` even for `./sub`, and `mktemp` is not in POSIX.1-2024 at all.
 - When not to use it: when the script passes roughly 100 lines or needs non-straightforward control flow (Google Shell Style Guide), structured data, retries and partial-failure accounting, real concurrency, or privileged execution on untrusted input, the right review comment is "rewrite this in a typed language", not a longer checklist.
 
 ## Mental model
@@ -160,7 +160,7 @@ That is also why the lab finds identical output for every errexit mode in bash, 
 | Function called as an `if` or `while` condition | Every command inside runs to completion even when one fails | `if-context` | "Do not use a function that mutates state as a condition; or end each fallible line with `\|\| return`" |
 | Left side of `\|\|` or `&&` | Same suppression for the whole left side | `or-list` | "The handler hides failures inside the function on the left" |
 | An explicit `\|\| return 1` inside the function | The explicit status works even under suppression | `fixed-if` | The fix to the two rows above |
-| Last statement of a function is `test && action` | The list returns 1, errexit ignores the test inside, but fails the caller's simple command | `and-list-return` | "Use `if`; the Google guide gives the same trap for `(( i++ ))`, which is false when `i` is 0" |
+| Last statement of a function is `test && action` | The list returns 1, errexit ignores the test inside, and fails the caller's simple command (posh 0.14.1 is the exception: it keeps going and prints `survived`) | `and-list-return` | "Use `if`; the Google guide gives the same trap for `(( i++ ))`, which is false when `i` is 0" |
 | `! cmd` | A pipeline that begins with `!` never aborts | `bang` | "Negation is not an assertion" |
 | `v=$(cmd)` | Takes the substitution's status; errexit applies | `assign` | Correct form |
 | `export v=$(cmd)` | `export` returns 0; failure vanishes | `export` and `export-fixed` | SC2155: assign, then export |
@@ -236,7 +236,9 @@ A script that creates anything must say when it is destroyed, on every way out.
 The cleanup mechanism is an `EXIT` trap, and POSIX specifies how far it reaches: "A trap action on EXIT shall be executed before the shell terminates" (XCU `exit`), the condition occurs when the shell terminates normally and "may occur when the shell terminates abnormally as a result of delivery of a signal (other than SIGKILL) whose trap action is the default" (XCU `trap`), and setting a trap for `SIGKILL` has undefined results.
 The word "may" is the reviewer's cue: a script that relies on the `EXIT` trap to run when it is killed by an untrapped `SIGTERM` is relying on unspecified behavior, so the portable form converts the signal into an exit.
 
-`cleanup-trap.sh` in the lab shows the five outcomes by running to each end and checking whether the scratch directory survives: with no trap it leaks; with an `EXIT` trap it is removed on a normal exit and on a `set -e` failure; with `trap 'exit 143' TERM` and `kill -TERM $$` it is removed and the status is 143; and with `kill -KILL $$` it survives with status 137, because `SIGKILL` cannot be trapped.
+`cleanup-trap.sh` in the lab shows the outcomes by running to each end and checking whether the scratch directory survives: with no trap it leaks; with an `EXIT` trap it is removed on a normal exit and on a `set -e` failure; with `trap 'exit 143' TERM` and `kill -TERM $$` it is removed and the status is 143; and with `kill -KILL $$` it survives with status 137, because `SIGKILL` cannot be trapped.
+mksh R59 is the exception in the `TERM` case: when `exit 143` runs inside a signal trap, mksh ends with the `EXIT` trap's own status (0 after `rm -rf`), measured in both matrix images (2026-12).
+The lab's `term-keep` mode shows the fix that holds in every shell: the `EXIT` trap saves the status it was entered with (`rc=$?`), removes `$work`, and exits with `$rc`.
 So the review question has two parts: is there a trap, and what reclaims the directory when there cannot be one (a start-up sweep of stale directories, a directory under a tmpfs, or a lock with an owner check; see [[Cleanup-Traps-and-Re-Raising-Signals]], [[Traps-and-EXIT]], [[Locking-and-Stale-Locks]], [[Temporary-File-Attacks]], and [[Background-Jobs-and-wait]] for children).
 
 ### Question 6: evidence
@@ -265,7 +267,7 @@ The tool is a scanner and not an oracle: it checks that a reason exists, and onl
 | Atomic pipe write buffer (`PIPE_BUF`) | 512 bytes (macOS) / 4,096 bytes (Linux, glibc and musl) | POSIX.1-2024 XBD 14 `<limits.h>` (minimum `_POSIX_PIPE_BUF` 512); `getconf PIPE_BUF /` measured in the shell matrix and reprobed on Alpine and Debian, 2026-11-27 | Concurrent uncoordinated writes exceeding `PIPE_BUF` interleave bytes and corrupt output. |
 | Leading zero arithmetic trap (`08`, `09`) | Error in bash 5.3, bash 3.2, dash 0.5.12, posh 0.14.1, BusyBox ash 1.37.0, and `zsh --emulate sh`; decimal 8 in native zsh, ksh93, mksh, and yash | Bash manual 6.5; probed on the macOS host and in the shell matrix images, 2026-11-27; lab test 9 shows `rotate.sh` rejecting `08` before any arithmetic | Variable arithmetic with leading zero aborts execution unless sanitized with `0?*` pattern checks. |
 | `CMD_IGNORE_RETURN` suppression sites | 53 lines | GNU bash 5.3 `execute_cmd.c` (`grep -c`, measured 2026-11-26, recounted 2026-11-27) | Demonstrates how widely errexit suppression permeates bash command execution paths. |
-| ShellCheck directive ratchet threshold | Configurable limit (-m MAX) | `suppression-audit.sh` (lab test 37) | Fails CI when the suppression count exceeds the pinned `MAX`, so the count can only fall as later reviews lower `MAX`. |
+| ShellCheck directive ratchet threshold | Configurable limit (-m MAX) | `suppression-audit.sh` (lab test 38) | Fails CI when the suppression count exceeds the pinned `MAX`, so the count can only fall as later reviews lower `MAX`. |
 
 ## Portability
 
@@ -274,7 +276,7 @@ The tool is a scanner and not an oracle: it checks that a reason exists, and onl
 | `set -o pipefail` | Required (XCU 2.15) | Supported | Supported | Supported | Supported | Supported in Debian's 0.5.12-12; absent (error) in Alpine's 0.5.12-r3 | Supported | Supported | Supported | Absent (error) | Supported |
 | Unmatched glob `*` | Literal pattern | Literal pattern | Literal pattern | Fatal error (proved) | Literal pattern (proved) | Literal pattern | Literal pattern | Literal pattern | Literal pattern | Literal pattern | Literal pattern |
 | Unquoted `$var` splitting | Splits on IFS | Splits on IFS | Splits on IFS | No splitting | Splits on IFS | Splits on IFS | Splits on IFS | Splits on IFS | Splits on IFS | Splits on IFS | Splits on IFS |
-| `CDPATH` stdout on relative `cd` | Prints path | Prints path (proved) | Prints path (proved) | Silent (proved) | Prints path (proved) | Prints path (proved) | Prints path (proved) | Prints path (proved) | Prints path (proved) | Prints path (proved) | Prints path (proved) |
+| `CDPATH` stdout on relative `cd` | Prints path | Prints path (proved) | Prints path (proved) | Not redirected when `./sub` exists: the current directory is tried first unless `POSIX_CD` is set (proved) | Prints path (proved) | Prints path (proved) | Prints path (proved); ksh93u+ 2012 also redirects `cd ./sub`, which POSIX `cd` step 5 exempts, ksh93u+m 1.0.10 does not (proved) | Prints path (proved) | Prints path (proved) | Prints path (proved) | Prints path (proved) |
 | `set -e` in `$(cmd)` | Inherited | Ignored (lost) | Ignored by default | Inherited | Inherited | Inherited | Inherited | Inherited | Inherited | Inherited | Ignored (lost) |
 | Arithmetic `$((08))` leading zero | Unspecified | Error | Error | Decimal 8 | Error | Error | Decimal 8 | Decimal 8 | Decimal 8 | Error | Error |
 | `SIGTERM` exit status | >128 | 143 | 143 | 143 | 143 | 143 | 271 (256+15) | 143 | 399 (384+15) | 143 | 143 |
@@ -293,7 +295,7 @@ A junior engineer submits a first draft of a backup rotation utility, `rotate-ba
 #!/bin/sh
 # rotate-bad.sh DIR KEEP: delete all but the newest KEEP backups in DIR.
 # The review exhibit: a plausible first draft with five findings that rotate.sh fixes.
-# shellcheck disable=SC2086,SC2046,SC2012,SC2248 # intentionally flawed: this is the code under review
+# shellcheck disable=SC2086,SC2046,SC2012,SC2248,SC2312 # intentionally flawed: this is the code under review
 set -e
 dir=$1
 keep=$2
@@ -404,6 +406,8 @@ fi
 
 total=0
 unexplained=0
+cr=$(printf '\r')
+# Literal space and tab inside [...] avoid [[:space:]], which posh 0.14.1 does not implement.
 for file in "$@"; do
   if [ ! -r "$file" ]; then
     echo "suppression-audit.sh: cannot read $file" >&2
@@ -413,19 +417,20 @@ for file in "$@"; do
   # The || test keeps a last line that has no trailing newline.
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
-    body=${line#"${line%%[![:space:]]*}"}
+    line=${line%"$cr"}
+    body=${line#"${line%%[! 	]*}"}
     case $body in
       '#'*) ;;
       *) continue ;;
     esac
     body=${body#'#'}
-    body=${body#"${body%%[![:space:]]*}"}
+    body=${body#"${body%%[! 	]*}"}
     case $body in
       'shellcheck '*disable=*) ;;
       *) continue ;;
     esac
     rest=${body#*disable=}
-    codes=${rest%%[[:space:]]*}
+    codes=${rest%%[ 	]*}
     after=${rest#"$codes"}
     reason=
     case $after in
@@ -442,13 +447,11 @@ for file in "$@"; do
       esac
     done
     # A reason is any non-blank text after the second #.
-    case $reason in
-      *[![:space:]]*) ;;
-      *)
-        unexplained=$((unexplained + 1))
-        printf '%s:%d: no reason for %s\n' "$file" "$n" "$codes"
-        ;;
-    esac
+    trimmed=${reason#"${reason%%[! 	]*}"}
+    if [ -z "$trimmed" ]; then
+      unexplained=$((unexplained + 1))
+      printf '%s:%d: no reason for %s\n' "$file" "$n" "$codes"
+    fi
   done <"$file"
 done
 
@@ -460,7 +463,7 @@ fi
 [ "$unexplained" -eq 0 ]
 ```
 
-Executing `sh suppression-audit.sh sample.sh` against the nine-line fixture of lab test 35 (after the shebang: two `disable=` directives without a reason, two with one, and four lines the tool must skip: a `source=` directive, a `shell=` directive, prose that mentions `disable=`, and a `disable=` comment that trails a command) outputs the following and exits 1 (run on the macOS host, 2026-11-27):
+Executing `sh suppression-audit.sh sample.sh` against the nine-line fixture of lab test 36 (after the shebang: two `disable=` directives without a reason, two with one, and four lines the tool must skip: a `source=` directive, a `shell=` directive, prose that mentions `disable=`, and a `disable=` comment that trails a command) outputs the following and exits 1 (run on the macOS host, 2026-11-27):
 
 ```
 sample.sh:2: no reason for SC2086

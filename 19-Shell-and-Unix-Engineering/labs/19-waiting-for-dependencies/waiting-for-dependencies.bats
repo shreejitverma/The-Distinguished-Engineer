@@ -152,13 +152,24 @@ probe() {
   [ "$count" -ge 2 ]
 }
 
-@test "two clients seeded alike draw the same jitter, in every awk installed here" {
+@test "two clients seeded alike draw the same jitter, in every awk installed here except an arc4random mawk" {
+  local info flavor
   awks=$(lab_awks)
   for cmd in $(tr " " "#" <<<"$awks"); do
     IFS=' ' read -r -a words <<<"${cmd//#/ }"
     a=$("${words[@]}" 'BEGIN { srand(42); printf "%d\n", rand() * 1000000 }')
     b=$("${words[@]}" 'BEGIN { srand(42); printf "%d\n", rand() * 1000000 }')
-    [ "$a" = "$b" ]
+    info=
+    flavor=$(lab_awk_flavor "${words[@]}")
+    if [ "$flavor" = mawk ]; then
+      info=$("${words[@]}" -W version 2>&1 </dev/null) || true
+    fi
+    case $info in
+      # A mawk that draws from arc4random takes no seed: srand(42) is recorded and ignored, so two
+      # clients differ (Ubuntu 24.04's 20240123; opt-in from 20240716, Debian #1075717).
+      *"random-funcs:"*arc4random*) [ "$a" != "$b" ] ;;
+      *) [ "$a" = "$b" ] ;;
+    esac
   done
 }
 
@@ -238,4 +249,18 @@ probe() {
     dash | zsh | zsh-sh | busybox | posh | mksh) [ "$status" -ne 0 ] ;;
     *) false ;;
   esac
+}
+
+@test "the jitter seed stays inside 0..2147483647 for a large PID, even in a shell with 32-bit arithmetic" {
+  # 50000 * 7919 on top of today's epoch second passes 2^31 - 1: mksh, whose arithmetic is 32-bit,
+  # wrapped that sum negative when the shell did it, and Debian's arm64 mawk then drew one value.
+  # shellcheck disable=SC2016 # the code belongs to the shell under test
+  run_lab_c 'WAIT_FOR_LIB=1; . "$1"; wait_for_seed 1 50000; wait_for_seed 40 4194304' sh "$LAB/wait-for.sh"
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 2 ]
+  for seed in "${lines[@]}"; do
+    [[ $seed =~ ^[0-9]+$ ]]
+    [ "$seed" -le 2147483647 ]
+  done
+  [ "${lines[0]}" != "${lines[1]}" ]
 }

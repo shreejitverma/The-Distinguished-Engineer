@@ -5,6 +5,7 @@
 # The final call takes its argument from "$1" instead of "$0".
 
 _cloudsdk_which() {
+  # shellcheck disable=SC2230 # reproduce the shipped launcher lookup and fallback
   which "$1" 2>/dev/null || command -v "$1" 2>/dev/null
 }
 
@@ -36,6 +37,7 @@ _cloudsdk_root_dir() {
     done
     case $_cloudsdk_dir in
       1) break ;;
+      *) ;;
     esac
     if [ -d "${_cloudsdk_path}" ]; then
       break

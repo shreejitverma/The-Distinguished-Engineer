@@ -206,6 +206,7 @@ Three more rules from the same section decide how the cleanup is written:
   The fix for a long child is `child & wait "$!"`, then kill the child in the handler; zsh 5.9 does not always return early from `wait` for a trapped signal, and an interrupted `wait` in ksh93 returns 1, not a status above 128 (both measured in the shell matrix), so test that path in every shell you ship to.
 
 The lab's `fatal` function is the pattern: run `cleanup`, reset the `EXIT` and signal traps, then `kill -s "$1" "$$"` so the parent sees a death by signal and not an exit status that only looks like one ([[Cleanup-Traps-and-Re-Raising-Signals]] has the measurements).
+The `exit "$2"` after the `kill` (129 for `HUP`, 143 for `TERM`) is the fallback when the self-kill does not terminate immediately (such as PID 1, or zsh at top level while the signal stays blocked during its trap); when `HUP` arrives inside a shell function (`point`), `trap - HUP` in zsh reinstalls zsh's own `zhandler` rather than `SIG_DFL`, and as the trap unwinds the function `SIGHUP` is unblocked and `zhandler` calls `zexit(SIGHUP, ZEXIT_SIGNAL)`, exiting with status 1 in both native zsh and `zsh --emulate sh` (zsh 5.9 in both matrix images and zsh 5.9.2 on the macOS host, 2026-12).
 Implementation notes, because interviewers ask "what does the shell actually do": bash saves the exit value in `trap_saved_exit_value`, runs the `EXIT` trap only if it is set, not ignored, and not already in progress, and marks it in progress before executing it (bash-5.3 trap.c, `run_exit_trap`); dash sets `trap[0]` to null before it evaluates the string, so the action is not run a second time by a nested exit (dash src/trap.c, `exitshell`).
 `cleanup` is idempotent (it clears each variable after use) because the signal path and the `EXIT` path can both reach it.
 There is a window between `mktemp` creating the directory and the assignment to `stage`, and between `mkdir` and `have_lock=1`, in which a signal leaks the object; the sweep under the next lock is what makes that harmless.
@@ -249,28 +250,28 @@ Lab tests 5 and 6 cover the count and the "name sorts first" case, where an unpr
 | `getopts` return | 0 option found, 1 end of options, greater than 1 error | POSIX.1-2024 XCU `getopts` |
 | `mktemp` name space, six `X` | 56800235584 (62 to the sixth) | FreeBSD `mktemp(1)`, as of 2026-11 |
 | `mktemp` minimum template | 3 consecutive `X`; default `tmp.XXXXXXXXXX` | GNU `mktemp(1)`, as of 2026-11 |
-| Statuses seen by the test harness | 129 after `SIGHUP`, 143 after `SIGTERM`, 137 after `SIGKILL` | lab tests 16 and 17, dash on macOS 27.3.0, 2026-11-28 |
-| Lab size | `snapshot.sh` 287 lines, 23 bats tests, 5 injection points | `wc -l` and `bats --tap` on the lab, 2026-11-28 |
+| Statuses seen by the test harness | 129 after `SIGHUP` (1 in zsh when unwinding a function), 143 after `SIGTERM`, 137 after `SIGKILL` | lab tests 16 and 17, dash and zsh on macOS 27.3.0 and in the matrix images, 2026-12 |
+| Lab size | `snapshot.sh` 295 lines, 23 bats tests, 5 injection points | `wc -l` and `bats --tap` on the lab, 2026-12 |
 | GitLab restore after the 2017 incident | "over 18 hours"; about 300 GB removed from the primary | GitLab postmortem, 2017-02-10 |
 
 ## Portability
 
-The lab asserts one behavior for every family and has no `case $(lab_shell_family)` arm; the rows below record what the matrix must show and the divergences that were measured in the shell matrix for the constructs this design uses.
-The suite has run only under dash on macOS 27.3.0 (23 of 23 passing on 2026-11-28), and the script alone has run once under zsh 5.9.2 on the same host (2026-11-29); every other cell is a specification, a cited source, or the matrix result still to be read.
+The lab asserts one behavior for every family except for zsh's `SIGHUP` exit status when unwinding a function in test 16; the rows below record the constructs this design uses and the divergences measured across macOS and both Linux matrix images.
+The suite passed 23 of 23 tests under dash and zsh on macOS 27.3.0 and across every shell of the Debian and Alpine matrix images in 2026-12.
 
 | Shell | Constructs this design relies on | Evidence |
 | --- | --- | --- |
 | POSIX sh | `getopts`, `trap` on `EXIT`, `HUP`, `TERM`, `kill -s NAME pid`, `mkdir`, `cp -R`, `rename()` through `mv` | POSIX.1-2024 XCU `getopts`, 2.15 `trap`, `kill`, `mkdir`, `cp` |
-| macOS bash 3.2 | runs the script as `sh` in POSIX mode; can print a `Terminated` job notice when a script kills its own background job, so wrap such cleanup in `{ ...; } 2>/dev/null` | shell matrix; lab suite pending |
+| macOS bash 3.2 | runs the script as `sh` in POSIX mode; can print a `Terminated` job notice when a script kills its own background job, so wrap such cleanup in `{ ...; } 2>/dev/null` | shell matrix |
 | bash 5.x | `EXIT` trap handling in `run_exit_trap`; `sh -c 'a; b'` execs the last command from 5.1 on | bash-5.3 trap.c; shell matrix |
-| zsh native | no field splitting of unquoted expansions; the script switches to `emulate -R sh` first | shell matrix (splitting); the guard: one run of `zsh snapshot.sh`, zsh 5.9.2 on macOS, 2026-11-29 (lab suite pending) |
+| zsh native | no field splitting of unquoted expansions; the script switches to `emulate -R sh` first | shell matrix (splitting); lab suite on macOS and in the matrix images |
 | zsh `--emulate sh` | splits like sh; `wait` may not return early for a trapped signal | shell matrix |
-| dash | the lab ran all 23 tests here; no `$'...'` (the script avoids it); `exitshell` clears `trap[0]` before running it | lab run 2026-11-28; dash src/trap.c |
+| dash | the lab ran all 23 tests here; no `$'...'` (the script avoids it); `exitshell` clears `trap[0]` before running it | lab run 2026-11-28 and matrix images; dash src/trap.c |
 | ksh93 | death by signal is status 256+N to a parent shell, so test through the harness, which sees 128+N from the kernel; an interrupted `wait` returns 1, not a status above 128 | shell matrix; lab tests 16 and 17 assert the harness view |
 | mksh | no `disown`; a kill between `fork` and `exec` is swallowed, so a lab that kills a child must wait until it has exec'd; Alpine's `cat` is a builtin, so name `/bin/cat` | shell matrix |
 | yash | `<(cmd)` is process redirection, not substitution (the script does not use it); death by signal is status 384+N to a parent shell | shell matrix |
-| posh | no `alias`; aborts on an empty `"$@"` under `set -u`; inherits `IFS` from the environment (the script avoids `"$@"` under `set -u` and never splits unquoted) | shell matrix |
-| BusyBox ash | needs `mktemp`, `mv -T`, and `readlink` in the same BusyBox build; `mv -T` renames onto a link to a directory | measured in the shell matrix (Alpine), as recorded in [[Idempotent-Scripts]]; lab suite pending |
+| posh | no `alias`; aborts on an empty `"$@"` under `set -u`; inherits `IFS` from the environment; `getopts` with a leading `:` still sets `opt` to `?` on a missing option-argument (the script checks `OPTARG` for `k` and `i`, avoids `"$@"` under `set -u`, and never splits unquoted) | shell matrix |
+| BusyBox ash | needs `mktemp`, `mv -T`, and `readlink` in the same BusyBox build; `mv -T` renames onto a link to a directory | measured in the shell matrix (Alpine), as recorded in [[Idempotent-Scripts]] |
 
 | Utility | POSIX.1-2024 | GNU | BSD and macOS | BusyBox | uutils |
 | --- | --- | --- | --- | --- | --- |
@@ -319,12 +320,12 @@ fatal() {
   trap - EXIT
   trap - "$1"
   kill -s "$1" "$$"
-  exit 1
+  exit "$2"
 }
 
 trap cleanup EXIT
-trap 'fatal HUP' HUP
-trap 'fatal TERM' TERM
+trap 'fatal HUP 129' HUP
+trap 'fatal TERM 143' TERM
 ```
 
 The commit sequence (excerpt of the staging branch, unrelated lines omitted):

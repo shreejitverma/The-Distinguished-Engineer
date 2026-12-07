@@ -29,7 +29,7 @@ Part of [History and Primary Sources](README.md) in [Shell and Unix Engineering]
 ## TL;DR
 
 - Mechanism: the shell parses a line into a tree on a private stack, expands each word in a fixed order (parameters, command substitution, blank splitting, file name generation), then `fork`s and `execve`s; substituted text is never rescanned (Bourne 1978, section VII).
-- Rule: if a construct appears in the 1978 paper (`if`, `case`, `for`, `while`, `<<`, `trap`, `${v-w}`, `$?`, `"$@"`), the lab's 28-line transcript of such constructs is identical in the six shells run here, and the lab test expects the same output from the other shells but has not been run on them.
+- Rule: if a construct appears in the 1978 paper (`if`, `case`, `for`, `while`, `<<`, `trap`, `${v-w}`, `$?`, `"$@"`), the lab's 28-line transcript of such constructs is identical across every shell in the matrix except posh 0.14.1, which rejects the 1978 `trap 0` reset form (`trap: no signals specified`) despite POSIX.1-2024 XCU `trap`.
 - Trap: V7 semantics that POSIX later reversed are easy to carry in from old scripts: `"$@"` with no arguments, pipeline status, `set -e` inside conditions, `cd` failure aborting the script, status 1 for "not found", and 7-bit text.
 - Portability: what differs today is at the edges, not the language: the status of a signal death (137, 265 or 393 for `SIGKILL`), which interpreter runs a file with no `#!` line, and whether a background job reads `/dev/null` (zsh does not).
 - When not to use it: anything needing arrays, arithmetic, local variables, structured data or string operations; the paper itself says the shell offers no string processing "other than concatenation and pattern matching".
@@ -224,7 +224,7 @@ POSIX.1-2024 XCU 2.9.2 now defines the status of a pipeline without `pipefail` a
 Signals use the pre-reliable `signal()` model.
 `fault()` re-arms itself with `signal(sig,fault)`; apart from signal 11 (grow the arena) and the alarm (end a shell that timed out waiting for input), it sets `trapnote` and `trapflg[sig]` and does nothing else; the interpreter polls `sigchk()` and `chktrap()` between commands and after children return, so a trap never interrupts a running foreground command (V7 `fault.c`).
 `trap` accepts a number first to reset (`IF (clear=digit(*a1))==0 THEN ++com`), and the table has `MAXTRAP` of 17 entries, signals 0 to 16, where signal 0 is the shell's own exit and is run by `done()` (V7 `xec.c`, `error.c`).
-POSIX.1-2024 keeps this: if `-p` is not given and "the first operand is an unsigned decimal integer, the shell shall treat all operands as conditions, and shall reset each condition to the default value" (XCU 2.15, `trap`), and the lab asserts `trap 0` clears an EXIT trap.
+POSIX.1-2024 keeps this: if `-p` is not given and "the first operand is an unsigned decimal integer, the shell shall treat all operands as conditions, and shall reset each condition to the default value" (XCU 2.15, `trap`), and the lab asserts `trap 0` clears an EXIT trap (posh 0.14.1 is the lone exception in the matrix, rejecting `trap 0` with `trap: no signals specified` and requiring `trap - 0`).
 The paper's advice survives unchanged: the trap action must end with `exit` or "the shell would resume executing the procedure at the place where it was interrupted" (section VIII); see [[Traps-and-EXIT]].
 
 ### Variables, environment and read
@@ -305,7 +305,7 @@ The dash arm of the `ENOEXEC` test discriminates only where `/bin/sh` is not das
 | ksh93 | yes with 93u+ 2012 (lab, here); 93u+m not run | 265 (lab here for 93u+; shell matrix) | itself on 93u+ 2012 (observed here) | `/dev/null` (lab, here) |
 | mksh | not run | 137 (lab asserts; shell matrix: 128+N) | not asserted | `/dev/null` (lab asserts, not run) |
 | yash | not run | 393 (lab asserts; shell matrix: 384+N) | not asserted | `/dev/null` (lab asserts, not run) |
-| posh | not run | 137 (lab asserts; shell matrix: 128+N) | not asserted | `/dev/null` (lab asserts, not run) |
+| posh | 27 of 28 lines match; `trap 0` fails with `trap: no signals specified` (lab, Debian 13) | 137 (lab, Debian 13) | not asserted | `/dev/null` (lab, Debian 13) |
 | BusyBox ash | not run | 137 (lab asserts; shell matrix: 128+N) | not asserted | `/dev/null` (lab asserts, not run) |
 
 Utilities used by the lab (`grep -c ''`, `sed -n 1p`, `cat`, `awk` to build input) are POSIX and are not asserted to differ among GNU, BSD and macOS, BusyBox and uutils versions; the lab avoids `wc` because the macOS `wc` pads its counts with spaces (observed here: `bg=       0`).
@@ -406,7 +406,7 @@ IFS=: "$*" 1 args: <>
 # signal death, in an implementation-defined way; XCU 2.9.2: a pipeline without pipefail has the
 # status of its last command.
 # The stderr of every probe goes to /dev/null so shell diagnostics ("Killed", "not found") do not mix in.
-# shellcheck disable=SC2016 # in the killed mode, $$ must expand in the child shell, not here
+# shellcheck disable=SC2016,SC2312 # killed passes literal $$ to child sh; pipe tests masked upstream failure
 case $1 in
 exit3) sh -c 'exit 3' 2>/dev/null ;;
 notfound) /nonexistent-dir/no-such-command 2>/dev/null ;;

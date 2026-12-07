@@ -11,7 +11,8 @@ case ${1-} in
     printf 'stdin=%s stdout=%s stderr=%s\n' "$in" "$out" "$err"
     ;;
   cwd-env)
-    printf 'cwd=%s AGENT_X=%s\n' "$(pwd -P)" "${AGENT_X-unset}"
+    here=$(pwd -P) || exit 1
+    printf 'cwd=%s AGENT_X=%s\n' "$here" "${AGENT_X-unset}"
     ;;
   *)
     echo "usage: agent-probe.sh tty|cwd-env" >&2

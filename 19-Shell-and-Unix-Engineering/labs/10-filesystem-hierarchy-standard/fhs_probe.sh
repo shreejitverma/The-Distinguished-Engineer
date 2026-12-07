@@ -52,19 +52,29 @@ posix_files() {
   printf 'tty=%s\n' "$k_tty"
 }
 
+# same_file A B: compare device and inode after resolving symlinks (POSIX.1-2024 test -ef);
+# where the shell's built-in [ predates -ef (posh 0.14.1), delegate to external [.
+same_file() {
+  if [ . -ef . ] 2>/dev/null; then
+    [ "$1" -ef "$2" ]
+  else
+    env [ "$1" -ef "$2" ]
+  fi
+}
+
 layout() {
   # -ef compares device and inode after resolving symlinks (POSIX.1-2024 test, Austin Group Defect 375).
-  if [ /bin -ef /usr/bin ]; then bin='merged'; else bin='split'; fi
+  if same_file /bin /usr/bin; then bin='merged'; else bin='split'; fi
   if [ ! -e /usr/bin/sh ]; then
     ush=absent
-  elif [ /bin/sh -ef /usr/bin/sh ]; then
+  elif same_file /bin/sh /usr/bin/sh; then
     ush=same
   else
     ush=different
   fi
   if [ ! -e /run ]; then
     vr=no-run
-  elif [ /var/run -ef /run ]; then
+  elif same_file /var/run /run; then
     vr=same
   else
     vr=separate
@@ -106,10 +116,12 @@ fallback_path() {
     /*) ;;
     *) die 'fallback-path needs an absolute shell path (env -i leaves no PATH to search)' ;;
   esac
+  # command -p prints without altering PATH, so yash (which looks up regular built-ins in PATH)
+  # can still report its untouched fallback PATH and test command -v ls against it.
   # shellcheck disable=SC2016 # the expansions belong to the shell started with env -i
   /usr/bin/env -i "$@" -c '
-    printf "path=%s\n" "${PATH-<unset>}"
-    if command -v ls >/dev/null 2>&1; then echo search=found; else echo search=notfound; fi'
+    command -p printf "path=%s\n" "${PATH-<unset>}"
+    if command -v ls >/dev/null 2>&1; then command -p echo search=found; else command -p echo search=notfound; fi'
 }
 
 # abs_or SETTING DEFAULT: XDG rule - an unset, empty, or relative setting is ignored.

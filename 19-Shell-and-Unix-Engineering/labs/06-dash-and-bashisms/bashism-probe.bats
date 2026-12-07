@@ -1,70 +1,77 @@
 #!/usr/bin/env bats
 # What dash does with each bashism, measured against what bash and the other shells do.
 # The probe script evaluates one construct per process, so a rejected construct cannot hide the others.
-# Families I could run while writing this lab (dash 0.5.12 and 0.5.13.5, bash 3.2 and 5.3, zsh native
-# and as sh, ksh93u+ 2012) are pinned exactly; yash, BusyBox ash, posh and mksh are checked against
-# the union of the pinned outcomes until the matrix pins them.
+# Every family in the shell matrix is pinned in pin_table: dash 0.5.12 (upstream and Debian) and
+# 0.5.13.5, bash 3.2 to 5.3, zsh native and as sh, ksh93u+ 2012 and ksh93u+m 1.0.10, BusyBox ash 1.37,
+# yash 2.58.1, mksh R59 and posh 0.14.1. Two cells depend on the system rather than the shell, and
+# check_feature computes them: a shell with no [[ keyword runs an external [[ when PATH has one, and
+# mksh and posh have no printf builtin, so printf %q is whatever the printf on PATH does.
 
 setup() {
   load ../lib/lab
   PROBE="$BATS_TEST_DIRNAME/bashism-probe.sh"
 }
 
-# pin_table: one row per feature; columns are the shells pinned so far.
-# REJECT means empty stdout and a non-zero status; "~" stands for a newline; "||" separates alternatives.
+# pin_table: one row per feature; columns are the shell families.
+# REJECT means empty stdout and a non-zero status; "~" stands for a newline; "||" separates alternatives;
+# EXTPRINTF means "result=" followed by what the external printf prints for %q.
 pin_table() {
   cat <<'TABLE'
-feature;dash12;dash12deb;dash13;bash;zsh;zsh-sh;ksh93
-dbracket;REJECT;REJECT;REJECT;result=match;result=match;result=match;result=match
-subst;REJECT;REJECT;REJECT;result=bANana;result=bANana;result=bANana;result=bANana
-substr;REJECT;REJECT;REJECT;result=ana;result=ana;result=ana;result=ana
-upper;REJECT;REJECT;REJECT;result=BANANA;REJECT;REJECT;REJECT
-array;REJECT;REJECT;REJECT;result=y;result=x;result=y;result=y
-dollar-sq;result=5;result=5;result=3;result=3;result=3;result=3;result=3
-brace;result={a,b};result={a,b};result={a,b};result=a b;result=a b;result={a,b};result=a b
-procsub;REJECT;REJECT;REJECT;result=hi;result=hi;result=hi;result=hi
-herestring;REJECT;REJECT;REJECT;result=hi;result=hi;result=hi;result=hi
-amp-redir;out~result=;out~result=;out~result=;result=out;result=out;result=out;out~result=
-source;result=;result=;result=;result=1;result=1;result=1;result=1
-function-kw;REJECT;REJECT;REJECT;result=fn;result=fn;result=fn;result=fn
-pipefail;REJECT;result=1;result=1;result=1;result=1;result=1;result=1
-echo-e;result=6;result=6;result=6;result=3||result=6;result=3;result=3;result=3
-arith-incr;REJECT;REJECT;REJECT;result=1 2;result=1 2;result=1 2;result=1 2
-arith-pow;REJECT;REJECT;REJECT;result=8;result=8;result=8;result=8
-test-eqeq;REJECT;REJECT;REJECT;result=eq;REJECT;result=eq;result=eq
-random;result=;result=;result=;result=set;result=set;result=set;result=set
-pipestatus;result=;result=;result=;result=set;result=;result=;result=
-indirect;REJECT;REJECT;REJECT;result=val;REJECT;REJECT;result=n
-fd10;result=hi 10;result=hi 10;result=hi 10;result=hi;result=hi 10;result=hi 10;result=hi 10
-type-t;result=-t: not found~cd is a shell builtin;result=-t: not found~cd is a shell builtin;result=;result=builtin;result=;result=;result=
-let;result=;result=;result=;result=3;result=3;result=3;result=3
-local-list;12~result=unset;12~result=unset;12~result=unset;12~result=unset;12~result=unset;12~result=unset;~result=unset
-nt-missing;result=false;result=true;result=true;result=true;result=false;result=false;result=true
-caret;result=literal;result=literal;result=negates;result=negates;result=negates;result=negates;result=negates
-printf-q;result=;result=;result=;result=a\ b;result=a\ b;result=a\ b;result='a b'
+feature;dash12;dash12deb;dash13;bash;zsh;zsh-sh;ksh93;ksh93m;busybox;yash;mksh;posh
+dbracket;REJECT;REJECT;REJECT;result=match;result=match;result=match;result=match;result=match;result=match;result=match;result=match;REJECT
+subst;REJECT;REJECT;REJECT;result=bANana;result=bANana;result=bANana;result=bANana;result=bANana;result=bANana;result=bANana;result=bANana;REJECT
+substr;REJECT;REJECT;REJECT;result=ana;result=ana;result=ana;result=ana;result=ana;result=ana;REJECT;result=ana;REJECT
+upper;REJECT;REJECT;REJECT;result=BANANA;REJECT;REJECT;REJECT;REJECT;REJECT;REJECT;REJECT;REJECT
+array;REJECT;REJECT;REJECT;result=y;result=x;result=y;result=y;result=y;REJECT;result=x;result=y;REJECT
+dollar-sq;result=5;result=5;result=3;result=3;result=3;result=3;result=3;result=3;result=3;result=3;result=3;result=5
+brace;result={a,b};result={a,b};result={a,b};result=a b;result=a b;result={a,b};result=a b;result=a b;result={a,b};result={a,b};result=a b;result={a,b}
+procsub;REJECT;REJECT;REJECT;result=hi;result=hi;result=hi;result=hi;result=hi;result=hi;result=hi;REJECT;REJECT
+herestring;REJECT;REJECT;REJECT;result=hi;result=hi;result=hi;result=hi;result=hi;REJECT;result=hi;result=hi;REJECT
+amp-redir;out~result=;out~result=;out~result=;result=out;result=out;result=out;out~result=;result=out;result=out;out~result=;result=out;out~result=
+source;result=;result=;result=;result=1;result=1;result=1;result=1;result=1;result=1;result=;result=1;result=
+function-kw;REJECT;REJECT;REJECT;result=fn;result=fn;result=fn;result=fn;result=fn;result=fn;result=fn;result=fn;REJECT
+pipefail;REJECT;result=1;result=1;result=1;result=1;result=1;result=1;result=1;result=1;result=1;result=1;REJECT
+echo-e;result=6;result=6;result=6;result=3||result=6;result=3;result=3;result=3;result=3;result=3;result=6;result=3;result=6
+arith-incr;REJECT;REJECT;REJECT;result=1 2;result=1 2;result=1 2;result=1 2;result=1 2;result=1 2;result=1 2;result=1 2;result=1 2
+arith-pow;REJECT;REJECT;REJECT;result=8;result=8;result=8;result=8;result=8;result=8;REJECT;REJECT;REJECT
+test-eqeq;REJECT;REJECT;REJECT;result=eq;REJECT;result=eq;result=eq;result=eq;result=eq;result=eq;result=eq;REJECT
+random;result=;result=;result=;result=set;result=set;result=set;result=set;result=set;result=set;result=set;result=set;result=
+pipestatus;result=;result=;result=;result=set;result=;result=;result=;result=;result=;result=;result=set;result=
+indirect;REJECT;REJECT;REJECT;result=val;REJECT;REJECT;result=n;result=n;REJECT;REJECT;result=n;REJECT
+fd10;result=hi 10;result=hi 10;result=hi 10;result=hi;result=hi 10;result=hi 10;result=hi 10;result=hi 10;result=hi;result=hi;result=hi 10;result=hi 10
+type-t;result=-t: not found~cd is a shell builtin;result=-t: not found~cd is a shell builtin;result=;result=builtin;result=;result=;result=;result=builtin;result=cd;result=;result=;result=
+let;result=;result=;result=;result=3;result=3;result=3;result=3;result=3;result=3;result=;result=3;result=
+local-list;12~result=unset;12~result=unset;12~result=unset;12~result=unset;12~result=unset;12~result=unset;~result=unset;~result=unset;12~result=unset;12~result=unset;12~result=unset;12~result=unset
+nt-missing;result=false;result=true;result=true;result=true;result=false;result=false;result=true;result=true;result=false;result=true;result=true;result=false
+caret;result=literal;result=literal;result=negates;result=negates;result=negates;result=negates;result=negates;result=negates;result=negates;result=negates;result=literal;result=literal
+printf-q;result=;result=;result=;result=a\ b;result=a\ b;result=a\ b;result='a b';result='a b';result=;result=;EXTPRINTF;EXTPRINTF
 TABLE
 }
 
-# pin_column: print which column of pin_table describes the shell under test, or "unpinned".
-# dash 0.5.13 is told apart from the 0.5.12 family by $'...', which no 0.5.12 build parses; inside the
-# 0.5.12 family, Debian's package (0.5.12-7 and later) is told apart from upstream by set -o pipefail.
+# pin_column: print which column of pin_table describes the shell under test.
+# dash lineage and pipefail support come from lab_dash_lineage and lab_dash_pipefail in labs/lib/lab.bash.
+# ksh93u+m is told apart from ksh93u+ 2012 by its version string.
 pin_column() {
+  local pf
   case $(lab_shell_family) in
     dash)
-      # shellcheck disable=SC2016 # the expansion belongs to the shell under test
-      run_lab_c "x=\$'a\\tb'; echo \"\${#x}\""
-      if [ "$status" -eq 0 ] && [ "$output" = 3 ]; then
-        echo dash13
-      else
-        run_lab_c 'set -o pipefail'
-        if [ "$status" -eq 0 ]; then echo dash12deb; else echo dash12; fi
-      fi
+      case $(lab_dash_lineage) in
+        upstream-new) echo dash13 ;;
+        debian-patch)
+          pf=$(lab_dash_pipefail) || return 1
+          if [ "$pf" = yes ]; then echo dash12deb; else echo dash12; fi
+          ;;
+        upstream-old) echo dash12 ;;
+        *) return 1 ;;
+      esac
       ;;
-    bash) echo bash ;;
-    zsh) echo zsh ;;
-    zsh-sh) echo zsh-sh ;;
-    ksh93) echo ksh93 ;;
-    yash | busybox | posh | mksh) echo unpinned ;;
+    ksh93)
+      case $(lab_shell_version) in
+        *93u+m*) echo ksh93m ;;
+        *) echo ksh93 ;;
+      esac
+      ;;
+    bash | zsh | zsh-sh | busybox | yash | mksh | posh) lab_shell_family ;;
     *) false ;;
   esac
 }
@@ -77,16 +84,6 @@ pin_value() {
     NR == 1 { for (i = 1; i <= NF; i++) if ($i == c) col = i; next }
     $1 == f { print $col }' <<<"$table")
   printf '%s' "${cell//\~/$'\n'}"
-}
-
-# all_values FEATURE: every distinct non-REJECT outcome pinned for FEATURE, separated by "||".
-all_values() {
-  local f=$1 col list=
-  for col in dash12 dash12deb dash13 bash zsh zsh-sh ksh93; do
-    v=$(pin_value "$f" "$col")
-    [ "$v" = REJECT ] || list=$list${list:+||}$v
-  done
-  printf '%s' "$list"
 }
 
 # matches_any OUTPUT ALTERNATIVES: succeed when OUTPUT equals one "||" separated alternative.
@@ -104,21 +101,14 @@ matches_any() {
 
 # check_feature FEATURE: run the probe and compare with the pinned outcome for this shell.
 check_feature() {
-  local feature=$1 col want family allowed
+  local feature=$1 col want family ext
   col=$(pin_column)
   family=$(lab_shell_family)
   run_lab "$PROBE" "$feature" "$BATS_TEST_TMPDIR"
-  if [ "$col" = unpinned ]; then
-    # Not pinned yet: the shell must either reject cleanly or reproduce an outcome seen elsewhere.
-    if [ -n "$output" ]; then
-      allowed=$(all_values "$feature")
-      matches_any "$output" "$allowed" || {
-        echo "feature $feature: unexpected output <$output>" >&2
-        return 1
-      }
-    fi
-    return 0
-  fi
+  [ -n "$col" ] || {
+    echo "feature $feature: no pinned column for family $family" >&2
+    return 1
+  }
   want=$(pin_value "$feature" "$col")
   if [ "$family" = bash ]; then
     # bash 3.2 predates case modification and, in POSIX mode, process substitution.
@@ -129,6 +119,22 @@ check_feature() {
         ;;
       *) ;;
     esac
+  fi
+  # A shell without the [[ keyword looks [[ up on PATH like any command. Alpine's BusyBox installs a
+  # [[ applet in /usr/bin, which does pattern matching for ==, so there dash "accepts" [[ silently.
+  if [ "$feature" = dbracket ] && [ "$want" = REJECT ] && ext=$(type -P '[['); then
+    case $(readlink "$ext") in
+      *busybox) want=result=match ;;
+      *)
+        echo "feature $feature: unexpected external [[ at $ext" >&2
+        return 1
+        ;;
+    esac
+  fi
+  if [ "$want" = EXTPRINTF ]; then
+    # BusyBox printf rejects %q (status 1, no output); GNU coreutils printf quotes the argument.
+    ext=$(env printf %q 'a b' 2>/dev/null) || ext=
+    want="result=$ext"
   fi
   if [ "$want" = REJECT ]; then
     [ "$status" -ne 0 ] || {
@@ -242,23 +248,25 @@ echo "$LINENO"'
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     dash)
-      # Debian configures its dash with --disable-lineno, so $LINENO expands empty there.
-      if [ "$(pin_column)" = dash12deb ]; then [ -z "$output" ]; else [ "$output" = 2 ]; fi
+      # Debian's packaging configures dash with --disable-lineno, so $LINENO expands empty in every
+      # Debian-packaged dash, including Ubuntu 24.04's 0.5.12-6ubuntu5, which predates the pipefail
+      # backport and so falls in the dash12 column: the packaging lineage decides, not the column.
+      lineage=$(lab_dash_lineage)
+      if [ "$lineage" = debian-patch ]; then [ -z "$output" ]; else [ "$output" = 2 ]; fi
       ;;
-    zsh | zsh-sh | ksh93) [ "$output" = 2 ] ;;
+    zsh | zsh-sh | ksh93 | yash) [ "$output" = 2 ] ;;
     bash)
-      # bash 3.2 numbers the lines of a -c string from 0; bash 5 starts at 1.
+      # bash 3.2 and 4.4 number the lines of a -c string from 0; bash 5.1 and later start at 1.
+      # (Measured on 3.2.57, 4.4.23, 5.1.16, 5.2.37 and 5.3; 5.0 is not in the matrix.)
       case $(lab_shell_version) in
-        3.*) [ "$output" = 1 ] ;;
+        [34].*) [ "$output" = 1 ] ;;
         *) [ "$output" = 2 ] ;;
       esac
       ;;
-    yash | busybox | posh | mksh)
-      case $output in
-        *[!0-9]* | '') false ;;
-        *) ;;
-      esac
-      ;;
+    # BusyBox ash also numbers a -c string from 0.
+    busybox) [ "$output" = 1 ] ;;
+    # In mksh and posh (pdksh descendants) LINENO stays 0 on every line of a -c string.
+    mksh | posh) [ "$output" = 0 ] ;;
     *) false ;;
   esac
 }

@@ -242,7 +242,15 @@ publish() {
   for sig in TERM HUP; do
     case $sig in
       TERM) want=143 ;;
-      HUP) want=129 ;;
+      HUP)
+        case $(lab_shell_family) in
+          # In zsh, `trap - HUP` restores zsh's zhandler rather than SIG_DFL; as the trap returns
+          # into point(), SIGHUP is unblocked and zhandler calls zexit(SIGHUP, ZEXIT_SIGNAL) -> 1.
+          zsh | zsh-sh) want=1 ;;
+          bash | dash | ksh93 | mksh | yash | posh | busybox) want=129 ;;
+          *) false ;;
+        esac
+        ;;
       *) false ;;
     esac
     SNAPSHOT_AT=copied SNAPSHOT_SIG=$sig run_split -i r2 "$SRC" "$DEST"

@@ -64,6 +64,13 @@ def spin(n: int) -> int:
     return acc
 
 
+def timed_spin(n: int) -> tuple[int, float]:
+    """`spin` plus the CPU seconds the calling thread spent on it, for work run in a pool."""
+    start = time.thread_time()
+    acc = spin(n)
+    return acc, time.thread_time() - start
+
+
 def make_payload(records: int, *, fields: int = 8) -> bytes:
     """Deterministic JSON array of flat records, the request body of the digest endpoint."""
     rows = [
@@ -174,18 +181,54 @@ def run_in_threads(fn: Callable[[], object], workers: int) -> ParallelRun:
     return run
 
 
-def best_of(measure: Callable[[], float], *, at_least: float, attempts: int = 5) -> float:
-    """Largest of up to `attempts` measurements, stopping once one reaches `at_least`.
+def usable_cpus() -> int:
+    """CPUs this process may run on: its affinity mask from 3.13, the machine's count before."""
+    count = os.process_cpu_count() if sys.version_info >= (3, 13) else os.cpu_count()
+    return count or 1
 
-    Other load on the host can only lower an observed parallelism or speedup, never raise it
-    above what the runtime allows, so a lower-bound claim is tested on the best attempt.
+
+@dataclass(frozen=True, slots=True)
+class Parallelism:
+    """Two measures of how many units of work ran at once, from interleaved rounds."""
+
+    speedup: float  # units x the fastest one-unit run / the fastest all-units run
+    cores: float  # the most CPU seconds per wall second any all-units run consumed
+
+    @property
+    def best(self) -> float:
+        """The larger measure: each one shows parallel execution where the other cannot."""
+        return max(self.speedup, self.cores)
+
+
+def measure_parallelism(
+    one: Callable[[], object], many: Callable[[], float], *, units: int, rounds: int = 20
+) -> Parallelism:
+    """Time `one` (a single unit) against `many` (`units` units at once, returning CPU seconds).
+
+    Each round times one `one` run and then one `many` run, so a burst of host load lands on
+    both sides, and `speedup` keeps each side's fastest round, which drops the rounds a burst
+    slowed; `cores` keeps the round in which the units' CPU time ran furthest ahead of the wall.
+    Neither reads above 1.0 for units that execute one at a time, apart from scheduler effects
+    on GIL handoffs that can lift `speedup` for pure-Python threads.
+    On a host other processes contend for they fail in different ways: `cores` falls with every
+    core another process takes, while `speedup` falls when the units land on slower or busier
+    cores than the single unit did, so a parallel runtime is shown by the larger of the two.
+    Use short units and many rounds: `many` is as slow as its slowest unit, so its fastest
+    round needs every unit on a fast, free core at once, which a loaded host offers in short
+    windows only.
     """
-    best = 0.0
-    for _ in range(attempts):
-        best = max(best, measure())
-        if best >= at_least:
-            break
-    return best
+    best_one = best_many = float("inf")
+    cores = 0.0
+    for _ in range(rounds):
+        start = time.perf_counter()
+        one()
+        best_one = min(best_one, time.perf_counter() - start)
+        start = time.perf_counter()
+        cpu_s = many()
+        wall_s = time.perf_counter() - start
+        best_many = min(best_many, wall_s)
+        cores = max(cores, cpu_s / wall_s)
+    return Parallelism(speedup=units * best_one / best_many, cores=cores)
 
 
 @dataclass(frozen=True, slots=True)

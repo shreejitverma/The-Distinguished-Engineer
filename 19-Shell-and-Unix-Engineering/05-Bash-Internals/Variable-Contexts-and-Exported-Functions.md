@@ -155,6 +155,10 @@ When the entry is a local of the current context, `makunbound` does not remove i
 The condition is `old_var->context == variable_context || (localvar_unset && old_var->context < variable_context)`.
 Without `localvar_unset`, an `unset x` in a callee therefore removes the caller's local entirely and the caller then sees the next binding down, usually the global; with `shopt -s localvar_unset` the caller's local is marked invisible instead and stays unset until the caller returns (`bashref.texi`, `localvar_unset`; `localvar_unset` became visible and documented in 5.0, 5.0 `CHANGES`).
 POSIX requires only that `unset` remove the variable and its attributes other than readonly (POSIX.1-2024 XCU 2.15, `unset`), so the three outcomes (bash reveals the global; dash and zsh leave the caller's local unset; a ksh93 `function c` callee unsets the global and leaves the caller's `typeset` value alone, measured ad hoc on ksh93u+ 2012 as `f-after=floc global=UNSET`) are all conforming.
+The separate `unset-same` probe unsets and reassigns a variable from the function that declared it.
+mksh R59 and yash 2.58.1 print `in=2` and `out=2` because the new assignment creates a global.
+The other shells in the matrix print `in=2` and `out=UNSET`.
+
 
 ### Building the environment
 
@@ -306,7 +310,7 @@ f_leak() {
 }
 ```
 
-Output from the lab's own modes under bash 5.3.20 (the values the bats tests assert for the `bash` family):
+Output from the lab's own modes under bash 5.3.20 in its default mode:
 
 ```text
 $ bash scope_probe.sh dynamic
@@ -322,9 +326,17 @@ $ bash scope_probe.sh tempenv
 inside=temp after=orig
 $ bash scope_probe.sh special
 Q=UNSET
+$ sh scope_probe.sh special
+Q=1
 $ bash scope_probe.sh leak
 shell=UNSET child=global-exported
 ```
+
+On the macOS host, `sh` on PATH is Bash 5.3.15 and `/bin/sh` is Apple Bash 3.2.57.
+Both enter POSIX mode when invoked as `sh` and print `Q=1`.
+For `tempenv`, Apple Bash 3.2.57 in this mode prints `inside=temp after=inner`.
+Nix Bash 5.3.15 prints `inside=temp after=orig`.
+The function-name import probe uses default mode for the exporter so Bash can define the name before testing whether the child imports it.
 
 The same script under dash 0.5.13.5 prints `inner=outer`, `f-after=UNSET`, and `Q=1` for `bare-local`, `unset-callee`, and `special`, which is the difference between a context stack that deletes entries and an undo list that restores them.
 

@@ -180,7 +180,7 @@ class FilterChainIndex:
 
     def _add(self, chain: FilterChain) -> None:
         match = chain.match
-        names = []
+        names: list[str] = []
         for name in match.server_names:
             if "*" in name and not name.startswith("*."):
                 raise ConfigError('partial wildcards are not supported in "server_names"')
@@ -296,13 +296,13 @@ class Request:
     method: str
     host: str | None
     path: str
-    headers: dict[str, str] = field(default_factory=dict)
+    headers: dict[str, str] = field(default_factory=dict[str, str])
 
 
 @dataclass
 class Response:
     status: int
-    headers: dict[str, str] = field(default_factory=dict)
+    headers: dict[str, str] = field(default_factory=dict[str, str])
     body: str = ""
     flags: str = "-"
     details: str = ""
@@ -627,7 +627,7 @@ class HttpConnectionManager:
     clusters: dict[str, Cluster]
     shed_load: bool = False
     trusted_peer: bool = False
-    stats: dict[str, int] = field(default_factory=dict)
+    stats: dict[str, int] = field(default_factory=dict[str, int])
 
     def _bump(self, name: str) -> None:
         self.stats[name] = self.stats.get(name, 0) + 1

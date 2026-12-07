@@ -12,11 +12,14 @@
 #   kernel-inherit MODE       holder forks a child and exits; does the child still hold the lock?
 #   kernel-close-trap MODE    closing an unrelated descriptor for the lock file (runs lkc)
 #   kernel-unlink             remove a held flock lock file; can a second process lock the path?
-# Internal modes, started by the probe itself: holder LOCK SECONDS, worker DIR nolock|lock.
+# Internal modes, started by the probe itself: holder LOCK SECONDS [STOP], worker DIR nolock|lock.
 # Environment: TMPDIR (required, scratch directories go there), LK_SH (the shell to start
 # helper processes with, a command plus arguments; default sh), LKC (compiled lkc, kernel modes).
 # Helpers start as background simple commands, never through a function: a background function
 # runs in a forked subshell, so $! would name that subshell and kill -9 would miss the holder.
+# A helper that is killed takes its redirections from a brace group around it, not on the command:
+# yash 2.58.1 forks once more for a background simple command with redirections, so $! would name
+# that intermediate yash process and the holder would survive the kill.
 
 : "${TMPDIR:?TMPDIR must name a scratch directory}"
 LK_SH=${LK_SH:-sh}
@@ -52,6 +55,7 @@ mode=${1-}
 [ "$#" -gt 0 ] && shift
 case $mode in
   holder)
+    # Hold the lock for SECONDS, or until the file STOP exists when one is named.
     if [ "${LK_NAIVE-}" = 1 ]; then
       # The naive breaker: decide "stale", then remove whatever is there now.
       lk_break() {
@@ -64,7 +68,7 @@ case $mode in
     if lock_try "$1"; then
       echo holder=acquired
       i=0
-      while [ "$i" -lt "$2" ]; do
+      while [ "$i" -lt "$2" ] && { [ -z "${3-}" ] || [ ! -e "$3" ]; }; do
         sleep 1
         i=$((i + 1))
       done
@@ -142,8 +146,10 @@ case $mode in
     ;;
   stale-kill)
     scratch
-    # shellcheck disable=SC2086,SC2248 # LK_SH is a command plus arguments, split on purpose
-    $LK_SH "$0" holder "$d/lock" 30 >/dev/null 2>&1 &
+    {
+      # shellcheck disable=SC2086,SC2248 # LK_SH is a command plus arguments, split on purpose
+      $LK_SH "$0" holder "$d/lock" 30 &
+    } >/dev/null 2>&1
     hp=$!
     again 10 is_link "$d/lock" || exit 2
     {
@@ -156,8 +162,11 @@ case $mode in
     ;;
   live)
     scratch
-    # shellcheck disable=SC2086,SC2248 # LK_SH is a command plus arguments, split on purpose
-    $LK_SH "$0" holder "$d/lock" 4 >/dev/null 2>&1 &
+    # The holder keeps the lock until $d/stop exists, so every check below meets a live holder.
+    {
+      # shellcheck disable=SC2086,SC2248 # LK_SH is a command plus arguments, split on purpose
+      $LK_SH "$0" holder "$d/lock" 30 "$d/stop" &
+    } >/dev/null 2>&1
     hp=$!
     again 10 is_link "$d/lock" || exit 2
     lock_try "$d/lock"
@@ -167,6 +176,7 @@ case $mode in
     lock_release "$d/lock"
     r=$?
     if is_link "$d/lock"; then still=present; else still=absent; fi
+    : >"$d/stop"
     wait "$hp"
     if lock_try "$d/lock"; then after=acquired; else after=busy; fi
     echo "try=$t acquire_1s=$a release_foreign=$r lock=$still after_holder=$after"
@@ -212,7 +222,9 @@ case $mode in
     ;;
   kernel-kill)
     scratch
-    "$LKC" hold "$1" "$d/lock" /bin/sleep 30 >/dev/null 2>&1 &
+    {
+      "$LKC" hold "$1" "$d/lock" /bin/sleep 30 &
+    } >/dev/null 2>&1
     hp=$!
     if again 10 kernel_busy "$1" "$d/lock"; then held=busy; else held=free; fi
     {
@@ -235,7 +247,9 @@ case $mode in
     ;;
   kernel-unlink)
     scratch
-    "$LKC" hold flock "$d/lock" /bin/sleep 30 >/dev/null 2>&1 &
+    {
+      "$LKC" hold flock "$d/lock" /bin/sleep 30 &
+    } >/dev/null 2>&1
     hp=$!
     again 10 kernel_busy flock "$d/lock" || exit 2
     rm -f "$d/lock"

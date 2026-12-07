@@ -34,17 +34,30 @@ fi
 # The file-name suffix names the decompressor, as in the real macro (there it was xz).
 # shellcheck disable=SC2034 # gl_prefix is read by the eval below
 gl_prefix=$(echo "$gl_am_configmake" | sed 's/.*\.//')
+# Same four-byte swap as tr "\t \-_" " \t_\-", spelled so BusyBox tr does not treat "\-" as a range.
 # shellcheck disable=SC2034 # read by the eval below
-gl_path_map='tr "\t \-_" " \t_\-"'
-# sed "r\n" reads a file named \n that does not exist, so it prints its input: an obfuscated cat.
-# shellcheck disable=SC2016,SC2034 # the string is evaluated later, on purpose
-gl_config='sed "r\n" "$gl_am_configmake" | eval "$gl_path_map" | tail -c +15 | $gl_prefix -d 2>/dev/null'
-# shellcheck disable=SC2016 # evaluated later, on purpose
-gl_config_gt='eval "$gl_config"'
+gl_path_map='tr "\t \055\137" " \t\137\055"'
+
+# Decode the marked file to the stage-1 script on stdout.
+# sed "r\n" is an obfuscated cat: the r command names a file that does not exist.
+# The carrier is marker (14 bytes) + swapped gzip + one padding newline, so GNU sed does not
+# append a newline of its own. Drop the marker and that padding byte, then gzip -d.
+# GNU gzip 1.13 exits 1 ("unexpected end of file") if that extra byte is left on the stream,
+# after it has already written the correct script.
+decode_outer() {
+  swapped=$builddir/outer.swp
+  # shellcheck disable=SC2016 # gl_path_map is evaluated here, on purpose
+  sed "r\n" "$gl_am_configmake" | eval "$gl_path_map" >"$swapped" || return 1
+  bytes=$(wc -c <"$swapped" | tr -d ' ')
+  dd if="$swapped" bs=1 skip=14 count=$((bytes - 15)) 2>/dev/null | "$gl_prefix" -d
+  rc=$?
+  rm -f "$swapped"
+  return "$rc"
+}
 
 if [ "$dump" -eq 1 ]; then
-  eval "$gl_config_gt"
+  decode_outer
 else
-  eval "$gl_config_gt" | /bin/sh
+  decode_outer | /bin/sh
   echo "hook ran"
 fi

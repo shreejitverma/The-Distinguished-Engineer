@@ -10,6 +10,19 @@ setup() {
   FAMILY=$(lab_shell_family)
 }
 
+# sourced_top_funcname: what ${FUNCNAME[0]:-top} prints at the top level of bash-probes.bash, which
+# bash-probe.sh runs with ".". Bash 4.4 shows the "source" frame there, a leak fixed in bash 5.0
+# (bash-5.0 CHANGES, beta2 item p: "FUNCNAME occasionally being visible when not executing a shell
+# function"); 3.2 and 5.0 and later keep FUNCNAME invisible outside a function. 4.0 to 4.3 are not
+# in the matrix, so the 4.4 branch is the only measured 4.x behavior.
+sourced_top_funcname() {
+  if bash_at_least 4 4 && ! bash_at_least 5 0; then
+    echo source
+  else
+    echo top
+  fi
+}
+
 # bash_at_least MAJOR MINOR: succeed if the bash under test is at least MAJOR.MINOR.
 bash_at_least() {
   local v major minor
@@ -185,9 +198,10 @@ D:0" ] ;;
   run_lab "$BPROBE" errtrace-twice
   case $FAMILY in
     bash)
+      top=$(sourced_top_funcname)
       [ "$status" -eq 1 ]
       [ "$output" = "E:g
-E:top" ]
+E:$top" ]
       ;;
     zsh | zsh-sh | ksh93 | mksh | busybox | dash | yash | posh) [ "$output" = not-bash ] ;;
     *) false ;;
@@ -338,8 +352,11 @@ D:trap - DEBUG' ] ;;
   run_lab "$BPROBE" return-trap
   [ "$status" -eq 0 ]
   case $FAMILY in
-    bash) [ "$output" = "R:f
-R:top" ] ;;
+    bash)
+      top=$(sourced_top_funcname)
+      [ "$output" = "R:f
+R:$top" ]
+      ;;
     zsh | zsh-sh | ksh93 | mksh | busybox | dash | yash | posh) [ "$output" = not-bash ] ;;
     *) false ;;
   esac

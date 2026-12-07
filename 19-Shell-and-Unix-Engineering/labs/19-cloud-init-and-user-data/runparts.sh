@@ -20,15 +20,22 @@ failed=
 nfailed=0
 attempted=0
 # sorted(os.listdir()) is code point order and includes dot files: ls -A in the C locale.
-names=$(LC_ALL=C ls -A "$dir")
-set -f
-IFS='
-'
-for name in $names; do
+# macOS /bin/ls colors a non-tty when CLICOLOR_FORCE is set, so the bytes are not the filename.
+# Native zsh does not split an unquoted expansion, so the names are read one per line.
+# A pipeline would run this loop in a subshell in other shells and drop nfailed.
+list=$(mktemp) || exit 2
+trap 'rm -f "$list"' EXIT
+{
+  unset CLICOLOR CLICOLOR_FORCE
+  LC_ALL=C ls -A "$dir"
+} >"$list"
+while IFS= read -r name <&3; do
+  [ -n "$name" ] || continue
   file=$dir/$name
   if [ -f "$file" ] && [ -x "$file" ]; then
     attempted=$((attempted + 1))
-    "$exec_prog" "$file"
+    # Close the listing fd so a script does not inherit it.
+    "$exec_prog" "$file" 3<&-
     rc=$?
     if [ "$rc" -ne 0 ]; then
       failed=${failed:+$failed,}$name
@@ -39,7 +46,8 @@ for name in $names; do
   else
     : # a directory or special file: cloud-init logs this at debug level only
   fi
-done
+done 3<"$list"
+rm -f "$list"
 
 if [ "$nfailed" -gt 0 ] && [ "$attempted" -gt 0 ]; then
   echo "Runparts: $nfailed failures ($failed) in $attempted attempted commands" >&2

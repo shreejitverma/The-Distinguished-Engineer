@@ -21,7 +21,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping
+    from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 
     from starlette.requests import Request
     from starlette.types import Message, Receive, Scope, Send
@@ -61,7 +61,7 @@ def build_app(probe: Probe) -> Starlette:
     """Build a Starlette app whose routes report their execution environment into `probe`."""
 
     @asynccontextmanager
-    async def lifespan(_app: Starlette) -> AsyncIterator[Mapping[str, Any]]:
+    async def lifespan(_app: Starlette) -> AsyncGenerator[Mapping[str, Any]]:
         probe.lifespan_loops.append(asyncio.get_running_loop())
         yield {"counter": 0}
 

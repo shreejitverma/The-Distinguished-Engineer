@@ -3,7 +3,7 @@
 # Usage: strace-triage.sh [-t SECS] [-n N] [FILE]     (FILE defaults to standard input)
 #   -t SECS  a call whose -T time is at least SECS is listed as slow (default 0.1)
 #   -n N     show at most N rows per section (default 10)
-# Environment: AWK names the awk to use (default awk); it may be a command plus arguments.
+# Environment: AWK names the awk to use (default awk); it is shell words, a command plus arguments.
 # Reads the text format of `strace -f -T` with any of -tt, -ttt, -r or no timestamp, from `-o FILE`
 # (pid prefix "4101  ") or from stderr ("[pid  4101] "). Joins "<unfinished ...>" with its
 # "<... name resumed>" line per pid. The first quoted string of a path-taking call is its path;
@@ -198,9 +198,13 @@ function closesection() {
 END { closesection() }'
 
 awk_cmd=${AWK:-awk}
-# shellcheck disable=SC2086,SC2248 # AWK is a command plus optional arguments, split on purpose
+# run_awk ARG...: run AWK, which is shell words such as "busybox awk", with ARG... appended.
+# eval splits the words in every shell, native zsh included, which does not split $awk_cmd.
+run_awk() {
+  eval "$awk_cmd"' "$@"'
+}
 if [ "$#" -eq 1 ]; then
-  $awk_cmd -v thr="$thr" "$parse" "$1"
+  run_awk -v thr="$thr" "$parse" "$1"
 else
-  $awk_cmd -v thr="$thr" "$parse"
-fi | LC_ALL=C sort | $awk_cmd -v top="$top" -v thr="$thr" "$render"
+  run_awk -v thr="$thr" "$parse"
+fi | LC_ALL=C sort | run_awk -v top="$top" -v thr="$thr" "$render"

@@ -2,15 +2,22 @@
 # shellcheck disable=SC2016,SC2312 # the single-quoted code belongs to the shell under test; the substitutions feed exact comparisons
 # tcpdump reading the shell-built savefile: filter semantics, the compiled BPF, checksums, time
 # stamps, snapshot length, and version differences. Offline only, so no privileges are needed.
-# tcpdump must be installed: a missing tool fails these tests, it never skips them.
+
+setup_file() {
+  load ../lib/lab
+  command -v tcpdump >/dev/null 2>&1 || {
+    echo "tcpdump is not installed" >&2
+    return 1
+  }
+  run_lab "$BATS_TEST_DIRNAME/mkpcap.sh" "$BATS_FILE_TMPDIR/t.pcap"
+  [ "$status" -eq 0 ]
+}
 
 setup() {
   load ../lib/lab
   LAB=$BATS_TEST_DIRNAME
-  PCAP=$BATS_TEST_TMPDIR/t.pcap
+  PCAP=$BATS_FILE_TMPDIR/t.pcap
   export TZ=UTC0
-  run_lab "$LAB/mkpcap.sh" "$PCAP"
-  [ "$status" -eq 0 ]
 }
 
 # expect COUNT EXPR [FILE]: the filter selects exactly COUNT packets of FILE (default $PCAP)

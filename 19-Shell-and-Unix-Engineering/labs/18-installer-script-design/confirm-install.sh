@@ -14,7 +14,8 @@ fail() {
 
 main() {
   assume_yes=no
-  for arg in "$@"; do
+  # ${1+"$@"}, not "$@": posh aborts on an empty "$@" under set -u (parameter not set).
+  for arg in ${1+"$@"}; do
     case $arg in
       --yes | -y) assume_yes=yes ;;
       *) fail "usage: confirm-install.sh [--yes] (got: $arg)" 2 ;;

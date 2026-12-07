@@ -72,8 +72,23 @@ spawn() {
 
 @test "a no-whitespace filter rejects a spaced payload and passes the IFS form to eval" {
   run_lab "$PROBE" filter 'hello; echo injected'
-  [ "$status" -eq 2 ]
-  [ "$output" = "rejected" ]
+  case $(lab_shell_family) in
+    posh)
+      # posh 0.14.1 has no character classes: it reads [[:space:]] as the bracket
+      # expression "[[:space:]" followed by a literal "]", so the filter rejects nothing.
+      [ "$status" -eq 0 ]
+      [ "${lines[0]}" = "hello" ]
+      [ "${lines[1]}" = "injected" ]
+      [ "${#lines[@]}" -eq 2 ]
+      run_lab "$PROBE" filter 'a:]'
+      [ "$status" -eq 2 ]
+      [ "$output" = "rejected" ]
+      ;;
+    *)
+      [ "$status" -eq 2 ]
+      [ "$output" = "rejected" ]
+      ;;
+  esac
   # shellcheck disable=SC2016 # the dollar sign is part of the payload, expanded later by eval
   run_lab "$PROBE" filter 'hello;echo${IFS}injected'
   [ "$status" -eq 0 ]

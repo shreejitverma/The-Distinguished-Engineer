@@ -2,7 +2,7 @@
 # Tests for msh, the POSIX-subset shell in msh.c, and the test suite that defines "done" for it.
 #
 # Two kinds of tests:
-#  - a golden corpus (corpus/NN-name.case plus .out) that msh must reproduce byte for byte, and that the
+#  - a golden corpus (corpus/NN-name.case plus .expected) that msh must reproduce byte for byte, and that the
 #    shell under test (LAB_SHELL) must reproduce too, which proves the goldens are what real shells print;
 #  - process-level tests of the things a C shell must get right: exit statuses, descriptors, signals,
 #    here-documents and command substitutions larger than a pipe, and reading a script from stdin.
@@ -65,7 +65,7 @@ run_feed() {
     cd "$d" || return 1
     run --separate-stderr "$TOOL" timeout 20 "$MSH" "$f"
     got="$output"$'\n'"exit=$status"
-    want=$(cat "$LAB/corpus/$b.out")
+    want=$(cat "$LAB/corpus/$b.expected")
     if [ "$got" != "$want" ]; then
       printf 'corpus case %s differs\n--- want\n%s\n--- got\n%s\n' "$b" "$want" "$got" >&2
       return 1
@@ -82,9 +82,9 @@ run_feed() {
     d="$BATS_TEST_TMPDIR/ref-$b"
     mkdir "$d"
     cd "$d" || return 1
-    golden="$LAB/corpus/$b.out"
+    golden="$LAB/corpus/$b.expected"
     case $family in
-      zsh) if [ -f "$LAB/corpus/$b.zsh.out" ]; then golden="$LAB/corpus/$b.zsh.out"; fi ;; # native zsh: no word splitting, nomatch is an error
+      zsh) if [ -f "$LAB/corpus/$b.zsh.expected" ]; then golden="$LAB/corpus/$b.zsh.expected"; fi ;; # native zsh: no word splitting, nomatch is an error
       zsh-sh | bash | yash | busybox | posh | mksh | ksh93 | dash) ;;
       *) false ;;
     esac
@@ -377,7 +377,14 @@ echo after'
       esac
       ;;
     zsh | zsh-sh | ksh93 | yash | busybox) [ "$same" = yes ] ;;
-    dash | mksh | posh) [ "$same" = no ] ;;
+    dash)
+      case $(lab_dash_lineage) in
+        debian-patch) [ "$same" = no ] ;;
+        upstream-old | upstream-new) [ "$same" = yes ] ;;
+        *) false ;;
+      esac
+      ;;
+    mksh | posh) [ "$same" = no ] ;;
     *) false ;;
   esac
   run_msh_c 'echo $$; "$1" pid' lab "$TOOL"

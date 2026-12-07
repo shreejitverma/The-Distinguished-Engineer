@@ -1,4 +1,5 @@
 #compdef labalt
+# shellcheck shell=zsh
 # Two tags in one position, so the tag-order style can choose between them.
 
 _alternative \

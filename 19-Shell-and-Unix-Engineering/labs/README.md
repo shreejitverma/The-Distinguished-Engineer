@@ -52,6 +52,9 @@ labs/
 | `run_lab_c CODE [NAME [ARG...]]` | Run inline code under the shell under test, like `sh -c`. |
 | `lab_shell_family` | Print bash, zsh, zsh-sh, yash, busybox, posh, mksh, ksh93, or, when the shell sets no identifying variable, the name of the binary the command resolves to through symlinks (so Debian `sh` reports dash), detected by asking the shell itself. |
 | `lab_shell_version` | Print the version the shell reports about itself, or `n/a` (dash has no version variable). |
+| `lab_dash_version` | Print the dash version from `LAB_DASH_VERSION`, the system package, the Homebrew Cellar or formula listing, or the Nix store path. Apple's system dash reports `apple`. An unidentified build fails with a diagnostic. |
+| `lab_dash_lineage` | Classify the dash escape syntax as `upstream-old`, `debian-patch`, or `upstream-new`. An unrecognized version fails with a diagnostic. |
+| `lab_dash_pipefail` | Print `yes` or `no` from the dash version, accounting for Debian's pipefail backport. |
 | `lab_poll SECONDS CMD [ARG...]` | Retry CMD every 0.1 seconds until it succeeds, failing after SECONDS; await background writers with it instead of a fixed sleep. |
 | `lab_awk_flavor [CMD...]` | Print the implementation behind an awk command (default `awk`): gawk, mawk, onetrue, busybox, or unknown. The shell under test never changes which awk runs, so awk labs branch on this, not on the shell family. |
 | `lab_awks` | List every awk command installed here (`awk`, `gawk`, `mawk`, `original-awk`, `nawk`, `busybox awk`), so one test can assert each implementation's behavior. |
@@ -66,18 +69,23 @@ python3 tools/check_shell_labs.py                         # the gate: structure,
 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --list   # which shells this machine has, with versions
 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers           # the Alpine and Debian images
 19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers common    # one lab only
+19-Shell-and-Unix-Engineering/labs/run-matrix.sh --containers --image debian --shell posh   # one image, one shell (a CI shard)
 ```
 
-Toolchain on macOS: `brew install shellcheck shfmt bats-core`, plus Docker or OrbStack for `--containers` (`orb start`).
+Toolchain on macOS: `brew install shellcheck shfmt bats-core oils-for-unix socat xmlstarlet wireshark duckdb yq fish jq miller direnv ripgrep fzf zoxide xz zstd` (labs that study a tool fail without it, on purpose; CI builds Oils 0.38.0 from source, installs the pinned direnv 2.38.2, DuckDB 2.0.1, and yq 4.54.3 releases, builds fish 4.0.2 from its source tarball (the static binary has no data files), and installs the rest with apt), plus Docker or OrbStack for `--containers` (`orb start`).
 The gate and CI pin ShellCheck 0.11.0, shfmt 3.14.1, and bats-core 1.14.0; use the same versions locally so warnings match.
 The gate reads files through `git ls-files`, so stage a new lab (`git add`) before running it.
 The gate and the matrix bound every test with `BATS_TEST_TIMEOUT` (default 60 seconds), so a lab that blocks fails instead of hanging; set the variable to override it, and `--containers` forwards it into the images.
-Both also kill each shell's whole suite after `LAB_SUITE_TIMEOUT` (default 600 seconds; the matrix accepts only whole seconds), because a stray child that keeps bats's output open, such as a stopped process, outlives the per-test timeout; the suite then fails with `suite killed`, and `--containers` forwards this variable too.
+Both also kill a suite after `LAB_SUITE_TIMEOUT` (default 600 seconds; the matrix accepts only whole seconds), because a stray child that keeps bats's output open, such as a stopped process, outlives the per-test timeout; the suite then fails with `suite killed`, and `--containers` forwards this variable too.
+A suite is one lab (in the matrix, one lab under one shell), and both run `LAB_JOBS` labs at a time (default half the CPUs; `--containers` forwards it), so wall time grows with the slowest labs rather than with the number of labs, and a failing lab is reported under its own `--- LAB` heading.
+The matrix still runs the shells one after another, so each row is one shell's result over every selected lab.
+A full image takes hours, so CI runs one job per image and shell (`--image NAME --shell LABEL`, both repeatable; labels come from `--list`), and a label that is not in the selected image is an error rather than an empty pass.
+Set `LAB_JOBS=1` to run the labs one after another when a timing-sensitive lab needs a quiet machine.
 Every suite runs as the leader of a new session, with no controlling terminal and stdin from `/dev/null`, in the gate, the matrix, the images, and CI alike.
 It also starts from a clean signal state: `SIGINT` and `SIGQUIT` (in the matrix, every catchable signal) at their default dispositions and nothing blocked, whatever the caller ignored.
 The matrix compiles `lib/detach.c` for this at the start of each run, on the host and inside each image, because a shell cannot do it: a non-interactive shell may not reset a signal ignored on entry, and it ignores `SIGINT` and `SIGQUIT` in its own background jobs.
 So `set -m` is refused or disabled by most shells, `/dev/tty` cannot be opened, and a lab that needs a terminal must create a pseudo-terminal itself.
-A failing matrix row prints the output of each failing test.
+A failing matrix row prints the full output of each failing lab, under its `--- LAB` heading.
 Every C probe, and `lib/detach.c`, is compiled with `${CC:-cc}`, so set `CC` to choose the compiler.
 
 ## The shell matrix
@@ -91,8 +99,12 @@ The script prints the live versions on every run; this table records one run so 
 | `matrix/alpine.Dockerfile` (Alpine 3.22) | gcc for C probes, BusyBox ash 1.37.0 as `/bin/sh` and BusyBox awk as `awk`, bash 3.2.57, 4.4.23, 5.1.16, 5.2.37, and 5.3.20, dash 0.5.12, mksh R59, yash 2.58.1, zsh 5.9 |
 | `matrix/debian.Dockerfile` (Debian 13 trixie) | gcc for C probes, dash 0.5.12 as `/bin/sh`, bash 5.2.37, posh 0.14.1, ksh93u+m 1.0.10, mksh R59, BusyBox ash 1.37.0, zsh 5.9, GNU coreutils 9.7, and three awks: mawk 1.3.4 (the default `awk`), gawk 5.2.1, and original-awk 2025-01-16 |
 
+Both images also carry the tools the labs study: curl, dig, direnv, fish 4.0.2, fzf, git, iproute2, jq, lsof, make, Miller, the OpenSSH client and server, OpenSSL, ripgrep, socat, sqlite, strace, tcpdump, tshark, xmlstarlet, xz, zoxide, zstd, the Linux kernel headers for C probes, ShellCheck (the distro's 0.10.0, not the pinned linter), and shfmt 3.14.1 (the gate's pin), plus perl on Alpine and GNU parallel and OpenBSD netcat on Debian (Alpine's `nc` is the BusyBox applet).
+Neither distribution packages Oils, DuckDB 2.x, or mikefarah yq (Debian's `yq` is the Python jq wrapper), so each image builds Oils 0.38.0 from the pinned tarball in a separate stage and downloads the pinned DuckDB 2.0.1 (the musl build on Alpine) and yq 4.54.3 releases, checked by SHA-256, the same releases CI's host job installs.
+Debian's direnv is the pinned upstream 2.38.2 binary (trixie packages 2.32.1) and Alpine's is 2.36.0, so with the host's release the matrix covers three direnv versions.
+Alpine keeps a BusyBox userland: labs for GNU-only tools like `join` and `stdbuf` assert their absence without skipping, while the labs for GNU `parallel` (absent on Alpine), `fmt` (absent on Alpine), and `column` (absent on Alpine and Debian) skip their behavior tests on purpose and include a dedicated test asserting each tool's absence.
 Container runs use an unprivileged `lab` user, so permission behavior matches a normal account.
-A skipped test is counted and printed separately in every matrix row, never as a pass; with gcc in both images, a lab should not need to skip.
+A skipped test is counted and printed separately in every matrix row, never as a pass, so intentional skips (roughly 37 tests per shell on Alpine for GNU `parallel`, `fmt`, and `column`) stay visible.
 On a host where `sh` on PATH is not `/bin/sh` (a Nix or Homebrew setup), the matrix runs both, because they are different shells.
 
 ## Gotchas

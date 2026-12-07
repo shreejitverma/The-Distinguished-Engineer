@@ -12,6 +12,12 @@ LC_ALL=C
 export LC_ALL
 unset IFS
 
+# Native zsh aborts on an unmatched glob; these scans allow an empty input set.
+case ${ZSH_VERSION-} in
+  '') ;;
+  *) setopt NO_NOMATCH ;;
+esac
+
 usage() {
   printf 'usage: rbaudit.sh DIR [--max-age DAYS] [--today YYYY-MM-DD]\n' >&2
   exit 2
@@ -72,14 +78,14 @@ field() {
   printf '%s\n' "$header" | sed -n "s/.* $1=\\([^ ]*\\).*/\\1/p"
 }
 
-status=0
+audit_rc=0
 for f in "$dir"/*.sh; do
   [ -f "$f" ] || continue
   name=${f##*/}
   problems=
   [ -x "$f" ] || problems="$problems,NOTEXEC"
   sh -n "$f" >/dev/null 2>&1 || problems="$problems,SYNTAX"
-  header=$(head -n 5 "$f" | grep '^# runbook:') || header=
+  header=$(awk '/^# runbook:/ { print } NR == 5 { exit }' "$f") || header=
   if [ -z "$header" ]; then
     problems="$problems,NOHEADER"
   else
@@ -107,7 +113,7 @@ for f in "$dir"/*.sh; do
     printf '%s: ok\n' "$name"
   else
     printf '%s: %s\n' "$name" "${problems#,}"
-    status=1
+    audit_rc=1
   fi
 done
-exit "$status"
+exit "$audit_rc"

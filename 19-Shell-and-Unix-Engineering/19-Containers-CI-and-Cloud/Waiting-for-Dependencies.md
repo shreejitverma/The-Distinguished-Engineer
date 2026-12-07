@@ -140,7 +140,8 @@ The random number comes from `awk`, and POSIX.1-2024 `awk` is precise about its 
 `srand(expr)` sets the seed, "or use the seconds since the Epoch if expr is omitted", and "If srand is then called with the same seed value, the sequence of pseudo-random numbers shall be repeated".
 The initial seed is unspecified if `rand` is called without `srand`, and the behavior is unspecified for a seed outside 0 through 2147483647.
 Two consequences drive the code: each client must seed from something that differs per process (the lab mixes the process ID, the time, and the attempt number, reduced modulo 2147483647), because two containers that start in the same second and seed with the time alone draw identical "random" delays, and the seed must stay inside the specified range.
-The lab test `two clients seeded alike draw the same jitter` asserts the POSIX repeat guarantee in every awk installed.
+The sum is computed in awk, in double precision, not in shell arithmetic: mksh's arithmetic is 32-bit signed by design, so today's epoch second (about 1.8e9) plus a process ID above about 44000 times 7919 wraps negative, a negative seed is outside the POSIX range, and Debian 13's arm64 mawk then drew the same delay (7) for all 40 attempts of the lab's jitter test once the matrix container's PIDs had grown that large (measured, 2026-12-06); the test "the jitter seed stays inside 0..2147483647 for a large PID" pins it with PIDs 50000 and 4194304, and the shell form fails for every shell with 32-bit arithmetic no later than 2038, when the epoch second alone passes 2^31 - 1.
+The lab test `two clients seeded alike draw the same jitter` asserts the POSIX repeat guarantee in every awk installed, with one measured exception: a mawk built to draw from `arc4random` (`random-funcs: arc4random_stir/arc4random` in `mawk -W version`, as in Ubuntu 24.04's 1.3.4 20240123) ignores the seed, so two clients seeded alike differ there, and the test asserts that instead (CI-host replica, 2026-12; mawk `CHANGES` 20240716 and Debian #1075717 made `arc4random` opt-in).
 
 ### Staying killable: background sleep and `wait`
 
@@ -225,7 +226,7 @@ That is the subject of [[Background-Jobs-and-wait]] and [[wait-n-and-wait-p]]; h
 | Lab: refuse, open, ready on one port | refused at 0 s, open after 3 s, `loading` until 4 s, `ready` after | lab tests 1 and 3, dash on macOS 27.3 arm64, 2026-11-29 |
 | Lab: `wait-for.sh` timeout run | exit 124 after 2 s of budget; clipped run finished within 6 s with `-i 10` | lab tests 5 and 6, same machine |
 | Lab: TERM during a 20 s background sleep | exit 143 within 8 s (the whole test took 132 ms) | lab test 12, same machine |
-| Lab: TERM during a 6 s foreground sleep | handler ran at least 3 s later (the whole test took 6028 ms) | lab test 13, same machine |
+| Lab: TERM during a 6 s foreground sleep | handler ran at least 3 s later (the whole test took 6028 ms on 2026-11-29 and 6038 ms on 2026-12-06) | lab test 13, same machine |
 | macOS connect to a bound, non-listening socket | `connect` failed with "Operation timed out" after 7.8 s, not `ECONNREFUSED` (one run, a Perl probe) | measured for this note, macOS 27.3, 2026-11-28; the lab avoids it by releasing the port before rebinding |
 
 ## Portability
@@ -237,7 +238,7 @@ That is the subject of [[Background-Jobs-and-wait]] and [[wait-n-and-wait-p]]; h
 | bash 5.3.15 | works, same refusal message | same schedule output |
 | zsh 5.9 native | no: `no such file or directory: /dev/tcp/127.0.0.1/1` | same schedule output |
 | zsh 5.9 `--emulate sh` | no: fails against an open port too (`no such file or directory`, Debian and Alpine images) | `-S 4 -i 2 -b -m 5` printed `2 4 5 5`; the two schedule lines below matched in both images |
-| dash (Homebrew 0.5.13.5; Debian 0.5.12) | no: `cannot create /dev/tcp/127.0.0.1/1: Directory nonexistent`, also against an open port on Debian | full lab: 16 of 16 tests passed (the captured run); schedule lines matched on Debian |
+| dash (Homebrew 0.5.13.5; Debian 0.5.12) | no: `cannot create /dev/tcp/127.0.0.1/1: Directory nonexistent`, also against an open port on Debian | full lab: 17 of 17 tests passed (the captured run); schedule lines matched on Debian |
 | ksh93u+ 2012-08-01 (macOS `/bin/ksh`) | works: the failure text is `cannot create [Connection refused]`, and an open port succeeded | same schedule output |
 | ksh93u+m 1.0.10 (Debian) | works: an open port succeeded, a closed one fails with `cannot create [Connection refused]` | `1 2 4 8 8 8` and `5 5 5` |
 | yash 2.58.1 (Alpine) | works ("socket redirection", also under `-o posix`); a closed port fails with `Connection refused` | `1 2 4 8 8 8` and `5 5 5` |
@@ -248,8 +249,8 @@ That is the subject of [[Background-Jobs-and-wait]] and [[wait-n-and-wait-p]]; h
 | `sleep` | POSIX: integer only; macOS accepts `0.2` (exit 0) and rejects `1x` with "invalid time interval"; GNU coreutils 9.7 and BusyBox 1.37.0 accept `0.2` | POSIX.1-2024 `sleep`; measured on macOS 27.3 and in the Debian and Alpine images |
 | `timeout` | in POSIX.1-2024; GNU coreutils source fetched; macOS 27.3 ships `/usr/bin/timeout` (exit 124 on limit); BusyBox options vary per `wait-for-it.sh` comment, and BusyBox 1.37.0 prints `timeout [-s SIG] [-k KILL_SECS] SECS PROG ARGS` (no `-t`) | POSIX.1-2024 `timeout`; `timeout.c`; measured; `wait-for-it.sh` |
 | `date +%s` | not in POSIX.1-2024 `date`; used by `wait-for-it.sh` and eficode `wait-for`; works on macOS 27.3 | `date` page; scripts; measured |
-| `nc -z -w` | defined by the OpenBSD page; macOS `nc -z -w 1` reached an open loopback port ("succeeded!", exit 0); Alpine's BusyBox 1.37.0 `nc` lists `-z` and `-w`, but Debian's BusyBox 1.37.0 build rejects `-z` ("invalid option") and the Debian image has no other `nc` | OpenBSD `nc(1)`; measured in the images |
-| `awk` with `srand(seed)` | repeat guarantee is POSIX; the lab loops over every awk installed (macOS: the one true awk 20200816); `srand(42)` repeated its first draw in mawk, gawk, original-awk, and BusyBox awk | POSIX.1-2024 `awk`; lab test 11; measured in the Debian and Alpine images |
+| `nc -z -w` | defined by the OpenBSD page; macOS `nc -z -w 1` reached an open loopback port ("succeeded!", exit 0); Alpine's BusyBox 1.37.0 `nc` lists `-z` and `-w`, while Debian's BusyBox 1.37.0 build rejects `-z` ("invalid option") and the Debian image installs `netcat-openbsd` for `nc` | OpenBSD `nc(1)`; measured in the images |
+| `awk` with `srand(seed)` | repeat guarantee is POSIX; the lab loops over every awk installed (macOS: the one true awk 20200816); `srand(42)` repeated its first draw in mawk, gawk, original-awk, and BusyBox awk, but not in Ubuntu 24.04's `arc4random` mawk | POSIX.1-2024 `awk`; lab test 11; measured in the Debian and Alpine images and the CI-host replica |
 | `curl` flags | `--retry`, `--retry-connrefused`, `--max-time`, `-f` as documented; the manual fetched is current, so flag availability by older versions is not claimed | curl manual |
 
 ## Worked example
@@ -267,7 +268,7 @@ if [ "$#" -eq 0 ]; then
   exit 2
 fi
 WAIT_FOR_LIB=1
-# shellcheck source=wait-for.sh
+# shellcheck source=SCRIPTDIR/wait-for.sh
 . "${0%/*}/wait-for.sh"
 wait_for_main -t "${DEP_TIMEOUT:-20}" -i 1 -- "$SVC" probe app 127.0.0.1 "$DEP_PORT" 1000 || exit "$?"
 exec "$@"
@@ -304,26 +305,27 @@ while :; do
 done
 ```
 
-The one captured run of the whole lab, `LAB_SHELL=dash bats --tap -T waiting-for-dependencies.bats` on macOS 27.3 arm64, 2026-11-29:
+The one captured run of the whole lab, `LAB_SHELL=dash bats --tap -T waiting-for-dependencies.bats` on macOS 27.3 arm64, 2026-12-06:
 
 ```text
-1..16
-ok 1 a port nobody listens on is refused immediately, then opens when the service binds in 3153ms
-ok 2 an open port is not a ready service: a listener that never accepts still completes the handshake in 641ms
-ok 3 a service that listens early answers loading, then ready: the protocol check lags the port check in 4041ms
-ok 4 wait-for.sh returns 0 after a late dependency starts listening, having failed at least once in 3228ms
-ok 5 wait-for.sh gives up with status 124 at the deadline and reports the attempts in 2056ms
-ok 6 wait-for.sh clips the last sleep to the remaining budget instead of overshooting the deadline in 2042ms
-ok 7 wait-for.sh waits for a file that appears later, the check is any command in 2067ms
-ok 8 wait-for.sh rejects bad usage with status 2 and -q silences progress in 66ms
-ok 9 backoff doubles to the cap and fixed delays stay fixed; the cap applies only with -b in 210ms
-ok 10 full jitter draws whole seconds inside [0, delay] and is not constant in 732ms
-ok 11 two clients seeded alike draw the same jitter, in every awk installed here in 180ms
-ok 12 a trapped TERM ends the backgrounded sleep at once and exits 143 in 132ms
-ok 13 a trap with a foreground sleep is deferred until the sleep ends (POSIX.1-2024 XCU 2.12) in 6028ms
-ok 14 entrypoint.sh waits for readiness, then execs the application in the same process in 3229ms
-ok 15 entrypoint.sh does not start the application when the dependency never becomes ready in 2185ms
-ok 16 /dev/tcp is a bash, ksh93, and yash feature: elsewhere the redirection fails even against an open port in 3146ms
+1..17
+ok 1 a port nobody listens on is refused immediately, then opens when the service binds in 3115ms
+ok 2 an open port is not a ready service: a listener that never accepts still completes the handshake in 709ms
+ok 3 a service that listens early answers loading, then ready: the protocol check lags the port check in 4058ms
+ok 4 wait-for.sh returns 0 after a late dependency starts listening, having failed at least once in 3435ms
+ok 5 wait-for.sh gives up with status 124 at the deadline and reports the attempts in 2144ms
+ok 6 wait-for.sh clips the last sleep to the remaining budget instead of overshooting the deadline in 2113ms
+ok 7 wait-for.sh waits for a file that appears later, the check is any command in 2087ms
+ok 8 wait-for.sh rejects bad usage with status 2 and -q silences progress in 47ms
+ok 9 backoff doubles to the cap and fixed delays stay fixed; the cap applies only with -b in 255ms
+ok 10 full jitter draws whole seconds inside [0, delay] and is not constant in 981ms
+ok 11 two clients seeded alike draw the same jitter, in every awk installed here except an arc4random mawk in 114ms
+ok 12 a trapped TERM ends the backgrounded sleep at once and exits 143 in 130ms
+ok 13 a trap with a foreground sleep is deferred until the sleep ends (POSIX.1-2024 XCU 2.12) in 6038ms
+ok 14 entrypoint.sh waits for readiness, then execs the application in the same process in 3323ms
+ok 15 entrypoint.sh does not start the application when the dependency never becomes ready in 2232ms
+ok 16 /dev/tcp is a bash, ksh93, and yash feature: elsewhere the redirection fails even against an open port in 3177ms
+ok 17 the jitter seed stays inside 0..2147483647 for a large PID, even in a shell with 32-bit arithmetic in 103ms
 ```
 
 The progress lines the loop writes to standard error, from an ad hoc run of the same script under dash against a service that listens after 3 s (the lab asserts only that `attempt 1 failed (status 1)` and `ready after ` appear; the times vary per run):

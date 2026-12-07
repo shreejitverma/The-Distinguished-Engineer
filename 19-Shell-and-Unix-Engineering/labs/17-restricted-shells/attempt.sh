@@ -15,7 +15,10 @@ try_cd() {
 }
 try_path() {
   PATH=$dir
-  [ "$PATH" = "$dir" ]
+  case $PATH in
+    "$dir") return 0 ;;
+    *) return 1 ;;
+  esac
 }
 try_shellvar() {
   SHELL=/bin/sh

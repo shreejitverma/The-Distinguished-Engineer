@@ -131,6 +131,17 @@ static int do_concurrent(int sz, int count) {
  * room the first write would have had: a kernel that split small writes would have used it.
  * Setup: fill with 1-byte writes until EAGAIN, drain pipe_buf bytes, then write 1 byte back.
  */
+static int read_exact(int fd, char *buf, size_t len) {
+    while (len > 0) {
+        ssize_t n = read(fd, buf, len);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return -1;
+        buf += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+
 static int do_nonblock_atomic(int pipe_buf) {
     if (pipe_buf < 1) {
         fprintf(stderr, "invalid arguments\n");
@@ -148,8 +159,9 @@ static int do_nonblock_atomic(int pipe_buf) {
     }
 
     char one = 'X';
+    size_t filled = 0;
     while (write(p[1], &one, 1) == 1) {
-        /* fill until EAGAIN */
+        filled++;
     }
     if (errno != EAGAIN && errno != EWOULDBLOCK) {
         perror("fill");
@@ -158,33 +170,70 @@ static int do_nonblock_atomic(int pipe_buf) {
 
     char *buf = malloc((size_t)pipe_buf + 1);
     if (!buf) return 1;
-    memset(buf, 'Z', (size_t)pipe_buf + 1);
-
-    size_t drained = 0;
-    while (drained < (size_t)pipe_buf) {
-        ssize_t n = read(p[0], buf, (size_t)pipe_buf - drained);
-        if (n <= 0) {
-            perror("drain");
-            free(buf);
-            return 1;
-        }
-        drained += (size_t)n;
+    if (read_exact(p[0], buf, (size_t)pipe_buf) < 0) {
+        perror("drain");
+        free(buf);
+        return 1;
     }
+    size_t drained = (size_t)pipe_buf;
     if (write(p[1], &one, 1) != 1) {
         perror("refill");
         free(buf);
         return 1;
     }
 
+    memset(buf, 'A', (size_t)pipe_buf);
+    buf[pipe_buf] = '\n';
     errno = 0;
     ssize_t atomic_ret = write(p[1], buf, (size_t)pipe_buf);
     int atomic_err = errno;
     ssize_t big_ret = write(p[1], buf, (size_t)pipe_buf + 1);
+    int torn = 0;
+    if (atomic_ret == -1 && big_ret > 0 && big_ret < pipe_buf) {
+        /* Remove the filler, then run another writer before resuming the short write.
+         * Read each phase's bytes in order so even a one-page pipe can demonstrate this. */
+        char discard[4096];
+        size_t filler = filled - drained + 1;
+        while (filler > 0) {
+            size_t len = filler < sizeof discard ? filler : sizeof discard;
+            if (read_exact(p[0], discard, len) < 0) return 1;
+            filler -= len;
+        }
+        char *observed = malloc((size_t)pipe_buf + 3);
+        if (!observed) return 1;
+        size_t prefix = (size_t)big_ret;
+        size_t remaining = (size_t)pipe_buf + 1 - prefix;
+        if (read_exact(p[0], observed, prefix) < 0) {
+            free(observed);
+            return 1;
+        }
+        pid_t other = fork();
+        if (other < 0) {
+            free(observed);
+            return 1;
+        }
+        if (other == 0) {
+            _exit(write(p[1], "B\n", 2) == 2 ? 0 : 1);
+        }
+        int child_status;
+        if (waitpid(other, &child_status, 0) != other || !WIFEXITED(child_status) ||
+            WEXITSTATUS(child_status) != 0 || read_exact(p[0], observed + prefix, 2) < 0 ||
+            write(p[1], buf + prefix, remaining) != (ssize_t)remaining ||
+            read_exact(p[0], observed + prefix + 2, remaining) < 0) {
+            free(observed);
+            return 1;
+        }
+        torn = memcmp(observed, buf, prefix) == 0 &&
+               memcmp(observed + prefix, "B\n", 2) == 0 &&
+               memcmp(observed + prefix + 2, buf + prefix, remaining) == 0;
+        free(observed);
+    }
     free(buf);
     close(p[0]);
     close(p[1]);
 
-    printf("atomic_ret=%ld errno=%d big_ret=%ld\n", (long)atomic_ret, atomic_err, (long)big_ret);
+    printf("atomic_ret=%ld errno=%d big_ret=%ld torn=%d\n",
+           (long)atomic_ret, atomic_err, (long)big_ret, torn);
     return 0;
 }
 

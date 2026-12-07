@@ -27,10 +27,16 @@ visit() {
   users_of "$file" "$1" >"$tmp/$2" || return 1
   while read -r u; do
     [ "$u" = '[permanent]' ] && continue
-    case " $seen " in *" $u "*) continue ;; esac
+    case " $seen " in
+      *" $u "*) continue ;;
+      *) ;;
+    esac
     visit "$u" "$(($2 + 1))" || return 1
   done <"$tmp/$2"
-  case " $seen " in *" $1 "*) return 0 ;; esac
+  case " $seen " in
+    *" $1 "*) return 0 ;;
+    *) ;;
+  esac
   seen="$seen $1"
   printf '%s\n' "$1"
 }

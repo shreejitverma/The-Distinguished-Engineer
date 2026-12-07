@@ -31,6 +31,9 @@ TEST_NAME = "test_http_1_1_framing_keep_alive_and_chunked_encoding.py"
 GIT = shutil.which("git")
 UV = shutil.which("uv")
 REAL_LABS = Path(__file__).resolve().parent.parent.parent / LABS
+SERIAL_PHASE = (
+    "run --frozen pytest -m serial --cov --cov-append --cov-report=term-missing --cov-fail-under=95"
+)
 
 SEED_NOTE = f"""---
 type: concept
@@ -71,7 +74,14 @@ case "$*" in
   "run --frozen openapi-spec-validator "*)
     exit "${{FAKE_OPENAPI_RC:-0}}"
     ;;
+  "run --frozen pytest -m serial "*)
+    printf '%s\n' "${{TMPDIR:-unset}}" >> "{log}/pytest-tmpdir.log"
+    if [ -n "${{TMPDIR:-}}" ] && [ -d "$TMPDIR" ]; then echo exists >> "{log}/pytest-tmpdir.log"; fi
+    exit "${{FAKE_SERIAL_RC:-0}}"
+    ;;
   "run --frozen pytest "*)
+    printf '%s\n' "${{TMPDIR:-unset}}" >> "{log}/pytest-tmpdir.log"
+    if [ -n "${{TMPDIR:-}}" ] && [ -d "$TMPDIR" ]; then echo exists >> "{log}/pytest-tmpdir.log"; fi
     exit "${{FAKE_PYTEST_RC:-0}}"
     ;;
 esac
@@ -260,7 +270,7 @@ class CheckApiLabsTest(unittest.TestCase):
     def test_all_checks_run_and_pass_with_fake_uv(self) -> None:
         self.add_valid_workspace()
         self.install_fake_uv()
-        result = self.run_tool()
+        result = self.run_tool(LAB_PYTEST_WORKERS="3")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("result: PASS", result.stdout)
         self.assertEqual(
@@ -271,9 +281,55 @@ class CheckApiLabsTest(unittest.TestCase):
                 "run --frozen ruff check src tests",
                 "run --frozen mypy src tests",
                 "run --frozen pyright src tests",
-                "run --frozen pytest --cov --cov-report=term-missing --cov-fail-under=95",
+                "run --frozen pytest -n 3 -m not serial --cov --cov-report=",
+                SERIAL_PHASE,
             ],
         )
+
+    def test_pytest_workers_default_to_four_and_reject_bad_values(self) -> None:
+        self.add_valid_workspace()
+        self.install_fake_uv()
+        ok = self.run_tool("--only", "pytest")
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertEqual(
+            self.calls("uv"),
+            ["run --frozen pytest -n 4 -m not serial --cov --cov-report=", SERIAL_PHASE],
+        )
+        for bad in ("0", "-2", "four", "1.5"):
+            with self.subTest(LAB_PYTEST_WORKERS=bad):
+                result = self.run_tool("--only", "pytest", LAB_PYTEST_WORKERS=bad)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("LAB_PYTEST_WORKERS must be a positive integer", result.stderr)
+
+    def test_pytest_runs_with_a_fresh_tmpfs_tmpdir_on_linux_and_removes_it(self) -> None:
+        self.add_valid_workspace()
+        self.install_fake_uv()
+        result = self.run_tool("--only", "pytest", TMPDIR=self.tmp.name)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        seen = self.calls("pytest-tmpdir")
+        shm = Path("/dev/shm")
+        if sys.platform.startswith("linux") and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
+            self.assertEqual(len(seen), 4, seen)  # both phases share one fresh directory
+            self.assertTrue(seen[0].startswith("/dev/shm/api-labs-"), seen)
+            self.assertEqual(seen, [seen[0], "exists"] * 2)
+            self.assertFalse(Path(seen[0]).exists())  # removed once the suite is done
+        else:
+            self.assertEqual(seen, [self.tmp.name, "exists"] * 2)  # the inherited TMPDIR
+
+    def test_serial_phase_runs_after_a_failed_parallel_phase_and_either_fails_the_gate(
+        self,
+    ) -> None:
+        self.add_valid_workspace()
+        self.install_fake_uv()
+        for env in ({"FAKE_PYTEST_RC": "1"}, {"FAKE_SERIAL_RC": "1"}):
+            with self.subTest(**env):
+                (self.log / "uv.log").unlink(missing_ok=True)
+                result = self.run_tool("--only", "pytest", LAB_PYTEST_WORKERS="2", **env)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("result: FAIL (pytest)", result.stdout)
+                self.assertIn("--- parallel phase (-n 2, not serial)", result.stdout)
+                self.assertIn("--- serial phase (-m serial)", result.stdout)
+                self.assertEqual(len(self.calls("uv")), 2)
 
     def test_lock_check_failure_fails_gate(self) -> None:
         self.add_valid_workspace()

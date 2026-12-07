@@ -9,10 +9,10 @@ allowed, missing required keys and wrong Python types are errors.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 Direction = Literal["receive", "send"]
 
@@ -216,7 +216,7 @@ def validate_event(message: Mapping[str, Any], direction: Direction) -> list[str
         if not isinstance(value, key.kinds):
             problems.append(f"{event_type}: {key.name!r} has type {type(value).__name__}")
         elif key.name == "headers":
-            problems.extend(_check_headers(event_type, value, direction))
+            problems.extend(_check_headers(event_type, cast("Sequence[object]", value), direction))
     if event_type in {"websocket.receive", "websocket.send"}:
         present = [n for n in ("bytes", "text") if message.get(n) is not None]
         if len(present) != 1:
@@ -224,13 +224,13 @@ def validate_event(message: Mapping[str, Any], direction: Direction) -> list[str
     return problems
 
 
-def _check_headers(event_type: str, headers: object, direction: Direction) -> list[str]:
+def _check_headers(event_type: str, headers: Sequence[object], direction: Direction) -> list[str]:
     problems: list[str] = []
-    for item in headers:  # type: ignore[attr-defined]
-        if not (isinstance(item, (list, tuple)) and len(item) == 2):
+    for item in headers:
+        if not (isinstance(item, (list, tuple)) and len(cast("Sequence[object]", item)) == 2):
             problems.append(f"{event_type}: header item is not a 2-item pair")
             continue
-        name, value = item
+        name, value = cast("Sequence[object]", item)
         if not (isinstance(name, bytes) and isinstance(value, bytes)):
             problems.append(f"{event_type}: header {name!r} is not a bytes pair")
         elif direction == "send" and name != name.lower():
@@ -253,7 +253,10 @@ def is_wire_serializable(value: object) -> bool:
     if isinstance(value, float):
         return value == value and value not in (float("inf"), float("-inf"))
     if isinstance(value, (list, tuple)):
-        return all(is_wire_serializable(v) for v in value)
+        return all(is_wire_serializable(v) for v in cast("Sequence[object]", value))
     if isinstance(value, dict):
-        return all(isinstance(k, str) and is_wire_serializable(v) for k, v in value.items())
+        return all(
+            isinstance(k, str) and is_wire_serializable(v)
+            for k, v in cast("dict[object, object]", value).items()
+        )
     return isinstance(value, (bytes, str, type(None)))

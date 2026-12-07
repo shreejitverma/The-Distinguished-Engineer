@@ -59,7 +59,9 @@ proc_state() {
   if [ -r "/proc/$1/status" ]; then
     awk '$1 == "State:" { print $2 }' "/proc/$1/status" 2>/dev/null
   else
-    ps -o stat= -p "$1" 2>/dev/null | awk '{ print substr($1, 1, 1) }'
+    # ps fails for a PID that does not exist, which prints nothing, as documented above.
+    ps_stat=$(ps -o stat= -p "$1" 2>/dev/null) || ps_stat=
+    [ -z "$ps_stat" ] || printf '%s\n' "$ps_stat" | awk '{ print substr($1, 1, 1) }'
   fi
 }
 
@@ -143,11 +145,14 @@ do_start() {
   rm -f "$pidfile"
   # The daemon must not keep the caller's descriptors: a caller that reads our stdout
   # until EOF (a pipe, $(...), ssh) would otherwise wait for the daemon to exit.
-  if [ "$SVC_LEAK" = 1 ]; then
-    (svc_run) </dev/null 3>&- &
-  else
-    (svc_run) </dev/null >/dev/null 2>&1 3>&- &
-  fi
+  # Redirect inside the subshell so yash does not leave an outer job process holding stdout.
+  (
+    exec </dev/null 3>&-
+    if [ "$SVC_LEAK" != 1 ]; then
+      exec >/dev/null 2>&1
+    fi
+    svc_run
+  ) &
   pid=$!
   printf '%s\n' "$pid" >"$pidfile.$$" && mv -f "$pidfile.$$" "$pidfile"
   echo "Starting $svc_name: pid $pid"

@@ -203,9 +203,9 @@ The shell matters only for what it passes in: native zsh does not field split an
 | `-r` and a symlink to a file inside the tree | not specified | skipped (lab) | skipped (lab) | skipped (`LINK_SKIP`) | read (lab) |
 | `-r` on a command-line symlink to a directory | not specified | followed (lab) | not followed (lab), exit 1 (measured) | not followed (`LINK_SKIP`) | followed (lab) |
 | `-R` and a symlink to a directory | not specified | followed (lab) | not followed (lab) | not followed unless `-S` | followed (lab) |
-| `grep x f >>f` | not specified | refused, exit 2 (lab) | copies, exit 0 (lab) | copies (no inode check in source) | copies, exit 0 (lab) |
+| `grep x f >>f` | not specified | refused, exit 2 (lab) | copies, exit 0 (lab) | copies (no inode check in source) | copies its own first copy again: one line becomes three, exit 0 (lab; BusyBox on glibc in the Debian image gives two) |
 | Option after an operand (`grep pat f -v`) | Guideline 9: options precede operands | permuted unless `POSIXLY_CORRECT` | permuted unless `POSIXLY_CORRECT` (measured) | `getopt_long` | permuted (musl `getopt_long`) |
-| `\d` in a BRE | undefined (XBD 9.3.2) | literal `d` plus `stray \ before d` warning (lab) | digit class via `REG_ENHANCED` (lab) | not a digit class: grep links `libregex`, whose GNU extensions cover `\w`, `\W`, `\s`, `\S`, `\b`, and `\B` but not `\d`, and `may_escape` rejects an escaped letter, so `regcomp` fails with `REG_EESCAPE` (`lib/libc/regex/regcomp.c`, read not run) | digit class via `tre_macros` (lab) |
+| `\d` in a BRE | undefined (XBD 9.3.2) | literal `d` plus `stray \ before d` warning; Debian and Ubuntu patch the warning off unless `DEB_GREP_ENABLE_STRAY_BACKSLASH_WARN` is set (lab, Debian grep 3.11) | digit class via `REG_ENHANCED` (lab) | not a digit class: grep links `libregex`, whose GNU extensions cover `\w`, `\W`, `\s`, `\S`, `\b`, and `\B` but not `\d`, and `may_escape` rejects an escaped letter, so `regcomp` fails with `REG_EESCAPE` (`lib/libc/regex/regcomp.c`, read not run) | digit class via `tre_macros` (lab) |
 | `GREP_OPTIONS` | not specified | ignored since 3.6 | honored (measured) | honored (`grep.c`) | not read (no reference in `grep.c`) |
 | `-P` | not specified | PCRE2, one pattern | absent (Apple `optstr`) | absent (`optstr`) | absent (`OPTSTR_GREP`) |
 | `-z` | not specified | yes | yes | yes | only with `CONFIG_EXTRA_COMPAT` |
@@ -261,7 +261,7 @@ far.bin: out=<match> err=<> rc=0
 grep=<x1> rest=<>
 ```
 
-What the bats file asserts for GNU grep 3.12 (from `src/grep.c`; not run on this host):
+What the bats file asserts for GNU grep 3.12 (from `src/grep.c`; not run on this host, and GNU grep 3.11 in the Debian matrix image produced it under every shell on 2026-12-03):
 
 ```text
 small.bin: out=<> err=<grep: small.bin: binary file matches> rc=0
@@ -270,7 +270,7 @@ far.bin: out=<match> err=<> rc=0
 grep=<x1> rest=<b,x2,c,>
 ```
 
-What it asserts for BusyBox 1.37 on musl (from `findutils/grep.c` and musl `__stdio_exit.c`; not run on this host):
+What it asserts for BusyBox 1.37 on musl (from `findutils/grep.c` and musl `__stdio_exit.c`; not run on this host, and the Alpine matrix image produced it under every shell on 2026-12-03):
 
 ```text
 small.bin: out=<match> err=<> rc=0
@@ -314,6 +314,7 @@ The other modes assert the rest of the Portability table: `exit`, `patterns`, `r
 > [!warning] grep 3.8 warnings on stderr break strict wrappers
 > Trigger: `egrep`, `fgrep`, or a pattern with a stray backslash such as `\d`, `\/`, or `\:` on GNU grep 3.8 or later.
 > Symptom: `egrep: warning: egrep is obsolescent` or `grep: warning: stray \ before d` on stderr; CI jobs that fail on any stderr output break, and `\d` silently means the letter `d` (the lab's `backslash_d=<ad,>`); the NEWS says the warnings "are likely to be errors in future releases" (grep-3.12 `NEWS`, 3.8).
+> Debian and Ubuntu builds hide the stray-backslash warning unless `DEB_GREP_ENABLE_STRAY_BACKSLASH_WARN` is set (Debian grep 3.11 in the matrix image, where the lab asserts both), so a pattern that is silent on a Debian runner can warn on Fedora, Arch, or Homebrew GNU grep.
 > Fix: use `grep -E` and `grep -F`, write `[[:digit:]]` or `[0-9]`, and lint patterns for backslashes before ordinary characters.
 
 > [!warning] `-r` returns different file sets on different systems
@@ -323,7 +324,7 @@ The other modes assert the rest of the Portability table: `exit`, `patterns`, `r
 
 > [!warning] `grep pat f >>f` loops or corrupts outside GNU grep
 > Trigger: redirecting output into a file that is also an input, often through a glob such as `grep TODO * >todo.txt`.
-> Symptom: GNU grep refuses that one file with `input file is also the output` and exits 2 (the lab), while BSD and BusyBox read their own output; for a small file the copy is harmless (`lines=2`), but once the output exceeds the stdio buffer the reader can keep finding new matches it just wrote until the disk fills, which is the loop GNU's comment in `grepdesc` describes.
+> Symptom: GNU grep refuses that one file with `input file is also the output` and exits 2 (the lab), while BSD and BusyBox read their own output; for a small file BSD and BusyBox on glibc copy once (`lines=2`), BusyBox on musl copies its own first copy again (`lines=3`, because musl's stdout is line buffered until its first write finds no terminal, `src/stdio/__stdout_write.c`), and once the output exceeds the stdio buffer the reader can keep finding new matches it just wrote until the disk fills, which is the loop GNU's comment in `grepdesc` describes.
 > Fix: write to a temporary file in another directory and rename it.
 
 > [!warning] Long lines and `-F` have had memory-safety bugs

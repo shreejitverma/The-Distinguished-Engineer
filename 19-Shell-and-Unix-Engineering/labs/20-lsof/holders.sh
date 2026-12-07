@@ -3,8 +3,22 @@
 # Starts a reader in the background, finds it with lsof -t, and prints the exit status lsof
 # returns while FILE is held and after the reader has exited.
 file=$1
-# shellcheck disable=SC2217 # sleep never reads stdin; the redirection only makes it hold the file
-/bin/sleep 5 <"$file" &
+gate=$file.gate
+mkfifo "$gate" || exit 1
+job=
+cleanup() {
+  if [ -n "$job" ]; then
+    kill -KILL "$job" 2>/dev/null || :
+    { wait "$job" || :; } 2>/dev/null
+  fi
+  rm -f "$gate"
+}
+trap cleanup EXIT
+(
+  exec 3<"$file"
+  # Block until the parent ends the holder after its last query.
+  read -r _ <"$gate"
+) &
 job=$!
 tries=0
 pids=
@@ -22,6 +36,7 @@ else
 fi
 lsof -t -- "$file" >/dev/null 2>&1
 echo "status-while-held=$?"
-wait "$job"
+cleanup
+job=
 lsof -t -- "$file" >/dev/null 2>&1
 echo "status-after-release=$?"

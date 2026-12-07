@@ -115,11 +115,18 @@ mode_hold_open() {
   f=$d/fifo
   mkfifo "$f" || exit 1
   exec 3<>"$f"
+  # The reader's own shell closes descriptor 3 with exec: a redirection on the group, as in
+  # { ...; } 3>&- &, lets mksh, posh, and yash keep a saved copy of the descriptor in a shell
+  # process that waits for cat, so the FIFO would never report EOF to it. It opens the FIFO
+  # with exec too and reports that before reading, so the writes below never race its open.
   {
-    cat <"$f" >"$d/r.out"
+    exec 3>&- <"$f"
+    : >"$d/r.open"
+    cat >"$d/r.out"
     : >"$d/r.done"
-  } 3>&- &
+  } &
   track $!
+  wait_file "$d/r.open" 10
   echo a >"$f"
   echo b >"$f"
   /bin/sleep 1
@@ -134,12 +141,19 @@ mode_leaked_descriptor() {
   f=$d/fifo
   mkfifo "$f" || exit 1
   exec 3<>"$f"
+  # The reader opens the FIFO before the parent writes and closes: if the parent's close came
+  # first, nobody would hold the FIFO open (ksh93 and mksh give the leaker no copy) and the
+  # reader's open would wait for a writer forever.
   {
-    cat <"$f" >"$d/r.out"
+    exec 3>&- <"$f"
+    : >"$d/r.open"
+    cat >"$d/r.out"
     : >"$d/r.done"
-  } 3>&- &
+  } &
   track $!
-  # The leaker inherits descriptor 3 and holds it for 3 seconds without touching the FIFO.
+  wait_file "$d/r.open" 10
+  # The leaker inherits descriptor 3 and holds it for 3 seconds without touching the FIFO,
+  # except in ksh93 and mksh, which mark a descriptor above 2 opened by exec close-on-exec.
   /bin/sleep 3 &
   track $!
   echo a >"$f"
@@ -185,9 +199,10 @@ mode_many_writers() {
   mkfifo "$f" || exit 1
   exec 3<>"$f"
   {
+    exec 3>&-
     cat <"$f" >"$d/all.out"
     : >"$d/r.done"
-  } 3>&- &
+  } &
   track $!
   wpids=
   for c in A B C D; do
@@ -251,12 +266,27 @@ mode_rpc() {
 mode_reopen_loss() {
   f=$d/fifo
   mkfifo "$f" || exit 1
+  # Every writer below opens the FIFO and then waits for the reader's marker, created once the
+  # reader's open has returned, before it writes and closes: a writer that opened, wrote, and
+  # closed while the reader was still waking from its open left the reader asleep in open(2) on
+  # macOS (seen under load; the writer had exited and the reader never returned).
   {
-    printf 'a\nb\nc\n' >"$f"
+    {
+      wait_file "$d/f.open" 10
+      printf 'a\nb\nc\n'
+    } >"$f"
+    : >"$d/w.done"
   } &
   track $!
+  # Each iteration opens the FIFO, waits until the writer has closed it (w.done is created only
+  # after the writer's redirection is undone), then reads one line and closes the FIFO. With no
+  # descriptor left open the FIFO discards the unread lines, and the next open waits forever.
   {
-    while read -r line <"$f"; do
+    while {
+      : >"$d/f.open"
+      wait_file "$d/w.done" 5
+      read -r line
+    } <"$f"; do
       echo "$line"
     done >"$d/loop.out"
     : >"$d/loop.done"
@@ -268,12 +298,16 @@ mode_reopen_loss() {
   g=$d/fifo2
   mkfifo "$g" || exit 1
   {
-    printf 'a\nb\nc\n' >"$g"
-  } &
+    wait_file "$d/g.open" 10
+    printf 'a\nb\nc\n'
+  } >"$g" &
   track $!
-  while read -r line; do
-    echo "$line"
-  done <"$g" >"$d/single.out"
+  {
+    : >"$d/g.open"
+    while read -r line; do
+      echo "$line"
+    done
+  } <"$g" >"$d/single.out"
   join_kv single-open-lines "$d/single.out"
 }
 
@@ -315,9 +349,11 @@ mode_reader_dies() {
   track $!
   {
     exec 3>"$f"
-    printf 'one\n' >&3
+    # echo, not printf: printf is an external program in mksh and posh, and the point is the
+    # writing shell itself dying of SIGPIPE.
+    echo one >&3
     /bin/sleep 1
-    printf 'two\n' >&3
+    echo two >&3
     : >"$d/survived"
   } 2>/dev/null &
   wpid=$!

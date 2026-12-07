@@ -37,7 +37,7 @@ Part of [The POSIX Shell Language](README.md) in [Shell and Unix Engineering](..
 - Mechanism: the tokenizer keeps quote characters inside the word, every expansion and the pattern matcher consume the "was this character quoted" mark, and quote removal finally deletes the marks and the quoting syntax so that `execve(2)` sees plain bytes `(POSIX.1-2024 XCU 2.6.7)`.
 - Rule: a quote character is removed if it was special in the original word and kept if it was itself quoted (the "golden rule" of `(POSIX.1-2024 XCU C.2.6.7)`); characters that arrive through `$x`, `$(...)` or `$((...))` are data and are never rescanned.
 - Trap: quote removal happens once per parse, so a value pasted into `eval`, `sh -c`, `ssh host cmd` or a generated script is parsed again and its quotes are live again; this is the mechanism behind injection through `eval` and generated command lines, for example `(CVE-2021-42740)`.
-- Portability fact: the core behavior is identical in every shell measured in the matrix, but `${u:=a\ b}` and `"${bar-\}}"` differ in bash 3.2, `$'abc'` is the literal text `$abc` in dash and posh, and `xargs` runs its own, different quote removal on its input.
+- Portability fact: the core behavior is identical in every shell measured in the matrix, but `${u:=a\ b}` and `"${bar-\}}"` differ in bash 3.2, `$'abc'` is the literal text `$abc` in dash 0.5.12, Apple's dash, and posh, and `xargs` runs its own, different quote removal on its input.
 - When not to use it: never build a command line by concatenating data and hoping the quotes work; pass data as separate arguments, as positional parameters, or through `sh_quote` (single quotes with `'\''`) when one more parse is unavoidable.
 
 ## Mental model
@@ -292,9 +292,10 @@ Run it with `bats labs/03-quote-removal/quote-removal.bats`, or `LAB_SHELL="dash
 > Symptom: `${u:=a\ b}` gives one field `a b` where the rationale says two, and `"${bar-\}}"` keeps the backslash (`\}`), while bash 4.4 and later give two fields and `}` (measured in the matrix), as do 4.2.0 and 4.3.0 in a hand run.
 > Fix: do not rely on `:=` with a word that must split, and keep a `}` out of a default word inside `"${...}"` by putting the word in a variable first.
 
-> [!warning] `$'...'` is not portable to dash and posh
-> Trigger: `$'abc'` or `$'a\'b'` under dash or posh, including a `#!/bin/sh` script on Debian.
-> Symptom: dash and posh parse `$'abc'` as a literal dollar sign beside a single-quoted word, and quote removal leaves the literal text `$abc` (lab `dollar-single`).
+> [!warning] Dollar-single-quoting in older dash and posh
+> Trigger: `$'abc'` or `$'a\'b'` under dash 0.5.12, Apple's dash, or posh.
+> Homebrew dash 0.5.13.6 parses both forms and the lab asserts the resulting `abc` and `a'b` arguments.
+> Symptom: these older shells parse `$'abc'` as a literal dollar sign beside a single-quoted word, and quote removal leaves the literal text `$abc` (lab `dollar-single`).
 > `$'a\'b'` is a syntax error: dash exits 2 and the message ends with `eval: Syntax error: Unterminated quoted string`, and posh exits 1 and the message ends with `: no closing quote` (lab `dollar-single-escape`).
 > Fix: use `printf` with a format for control characters, or declare `#!/bin/bash`; note that `printf %q` and `${v@Q}` are not portable: a hand run in the matrix shows `printf %q` failing in dash, BusyBox ash and yash and working in bash, zsh, ksh93, mksh and posh, and `${v@Q}` working only in mksh and bash from 4.4 (bash 3.2 rejects it).
 > `%q` may itself emit `$'...'` `(bash-5.3 doc/bashref.texi, printf)`, and ksh93 prints `$'it\'s'` for `it's` (hand run).

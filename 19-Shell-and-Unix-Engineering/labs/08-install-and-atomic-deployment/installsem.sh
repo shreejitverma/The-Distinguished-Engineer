@@ -70,17 +70,22 @@ probe_compare() {
   printf 'same\n' >src
   install -m 644 src dst 2>/dev/null
   first=$(inode dst)
+  # Hold an open descriptor on dst so an unlink-then-create cannot recycle its inode number.
+  exec 3<dst
   install -C -m 644 src dst 2>/dev/null
   rc=$?
   if [ "$rc" -ne 0 ]; then
+    exec 3<&-
     echo "rc=$rc"
     return
   fi
   second=$(inode dst)
   printf 'changed\n' >src
   install -C -m 644 src dst 2>/dev/null
+  third=$(inode dst)
+  exec 3<&-
   echo "rc=$rc identical_kept=$(yes_if_equal "$first" "$second")" \
-    "changed_replaced=$(yes_if_equal no "$(yes_if_equal "$second" "$(inode dst)")")" \
+    "changed_replaced=$(yes_if_equal no "$(yes_if_equal "$second" "$third")")" \
     "content=$(cat dst)"
 }
 

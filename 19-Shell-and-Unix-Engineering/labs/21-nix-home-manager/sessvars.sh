@@ -14,7 +14,8 @@ shift 2
   printf '%s\n' 'if [ -n "${__HM_SESS_VARS_SOURCED-}" ]; then return; fi'
   printf '%s\n' 'export __HM_SESS_VARS_SOURCED=1'
   printf '\n'
-  for kv in "$@"; do
+  # "for kv;" walks the positional parameters; posh 0.14.1 rejects an empty "$@" under set -u.
+  for kv; do
     printf 'export %s="%s"\n' "${kv%%=*}" "${kv#*=}"
   done
   # shellcheck disable=SC2016 # the format is written to a file for a later shell to expand

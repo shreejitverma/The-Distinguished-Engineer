@@ -280,24 +280,35 @@ case $mode in
     ) 9>>"$lock"
     ;;
   inherit | inherit-closed | inherit-closed-exec)
-    pidfile=$lock.pid
+    ready=$lock.ready
+    # The child writes its pid to $ready once it runs, after its own redirections, and then
+    # becomes sleep; probing only after that sees the descriptors the child really keeps,
+    # instead of racing a child that has been forked but has not yet closed fd 9.
+    # shellcheck disable=SC2016 # $$ and $1 belong to the child sh
+    child='echo "$$" >"$1"; exec /bin/sleep 5'
+    rm -f "$ready"
     (
       try_lock 9 || exit 1
       case $mode in
-        inherit) /bin/sleep 5 & ;;
-        inherit-closed) /bin/sleep 5 9>&- & ;;
-        *) exec /bin/sleep 5 9>&- & ;;
+        inherit) /bin/sh -c "$child" sh "$ready" & ;;
+        inherit-closed) /bin/sh -c "$child" sh "$ready" 9>&- & ;;
+        *) exec /bin/sh -c "$child" sh "$ready" 9>&- & ;;
       esac
-      echo "$!" >"$pidfile"
     ) 9>>"$lock"
+    n=0
+    while [ ! -s "$ready" ] && [ "$n" -lt 100 ]; do
+      /bin/sleep 0.1
+      n=$((n + 1))
+    done
     probe_lock "$lock"
-    read -r pid <"$pidfile"
+    read -r pid <"$ready"
     kill "$pid"
     ;;
 esac
 ```
 
-The `inherit-closed-exec` mode is the same with `exec /bin/sleep 5 9>&- &`, which the lab asserts prints `free` in every shell, while plain `inherit-closed` prints `busy` under yash 2.58.1 (test 12 branches on the shell family).
+The child is a small `sh` that records its pid and then becomes `/bin/sleep 5`, so the probe runs only after the child has applied its own redirections; probing right after the fork raced a child that had not yet closed fd 9 and printed `busy` under load (seen in the Alpine matrix image).
+The `inherit-closed-exec` mode is the same with `exec CHILD 9>&- &`, which the lab asserts prints `free` in every shell, while plain `inherit-closed` prints `busy` under yash 2.58.1 (test 12 branches on the shell family).
 The `rm-race` mode reproduces the classic lock file deletion bug: holder A locks, waiter B opens the same path and blocks, A runs `rm -f "$lock"` and exits, B is granted the lock on the now nameless inode, and C opens the path, creates a new inode, and is granted a lock too.
 The `keep-file` mode runs the same sequence without the `rm`, and C is refused.
 

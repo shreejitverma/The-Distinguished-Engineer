@@ -15,6 +15,13 @@ setup() {
   FAMILY=$(lab_shell_family)
 }
 
+# bash_posix: succeed when the shell under test is bash in POSIX mode (macOS /bin/sh is bash 3.2 started as sh).
+bash_posix() {
+  [ "$FAMILY" = bash ] || return 1
+  run_lab_c '[ -o posix ]'
+  [ "$status" -eq 0 ]
+}
+
 # walk: run the walk script in this test's scratch directory; the lines land in $lines.
 walk() {
   run_lab "$WALK" "$BATS_TEST_TMPDIR"
@@ -43,9 +50,9 @@ expect() {
   [ "$got" = "$2" ]
 }
 
-# last_line: print the last line of the captured output.
-last_line() {
-  printf '%s\n' "${lines[${#lines[@]} - 1]}"
+# last_is TEXT: the last line of the captured output must equal TEXT exactly.
+last_is() {
+  [ "${lines[${#lines[@]} - 1]}" = "$1" ]
 }
 
 @test "a function wins over a PATH command and command bypasses it" {
@@ -62,7 +69,7 @@ last_line() {
   expect "status directory" 126
 }
 
-@test "an unusable #! interpreter is 126 in bash (127 in bash 5.2) and 127 elsewhere" {
+@test "an unusable #! interpreter is 126 in bash (127 in bash 5.2) and mksh, 1 in posh, and 127 elsewhere" {
   walk
   case $FAMILY in
     bash)
@@ -73,15 +80,53 @@ last_line() {
         *) expect "status bad-interpreter" 126 ;;
       esac
       ;;
-    zsh | zsh-sh | dash | ksh93 | mksh | yash | posh | busybox) expect "status bad-interpreter" 127 ;;
+    zsh | zsh-sh | dash | ksh93 | yash | busybox) expect "status bad-interpreter" 127 ;;
+    # mksh R59 reports any execve failure other than ENOENT on the search as 126 (measured in both images).
+    mksh) expect "status bad-interpreter" 126 ;;
+    # posh 0.14.1 maps every execve failure except EACCES to 1 once the file was found (measured).
+    posh) expect "status bad-interpreter" 1 ;;
     *) false ;;
   esac
 }
 
-@test "a function named like a special builtin is accepted by bash and zsh and rejected by dash and ksh93" {
+@test "a function named like a special builtin shadows it in default bash, zsh and BusyBox, loses to it in POSIX shells, or is rejected" {
+  if bash_posix; then posix=yes; else posix=no; fi
+  version=$(lab_shell_version)
   run_lab_c 'eval() { echo FUNC; }; eval x; echo "st=$?"'
   case $FAMILY in
-    bash | zsh | zsh-sh) [ "$output" = "$(printf 'FUNC\nst=0')" ] ;;
+    bash)
+      case $posix,$version in
+        no,*) [ "$output" = "$(printf 'FUNC\nst=0')" ] ;;
+        # POSIX mode in bash 3.2 accepts the definition but finds the special builtin first, so eval runs "x".
+        yes,3.*)
+          [ "$status" -eq 0 ]
+          last_is "st=127"
+          case $output in
+            *FUNC*) false ;;
+            *) ;;
+          esac
+          ;;
+        # bash 4.4 and later reject the definition in POSIX mode and the non-interactive shell exits.
+        yes,*)
+          [ "$status" -eq 2 ]
+          case $output in
+            *"\`eval': is a special builtin"*) ;;
+            *) false ;;
+          esac
+          ;;
+        *) false ;;
+      esac
+      ;;
+    zsh | zsh-sh | busybox) [ "$output" = "$(printf 'FUNC\nst=0')" ] ;;
+    # measured in the matrix: the definition is accepted, but lookup finds the special builtin before the function
+    mksh | yash | posh)
+      [ "$status" -eq 0 ]
+      last_is "st=127"
+      case $output in
+        *FUNC*) false ;;
+        *) ;;
+      esac
+      ;;
     dash)
       [ "$status" -ne 0 ]
       case $output in
@@ -96,8 +141,6 @@ last_line() {
         *) false ;;
       esac
       ;;
-    # mksh, yash, posh, and BusyBox ash were not measured for this rule
-    mksh | yash | posh | busybox) skip "function-over-special-builtin not measured in $FAMILY" ;;
     *) false ;;
   esac
 }
@@ -133,11 +176,16 @@ last_line() {
   esac
 }
 
-@test "an assignment before a special builtin persists except in bash and native zsh" {
+@test "an assignment before a special builtin persists except in default bash and native zsh" {
+  if bash_posix; then posix=yes; else posix=no; fi
   walk
   case $FAMILY in
     bash)
-      expect "assignment special-builtin-persists" no
+      if [ "$posix" = yes ]; then
+        expect "assignment special-builtin-persists" yes
+      else
+        expect "assignment special-builtin-persists" no
+      fi
       # POSIX mode switches the persistence on (bash-5.3 execute_cmd.c, execute_simple_command).
       run_lab_c 'set -o posix; X=1 :; echo "${X-unset}"'
       [ "$status" -eq 0 ]
@@ -150,22 +198,45 @@ last_line() {
 }
 
 @test "an assignment before a function call is visible inside it and persists per shell" {
+  if bash_posix; then posix=yes; else posix=no; fi
+  version=$(lab_shell_version)
   walk
   expect "assignment function-sees" 1
   case $FAMILY in
-    bash | zsh | dash) expect "assignment function-persists" no ;;
+    bash)
+      # measured: bash 3.2 and 4.4 keep it in POSIX mode, bash 5.1, 5.2 and 5.3 do not; default mode never does.
+      case $posix,$version in
+        yes,3.* | yes,4.*) expect "assignment function-persists" yes ;;
+        *) expect "assignment function-persists" no ;;
+      esac
+      ;;
+    zsh | dash) expect "assignment function-persists" no ;;
     zsh-sh | ksh93) expect "assignment function-persists" yes ;;
     # POSIX XCU 2.9.1.2 leaves persistence after a function unspecified; either answer conforms.
-    mksh | yash | posh | busybox) val "assignment function-persists" | grep -E -x 'yes|no' ;;
+    mksh | yash | posh | busybox)
+      got=$(val "assignment function-persists")
+      case $got in
+        yes | no) ;;
+        *) false ;;
+      esac
+      ;;
     *) false ;;
   esac
 }
 
-@test "a redirection error on a special builtin ends a POSIX shell but not bash or native zsh" {
+@test "a redirection error on a special builtin ends a POSIX shell but not default bash, default yash, or native zsh" {
+  if bash_posix; then posix=yes; else posix=no; fi
+  if [ "$FAMILY" = yash ]; then
+    # yash applies the POSIX rule only with posixlycorrect on (measured: 2.58.1 continues by default,
+    # exits 2 under -o posix).
+    run_lab_c '[ -o posixlycorrect ]'
+    if [ "$status" -eq 0 ]; then posix=yes; fi
+  fi
   walk
-  case $FAMILY in
-    bash | zsh) expect "redirect special-builtin-error-continues" yes ;;
-    zsh-sh | dash | ksh93 | mksh | yash | posh | busybox) expect "redirect special-builtin-error-continues" no ;;
+  case $FAMILY,$posix in
+    bash,yes | yash,yes) expect "redirect special-builtin-error-continues" no ;;
+    bash,no | yash,no | zsh,*) expect "redirect special-builtin-error-continues" yes ;;
+    zsh-sh,* | dash,* | ksh93,* | mksh,* | posh,* | busybox,*) expect "redirect special-builtin-error-continues" no ;;
     *) false ;;
   esac
   # A regular builtin never ends the shell, in any family (POSIX XCU 2.8.1).
@@ -230,14 +301,14 @@ last_line() {
   run_lab_c '{ /bin/sh -c "kill -TERM \$\$"; } 2>/dev/null; echo "st=$?"'
   [ "$status" -eq 0 ]
   case $FAMILY in
-    ksh93) [ "$(last_line)" = "st=271" ] ;;
-    yash) [ "$(last_line)" = "st=399" ] ;;
-    bash | zsh | zsh-sh | dash | mksh | posh | busybox) [ "$(last_line)" = "st=143" ] ;;
+    ksh93) last_is "st=271" ;;
+    yash) last_is "st=399" ;;
+    bash | zsh | zsh-sh | dash | mksh | posh | busybox) last_is "st=143" ;;
     *) false ;;
   esac
 }
 
-@test "command_not_found_handle is a bash 4 feature" {
+@test "command_not_found_handle is a bash 4 feature that BusyBox ash imitates without its status" {
   run_lab_c 'command_not_found_handle() { echo "HANDLE:$1"; return 99; }; { nosuchcmd_zzz a; } 2>/dev/null; echo "st=$?"'
   [ "$status" -eq 0 ]
   case $FAMILY in
@@ -254,7 +325,13 @@ last_line() {
         *) false ;;
       esac
       ;;
-    zsh | zsh-sh | dash | mksh | yash | posh | busybox) [ "$output" = "st=127" ] ;;
+    # BusyBox ash (ASH_BASH_NOT_FOUND_HOOK) calls the handler with the command name only and then forces 127.
+    busybox)
+      [ "$output" = "$(printf 'HANDLE:nosuchcmd_zzz\nst=127')" ]
+      run_lab_c 'command_not_found_handle() { echo "argc=$#"; }; nosuchcmd_zzz a b'
+      [ "$output" = "argc=1" ]
+      ;;
+    zsh | zsh-sh | dash | mksh | yash | posh) [ "$output" = "st=127" ] ;;
     *) false ;;
   esac
 }
@@ -319,7 +396,7 @@ last_line() {
   esac
 }
 
-@test "bash names a CRLF interpreter with ^M in its bad interpreter message" {
+@test "bash names a CRLF interpreter with ^M in its bad interpreter message, mksh returns 126, posh 1, others 127" {
   printf '#!/bin/sh\r\necho hi\r\n' >"$BATS_TEST_TMPDIR/crlf"
   chmod +x "$BATS_TEST_TMPDIR/crlf"
   run_lab_c '"$1"; echo "st=$?"' x "$BATS_TEST_TMPDIR/crlf"
@@ -341,18 +418,21 @@ last_line() {
           ;;
       esac
       ;;
-    zsh | zsh-sh | dash | ksh93 | mksh | yash | posh | busybox) [ "$(last_line)" = "st=127" ] ;;
+    zsh | zsh-sh | dash | ksh93 | yash | busybox) last_is "st=127" ;;
+    mksh) last_is "st=126" ;;
+    posh) last_is "st=1" ;;
     *) false ;;
   esac
 }
 
-@test "an argument of 2000000 bytes makes execve fail with E2BIG and the shell reports 126 (zsh says 127)" {
+@test "an argument of 2000000 bytes makes execve fail with E2BIG and the shell reports 126 (zsh 127, posh 1)" {
   # one 2000000-byte string exceeds MAX_ARG_STRLEN (32 pages) on Linux and ARG_MAX on macOS
   run_lab_c 'x=$(head -c 2000000 /dev/zero | tr "\000" a); { /bin/echo "$x" >/dev/null; } 2>&1; echo "st=$?"'
   [ "$status" -eq 0 ]
   case $FAMILY in
-    zsh | zsh-sh) [ "$(last_line)" = "st=127" ] ;;
-    bash | dash | ksh93 | mksh | yash | posh | busybox) [ "$(last_line)" = "st=126" ] ;;
+    zsh | zsh-sh) last_is "st=127" ;;
+    bash | dash | ksh93 | mksh | yash | busybox) last_is "st=126" ;;
+    posh) last_is "st=1" ;;
     *) false ;;
   esac
   case $output in

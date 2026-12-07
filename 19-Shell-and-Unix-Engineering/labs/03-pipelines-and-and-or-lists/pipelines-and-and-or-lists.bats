@@ -13,39 +13,10 @@ setup() {
 # dash depends on the build, so its expectation comes from the package version:
 # Debian patched pipefail in at 0.5.12-7, and upstream released it in 0.5.13.
 expect_pipefail() {
-  local real version cmd_path os
   case $(lab_shell_family) in
     bash | zsh | zsh-sh | ksh93 | mksh | yash | busybox) HAS_PIPEFAIL=yes ;;
     posh) HAS_PIPEFAIL=no ;;
-    dash)
-      lab_shell_words
-      cmd_path=$(command -v "${LAB_SHELL_WORDS[0]}")
-      real=$(readlink -f "${cmd_path}")
-      case $real in
-        /bin/dash | /usr/bin/dash) ;;
-        *) skip "no recorded pipefail expectation for unpackaged $real" ;;
-      esac
-      os=$(uname -s)
-      if command -v dpkg-query >/dev/null 2>&1; then
-        # shellcheck disable=SC2016 # ${Version} is a dpkg-query format field
-        version=$(dpkg-query -W -f='${Version}' dash)
-        if dpkg --compare-versions "$version" ge 0.5.12-7; then
-          HAS_PIPEFAIL=yes
-        else
-          HAS_PIPEFAIL=no
-        fi
-      elif command -v apk >/dev/null 2>&1; then
-        version=$(apk info -e -v dash 2>/dev/null)
-        case $(apk version -t "${version#dash-}" 0.5.13) in
-          "<") HAS_PIPEFAIL=no ;;
-          *) HAS_PIPEFAIL=yes ;;
-        esac
-      elif [ "${os}" = Darwin ]; then
-        HAS_PIPEFAIL=no
-      else
-        skip "no recorded pipefail expectation for dash on this platform"
-      fi
-      ;;
+    dash) HAS_PIPEFAIL=$(lab_dash_pipefail) || return 1 ;;
     *) false ;;
   esac
 }

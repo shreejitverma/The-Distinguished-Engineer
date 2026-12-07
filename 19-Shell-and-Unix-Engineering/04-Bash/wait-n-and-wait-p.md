@@ -351,6 +351,7 @@ summary: 4 tasks, 1 failed
 `b` ends first and frees its slot for `c`; `c` ends at 1 s and frees it for `d`; `a` ends last at 2 s, so the whole run takes 2 s instead of the 3 s that two batches of plain `wait` (2 s, then 1 s) would take.
 With one slot the order is the input order (`done a`, then `done b`), which is what proves the bound: the lab asserts both.
 The fallback is exercised by running the same file as `bash -c` with `POOL_WORK_SECONDS=1 ... 2 a:0:3 b:2:0`: on 5.1.16 and 5.2.29 `wait -n` never sees `a` and reports `b` first, and `wait PID` then recovers `a`'s 3, while 5.2.37 and 5.3.15 report `a` first.
+Every other shell refuses the pool through its `wait -n -p` probe, except posh 0.14.1 under `sh -c`: it parses the whole `-c` string before running any of it, so the bash-only `<<<` further down is a syntax error (status 1) before the probe runs (measured in the shell matrix; from a file posh runs line by line and reaches the probe).
 
 `probe.sh` reproduces each claim of this note in one mode; the core of the version story is mode `signaled`, shown here as a simplified excerpt (the probe adds `need_n` and runs it inside a `case`):
 

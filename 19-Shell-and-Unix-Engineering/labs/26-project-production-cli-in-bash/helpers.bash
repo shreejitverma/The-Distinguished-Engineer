@@ -26,9 +26,9 @@ stash_teardown() {
     if kill -0 "$p" 2>/dev/null; then
       kill -KILL "$p" 2>/dev/null || :
     fi
+    # Reap only the children this test started; a bare wait also waits for the Bats timer.
+    wait "$p" 2>/dev/null || :
   done
-  # Reap them so no zombie or job notice is left behind.
-  wait 2>/dev/null || :
 }
 
 # bash_family: set IS_BASH to 1 when the shell under test is bash.

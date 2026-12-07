@@ -134,10 +134,26 @@ crossover: year 3 (build is cheaper from here)" ]
 crossover: none within 3 years" ]
 }
 
-@test "breakeven: nine-digit inputs over 100 years stay exact" {
-  run_lab "$LAB/breakeven.sh" 999999999 999999999 0 0 100
+@test "breakeven: nine-digit inputs over 100 years stay exact, or are refused where arithmetic is 32-bit" {
+  local args refusal="breakeven.sh: a total would exceed 2147483647, the limit of this shell's arithmetic"
+  # The largest total that fits 32 bits is computed exactly in every shell.
+  run_lab "$LAB/breakeven.sh" 999999999 11474836 0 0 100
   [ "$status" -eq 0 ]
-  [[ $output == *$'\n''100 100999999899 0 buy'$'\n'* ]]
+  [[ $output == *$'\n''100 2147483599 0 buy'$'\n'* ]]
+  for args in "999999999 11474837 0 0 100:2147483699" "999999999 999999999 0 0 100:100999999899"; do
+    # shellcheck disable=SC2086,SC2248 # the argument list is deliberately word-split into separate operands
+    run_lab "$LAB/breakeven.sh" ${args%:*}
+    case $(lab_shell_family) in
+      mksh)
+        [ "$status" -eq 3 ]
+        [ "$output" = "$refusal" ]
+        ;;
+      *)
+        [ "$status" -eq 0 ]
+        [[ $output == *$'\n'"100 ${args#*:} 0 buy"$'\n'* ]]
+        ;;
+    esac
+  done
 }
 
 @test "breakeven: bad arguments exit 2 with the usage line" {
@@ -270,6 +286,18 @@ fake_hashers() {
   chmod +x "$1/sha256sum" "$1/shasum"
 }
 
+# plain_tools DIR: link the utilities verify-manifest.sh runs, other than a hasher, into DIR.
+# posh and mksh have no printf built-in, and yash runs printf, echo, [, and test only when
+# PATH also finds them, so a PATH that holds nothing but the fake hashers would break them.
+plain_tools() {
+  local tool target
+  mkdir -p "$1"
+  for tool in printf echo [ test; do
+    target=$(type -P "$tool")
+    ln -s "$target" "$1/$tool"
+  done
+}
+
 @test "verify-manifest prefers sha256sum, falls back to shasum -a 256, and exits 69 with neither" {
   local a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   local b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -281,17 +309,18 @@ fake_hashers() {
   mkdir "$BATS_TEST_TMPDIR/only-sha256sum" "$BATS_TEST_TMPDIR/only-shasum" "$BATS_TEST_TMPDIR/none"
   cp "$BATS_TEST_TMPDIR/both/sha256sum" "$BATS_TEST_TMPDIR/only-sha256sum/"
   cp "$BATS_TEST_TMPDIR/both/shasum" "$BATS_TEST_TMPDIR/only-shasum/"
+  plain_tools "$BATS_TEST_TMPDIR/tools"
   # With both present the sha256sum digest (a) must be the one compared.
-  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/both" "$BATS_TEST_TMPDIR/m-a" "$BATS_TEST_TMPDIR/vendor"
+  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/both:$BATS_TEST_TMPDIR/tools" "$BATS_TEST_TMPDIR/m-a" "$BATS_TEST_TMPDIR/vendor"
   [ "$status" -eq 0 ]
-  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/both" "$BATS_TEST_TMPDIR/m-b" "$BATS_TEST_TMPDIR/vendor"
+  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/both:$BATS_TEST_TMPDIR/tools" "$BATS_TEST_TMPDIR/m-b" "$BATS_TEST_TMPDIR/vendor"
   [ "$status" -eq 1 ]
   # With only shasum present its digest (b) is compared, which proves it was called with -a 256.
-  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/only-shasum" "$BATS_TEST_TMPDIR/m-b" "$BATS_TEST_TMPDIR/vendor"
+  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/only-shasum:$BATS_TEST_TMPDIR/tools" "$BATS_TEST_TMPDIR/m-b" "$BATS_TEST_TMPDIR/vendor"
   [ "$status" -eq 0 ]
-  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/only-sha256sum" "$BATS_TEST_TMPDIR/m-a" "$BATS_TEST_TMPDIR/vendor"
+  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/only-sha256sum:$BATS_TEST_TMPDIR/tools" "$BATS_TEST_TMPDIR/m-a" "$BATS_TEST_TMPDIR/vendor"
   [ "$status" -eq 0 ]
-  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/none" "$BATS_TEST_TMPDIR/m-a" "$BATS_TEST_TMPDIR/vendor"
+  run_lab_c 'script=$1; PATH=$2; shift 2; . "$script"' sh "$LAB/verify-manifest.sh" "$BATS_TEST_TMPDIR/none:$BATS_TEST_TMPDIR/tools" "$BATS_TEST_TMPDIR/m-a" "$BATS_TEST_TMPDIR/vendor"
   [ "$status" -eq 69 ]
   [ "$output" = "verify-manifest: neither sha256sum nor shasum is installed" ]
 }

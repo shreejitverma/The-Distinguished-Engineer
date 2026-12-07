@@ -91,7 +91,14 @@ is_bash_posix_mode() {
 @test "only posh aborts on an empty \"\$@\" under set -u, and the guarded form never aborts" {
   run_lab "$PROBE" args-nounset
   case $(lab_shell_family) in
-    posh) [ "$status" -ne 0 ] ;;
+    posh)
+      # posh 0.14.1 reports the unset @ inside the command substitution, which dies with an empty
+      # result; the script itself goes on (no set -e), and the guarded form still counts 0.
+      [ "$status" -eq 0 ]
+      [[ ${lines[0]} == *': @: parameter not set' ]]
+      [ "${lines[1]}" = 'plain=' ]
+      [ "${lines[2]}" = 'guarded=0' ]
+      ;;
     bash | zsh | zsh-sh | yash | busybox | mksh | ksh93 | dash)
       [ "$status" -eq 0 ]
       [ "${lines[0]}" = 'plain=0' ]
@@ -194,7 +201,14 @@ is_bash_posix_mode() {
   case $(lab_shell_family) in
     bash)
       case $(lab_shell_version) in
-        3.2.57*) [ "$output" = 'echo-backslash-n=interpreted echo-n=printed' ] ;;
+        3.2.57*)
+          # Apple's /bin/bash 3.2.57 makes echo interpret escapes and print -n in posix mode, which the
+          # prologue turns on; upstream 3.2.57 (the Alpine image's bash-3.2) keeps the bash behavior.
+          case $(uname -s) in
+            Darwin) [ "$output" = 'echo-backslash-n=interpreted echo-n=printed' ] ;;
+            *) [ "$output" = 'echo-backslash-n=literal echo-n=honored' ] ;;
+          esac
+          ;;
         3.*)
           # Other 3.x builds were not measured; either known class is accepted.
           case $output in
@@ -207,29 +221,15 @@ is_bash_posix_mode() {
       ;;
     zsh | zsh-sh) [ "$output" = 'echo-backslash-n=literal echo-n=honored' ] ;;
     dash) [ "$output" = 'echo-backslash-n=interpreted echo-n=honored' ] ;;
-    ksh93)
-      case $(lab_shell_version) in
-        *93u+m*)
-          case $output in
-            'echo-backslash-n=literal echo-n=honored' | 'echo-backslash-n=interpreted echo-n=honored' | 'echo-backslash-n=interpreted echo-n=printed') true ;;
-            *) false ;;
-          esac
-          ;;
-        *) [ "$output" = 'echo-backslash-n=literal echo-n=honored' ] ;;
-      esac
-      ;;
-    yash | busybox | posh | mksh)
-      # Not measured for these four; the three classes seen elsewhere in this lab are accepted.
-      case $output in
-        'echo-backslash-n=literal echo-n=honored' | 'echo-backslash-n=interpreted echo-n=honored' | 'echo-backslash-n=interpreted echo-n=printed') true ;;
-        *) false ;;
-      esac
-      ;;
+    ksh93) [ "$output" = 'echo-backslash-n=literal echo-n=honored' ] ;; # 93u+ on macOS, 93u+m 1.0.10 on Debian
+    yash) [ "$output" = 'echo-backslash-n=interpreted echo-n=printed' ] ;;
+    posh) [ "$output" = 'echo-backslash-n=interpreted echo-n=honored' ] ;;
+    busybox | mksh) [ "$output" = 'echo-backslash-n=literal echo-n=honored' ] ;;
     *) false ;;
   esac
 }
 
-@test "a bare file name for dot is searched in PATH only, except in bash 3.2" {
+@test "a bare file name for dot is searched in PATH only, except in bash 3.2 and Alpine's BusyBox ash" {
   dir=$(mktemp -d "$BATS_TEST_TMPDIR/dot.XXXXXX")
   run_lab "$PROBE" dot-path "$dir"
   case $(lab_shell_family) in
@@ -248,21 +248,26 @@ is_bash_posix_mode() {
           ;;
       esac
       ;;
-    zsh | zsh-sh | ksh93 | dash)
+    zsh | zsh-sh | ksh93 | dash | yash | posh | mksh)
       [ "$status" -ne 0 ]
       case $output in
         *sourced=*) false ;;
         *) true ;;
       esac
       ;;
-    yash | busybox | posh | mksh)
-      # Not measured for these four: either POSIX behavior or the bash 3.2 behavior is accepted.
-      case $status:$output in
-        0:'sourced=yes') true ;;
-        0:*) false ;;
-        *:*sourced=*) false ;;
-        *) true ;;
-      esac
+    busybox)
+      # The same BusyBox 1.37.0 differs by build: Alpine's falls back to the current directory after
+      # PATH, as bash 3.2 does, and Debian's fails like POSIX asks (measured in both matrix images).
+      if [ -e /etc/alpine-release ]; then
+        [ "$status" -eq 0 ]
+        [ "$output" = 'sourced=yes' ]
+      else
+        [ "$status" -ne 0 ]
+        case $output in
+          *sourced=*) false ;;
+          *) true ;;
+        esac
+      fi
       ;;
     *) false ;;
   esac
@@ -397,19 +402,7 @@ is_bash_posix_mode() {
   case $(lab_shell_family) in
     bash | zsh | zsh-sh) [ "$output" = 'source=0' ] ;;
     dash | yash | posh) [ "$output" = 'source=127' ] ;;
-    busybox | mksh) [ "$output" = 'source=0' ] ;;
-    ksh93)
-      case $(lab_shell_version) in
-        # ksh93u+m was not measured; only the macOS ksh93u+ is asserted.
-        *93u+m*)
-          case $output in
-            'source=0' | 'source=127') true ;;
-            *) false ;;
-          esac
-          ;;
-        *) [ "$output" = 'source=0' ] ;;
-      esac
-      ;;
+    busybox | mksh | ksh93) [ "$output" = 'source=0' ] ;; # ksh93: 93u+ on macOS, 93u+m 1.0.10 on Debian
     *) false ;;
   esac
 }

@@ -231,7 +231,7 @@ Shell rows: "lab" means the lab asserts the cell and it was run on the host (bas
 | posh 0.14.1 | swallowed (lab, matrix) | `-- x` (lab, matrix) | runs `--`, 127 (lab, matrix) | works (lab, matrix) | `OLDPWD` (lab, matrix) |
 | BusyBox ash | swallowed (lab, matrix) | `-- x` (lab, matrix) | works (lab, matrix; `ash.c` `execcmd`) | runs `--`, 127 (lab, matrix; `ash.c` `evalcmd`) | `OLDPWD` (lab, matrix) |
 
-The getopts rows of the lab (`--` ends options, an option-argument absorbs `--`, the first operand stops parsing, `-` is an operand, only the first `--` counts) are required by POSIX.1-2024 XCU getopts, and the host shells all agree; `echo - x` prints `x` in zsh (both modes) and `- x` in the other host shells (measured on the host, not in the lab).
+The getopts rows of the lab (`--` ends options, an option-argument absorbs `--`, the first operand stops parsing, `-` is an operand, only the first `--` counts) are required by POSIX.1-2024 XCU getopts, and every shell in the matrix agrees except posh 0.14.1 on glibc, whose `getopts` calls `getopt(3)` without a leading `+` and therefore permutes `x -a` and `- -a` unless `POSIXLY_CORRECT` is set (measured in the Debian 13 matrix image, 2026-12); `echo - x` prints `x` in zsh (both modes) and `- x` in the other host shells (measured on the host, not in the lab).
 
 Option parsers behind external utilities:
 

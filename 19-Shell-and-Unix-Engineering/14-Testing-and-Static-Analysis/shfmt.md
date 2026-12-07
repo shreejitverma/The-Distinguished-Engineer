@@ -42,6 +42,7 @@ Part of [Testing and Static Analysis](README.md) in [Shell and Unix Engineering]
 - Rule: keep layout policy in one root `.editorconfig` (keys `indent_style`, `indent_size`, `switch_case_indent`, `binary_next_line`, `space_redirects`, `shell_variant`) and gate CI with `shfmt -d .`, which exits 1 and prints a diff when any file differs.
 - Trap: any parser or printer flag on the command line (`-i`, `-ci`, `-p`, `-ln`, `-s`, `-bn`, `-sr`, `-kp`, `-fn`, `-mn`) switches EditorConfig off for the whole run, so `shfmt -i 2 -d .` silently stops honoring `indent_size`, `shell_variant`, and every other layout key.
 - Portability fact: `shfmt -p` rejects arrays, here-strings, the `function` keyword, `&>`, `|&`, C-style `for`, and `${a//b/c}`, but it accepts `[[ ... ]]` (it parses `[[` as an ordinary command word), and a `.sh` file with no shebang is parsed as bash, so shfmt alone is not a POSIX conformance check (measured with shfmt 3.14.1, as of 2026-11).
+  shfmt 3.15.0 (released 2026-12-01) rejects `[[`, `select`, and the `function` keyword by name under `-p` (changelog entry #1092), but `[ a == a ]` and `$'a\tb'` still pass, so the conclusion holds (measured 2026-12-04).
 - When not to use it: shfmt fails on files that are not valid shell (for example a `${{ ... }}` template placeholder) and it is not a linter; it finds no quoting, scope, or logic bugs, which is ShellCheck's job.
 
 ## Mental model
@@ -140,6 +141,11 @@ The `[[` and `$'...'` rows are the two that surprise people.
 POSIX has no `[[`, so a POSIX shell looks for a command named `[[` (dash: `[[: not found`, status 127, measured).
 shfmt models that faithfully: `[[`, `$a`, `==`, `b`, `&&`, `-n`, `$c`, `]]` all parse as ordinary words and an and-list, so nothing is wrong at the grammar level and nothing is reported.
 Detecting `[[` in a script meant for `/bin/sh` is a ShellCheck job (see [[ShellCheck-Warning-Families]]).
+
+> [!note] Changed in shfmt 3.15.0
+> The 3.15.0 changelog (released 2026-12-01) lists "Reject `[[`, `select`, and `function` with `LangPOSIX`" (#1092).
+> Measured with the 3.15.0 binary on 2026-12-04: `[[ $a == b && -n $c ]]` fails with ``1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as posix``, `function f { :; }` fails with ``1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as posix``, and `select x in a b; do :; done` fails with ``1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as posix`` (3.14.1 reports ``1:18: `do` can only be used in a loop`` for that line).
+> Lab tests 6 and 8 read `shfmt --version` and assert each version's actual output.
 
 For `$'...'`, POSIX.1-2024 XCU 2.2.4 added dollar-single-quotes, but `LangPOSIX` in shfmt v3.14.1 still cites POSIX.1-2017 (`syntax/parser.go:47`) and `regToken('$')` only emits `dollSglQuote` for `langBashLike | LangMirBSDKorn | LangZsh` (`syntax/lexer.go:541`).
 Under `-p`, `$` before `'` is emitted as a `dollar` token that `wordPart` turns into a literal `$` (`*syntax.Lit`), followed by an ordinary single-quoted string (`*syntax.SglQuoted` with `Dollar: false`, `syntax/parser.go:1269-1305`).
@@ -279,7 +285,7 @@ All values are from shfmt v3.14.1 (released 2026-09-06) unless a row says otherw
 | EditorConfig fallback space indent | 8 spaces | `cmd/shfmt/main.go:420-424` | Used when `indent_style = space` has no positive `indent_size` |
 | Exit status 0 / 1 / 2 | clean / error or diff / unknown flag | `cmd/shfmt/main.go`, Go `flag` | 2 is only Go's unknown-flag exit (`shfmt --bogus`, measured); `--detect=nope` and `-p -ln=bash` exit 1 |
 | Nesting limit | none in v3.14.1; 10,000 on main | measured; main `syntax/parser.go` | 20,000 nested constructs format without error on 3.14.1 |
-| Lab tests | 19 | `labs/14-shfmt/test_shfmt.bats` | All passed on macOS under `/bin/sh` (bash 3.2.57 POSIX mode) |
+| Lab tests | 19 | `labs/14-shfmt/test_shfmt.bats` | All passed on macOS and under every matrix shell with shfmt 3.14.1 |
 
 ## Portability
 
@@ -292,7 +298,7 @@ mksh, yash, posh, BusyBox ash, and ksh93u+m 1.0.10 were not run for this table; 
 | Construct | POSIX.1-2024 | bash 3.2 and 5.3, including POSIX mode | zsh 5.9.2 native | `zsh --emulate sh` | ksh93u+ 2012-08-01 | dash 0.5.13.5 | `shfmt -p` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `[ a == a ]` | no `==` primary; string equality is `s1 = s2` (XCU `test`) | runs (status 0) | `= not found` (status 1) | runs (status 0) | runs (status 0) | `[: a: unexpected operator` (status 2) | printed back unchanged |
-| `[[ x == x ]]` | absent; the `[[` command was rejected for Issue 8 (XCU `test` rationale) | runs | runs | runs | runs | `[[: not found` (status 127) | accepted, parsed as words |
+| `[[ x == x ]]` | absent; the `[[` command was rejected for Issue 8 (XCU `test` rationale) | runs | runs | runs | runs | `[[: not found` (status 127) | accepted, parsed as words (3.14.1); rejected from 3.15.0 |
 | `a=(1 2)` | absent | runs | runs | runs | runs | `Syntax error: "(" unexpected` (status 2) | rejected |
 | `cat <<< x` | absent | prints `x` | prints `x` | prints `x` | prints `x` | `Syntax error: redirection unexpected` (status 2) | rejected |
 | `function f { :; }` | absent | runs | runs | runs | runs | `Syntax error: "}" unexpected` (status 2) | rejected |
@@ -332,6 +338,8 @@ Utilities: shfmt itself has no GNU, BSD, BusyBox, or uutils variants; the `diff`
 
 The lab is in [lab](../labs/14-shfmt/): `shfmt_probe.sh` drives one shfmt feature per mode and `test_shfmt.bats` asserts each mode's complete output.
 The probe is POSIX `sh` and runs under any shell in the matrix (`LAB_SHELL`); shfmt itself is the thing under test, so no `lab_shell_family` branch is needed.
+The tests require `shfmt` on PATH.
+Use v3.14.1 to reproduce the gate.
 The excerpts below are simplified from `shfmt_probe.sh` and `test_shfmt.bats`; the files hold the full set of 11 probe modes and 19 tests.
 
 ```sh
@@ -419,7 +427,7 @@ fi
 echo $((x[$i] + j))
 ```
 
-and `bats test_shfmt.bats` printed on 2026-11-29:
+and `bats test_shfmt.bats` printed on 2026-12-04:
 
 ```text
 1..19
@@ -430,7 +438,7 @@ ok 4 shfmt -p rejects bash array assignments with a dialect error
 ok 5 shfmt -p rejects bash here-strings with a dialect error
 ok 6 shfmt -p rejects the function keyword with a dialect error
 ok 7 shfmt -p rejects C-style for loops with a dialect error
-ok 8 shfmt -p does not reject double-bracket tests: it parses [[ as an ordinary command
+ok 8 shfmt -p parses [[ as an ordinary command before 3.15 and rejects it from 3.15
 ok 9 shfmt -p tokenizes dollar-single-quotes as literal dollar plus single-quoted word
 ok 10 shfmt picks the posix dialect from a sh shebang and rejects arrays
 ok 11 shfmt picks the bash dialect from a bash shebang and accepts arrays
@@ -444,7 +452,9 @@ ok 18 shfmt -w refuses to replace a symbolic link whose target needs formatting
 ok 19 shfmt -w on a symbolic link to an already formatted file succeeds and writes nothing
 ```
 
-This is a single run on the macOS host with `LAB_SHELL` unset (`sh`, bash 3.2.57 in POSIX mode); the lab was not run under the rest of the shell matrix for this revision.
+On this macOS host, an unset `LAB_SHELL` selects `sh` from PATH, which invokes Nix Bash 5.3.15 in POSIX mode.
+All 19 tests passed with the pinned shfmt 3.14.1 on PATH.
+Both matrix images ship shfmt 3.14.1, and all 19 tests passed under all 13 Alpine shells and all 9 Debian shells.
 The lab's `.editorconfig` test uses `switch_case_indent` because shfmt 3.14.1 does not read `case_indent`: with that key the case body would be indented but the patterns would not (measured), and the earlier version of this test passed anyway because it matched only the substring `  echo a > out`.
 
 ## Pitfalls
@@ -462,7 +472,7 @@ The lab's `.editorconfig` test uses `switch_case_indent` because shfmt 3.14.1 do
 
 > [!warning] `shfmt -p` is not a POSIX linter
 > Trigger: a CI step treats a clean `shfmt -p` as proof that a script is portable to dash, posh, or BusyBox ash.
-> Symptom: `[[ $a == b ]]` and `[ a == a ]` both pass `-p` and are printed back unchanged, and dash 0.5.13.5 then reports `[[: not found` (status 127) and `[: a: unexpected operator` (status 2), measured.
+> Symptom: `[[ $a == b ]]` (before 3.15.0) and `[ a == a ]` (every version) pass `-p` and are printed back unchanged, and dash 0.5.13.5 then reports `[[: not found` (status 127) and `[: a: unexpected operator` (status 2), measured.
 > `echo $'a\tb'` also passes `-p` only because `LangPOSIX` lexes it as a literal `$` followed by `'a\tb'` (`syntax/lexer.go:541`), which dash 0.5.12 and posh 0.14.1 then execute with a literal `$` (shell matrix), while valid POSIX.1-2024 `echo $'it\'s'` fails `-p` with ``1:13: reached EOF without closing quote `'` `` (lab test 9).
 > Fix: pair `shfmt -p` with ShellCheck (`shellcheck -s sh`, see [[ShellCheck-Warning-Families]]) and with a run under the real target shell (see [[Cross-Shell-CI-Matrices]]).
 

@@ -205,7 +205,8 @@ if ! cd "$1" 2>/dev/null; then
   printf '%s: cannot enter %s\n' "$name" "$1" >&2
   exit 1
 fi
-printf 'generated %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+generated=$(date -u +%Y-%m-%dT%H:%M:%SZ) || exit
+printf 'generated %s\n' "$generated"
 printf 'pid=%d\n' "$$"
 printf 'workdir=%s\n' "$PWD"
 printf 'lc_all=%s tz=%s leak=%s\n' "${LC_ALL-unset}" "${TZ-unset}" "${GOLDEN_LEAK-unset}"

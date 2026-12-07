@@ -2,13 +2,15 @@
 
 Pure functions encode the arithmetic behind each number.
 ``observed_limits`` reads the pinned libraries so the note's limits table cannot drift.
-``run_suite`` measures per-operation costs on the machine that runs it.
+``run_suite`` measures per-operation costs on the machine that runs it, timing every operation
+round by round so that host load lands on all of them alike.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import hashlib
 import hmac
 import importlib
@@ -347,45 +349,72 @@ def encoder_sizes(count: int) -> dict[str, int]:
 # --- Measurement harness -----------------------------------------------------------------------
 
 
-def measure_ns(fn: Callable[[], object], *, repeat: int = 5, min_seconds: float = 0.02) -> float:
-    """Best-of-``repeat`` nanoseconds per call; the batch grows until it lasts ``min_seconds``."""
-    number = 1
-    while True:
-        start = time.perf_counter_ns()
-        for _ in range(number):
-            fn()
-        elapsed = time.perf_counter_ns() - start
-        if elapsed >= min_seconds * 1e9 or number >= 1 << 24:
-            break
-        number *= 2
-    best = elapsed / number
-    for _ in range(repeat - 1):
-        start = time.perf_counter_ns()
-        for _ in range(number):
-            fn()
-        best = min(best, (time.perf_counter_ns() - start) / number)
+def _time_batch(fn: Callable[[], object], number: int) -> int:
+    start = time.perf_counter_ns()
+    for _ in range(number):
+        fn()
+    return time.perf_counter_ns() - start
+
+
+async def _time_async_batch(fn: Callable[[], Awaitable[object]], number: int) -> int:
+    start = time.perf_counter_ns()
+    for _ in range(number):
+        await fn()
+    return time.perf_counter_ns() - start
+
+
+def measure_interleaved_ns(
+    fns: Mapping[str, Callable[[], object]], *, rounds: int = 5, min_seconds: float = 0.02
+) -> dict[str, float]:
+    """Best-of-``rounds`` nanoseconds per call for each function, alternating them round by round.
+
+    Each function's batch first doubles until the fastest of three timings of it lasts
+    ``min_seconds``, so one preempted timing cannot stop the sizing at a batch of a few calls,
+    each of which would then run with cold caches after the other functions; the sizing is not
+    counted.
+    Every round then times one batch of each function in turn, so a burst of host load lands on
+    all of them alike instead of on whichever one was being timed, and each keeps its fastest
+    round.
+    """
+    numbers: dict[str, int] = {}
+    for key, fn in fns.items():
+        number = 1
+        while (
+            number < 1 << 24 and min(_time_batch(fn, number) for _ in range(3)) < min_seconds * 1e9
+        ):
+            number *= 2
+        numbers[key] = number
+    best = dict.fromkeys(fns, math.inf)
+    for _ in range(rounds):
+        for key, fn in fns.items():
+            best[key] = min(best[key], _time_batch(fn, numbers[key]) / numbers[key])
     return best
 
 
-async def measure_async_ns(
-    fn: Callable[[], Awaitable[object]], *, repeat: int = 5, min_seconds: float = 0.02
-) -> float:
-    """Best-of-``repeat`` nanoseconds per awaited call inside the running event loop."""
-    number = 1
-    while True:
-        start = time.perf_counter_ns()
-        for _ in range(number):
-            await fn()
-        elapsed = time.perf_counter_ns() - start
-        if elapsed >= min_seconds * 1e9 or number >= 1 << 22:
-            break
-        number *= 2
-    best = elapsed / number
-    for _ in range(repeat - 1):
-        start = time.perf_counter_ns()
-        for _ in range(number):
-            await fn()
-        best = min(best, (time.perf_counter_ns() - start) / number)
+def measure_ns(fn: Callable[[], object], *, repeat: int = 5, min_seconds: float = 0.02) -> float:
+    """Best-of-``repeat`` nanoseconds per call of one function (``measure_interleaved_ns``)."""
+    return measure_interleaved_ns({"fn": fn}, rounds=repeat, min_seconds=min_seconds)["fn"]
+
+
+async def measure_interleaved_async_ns(
+    fns: Mapping[str, Callable[[], Awaitable[object]]],
+    *,
+    rounds: int = 5,
+    min_seconds: float = 0.02,
+) -> dict[str, float]:
+    """``measure_interleaved_ns`` for awaited calls inside the running event loop."""
+    numbers: dict[str, int] = {}
+    for key, fn in fns.items():
+        number = 1
+        while number < 1 << 22 and min([await _time_async_batch(fn, number) for _ in range(3)]) < (
+            min_seconds * 1e9
+        ):
+            number *= 2
+        numbers[key] = number
+    best = dict.fromkeys(fns, math.inf)
+    for _ in range(rounds):
+        for key, fn in fns.items():
+            best[key] = min(best[key], await _time_async_batch(fn, numbers[key]) / numbers[key])
     return best
 
 
@@ -626,42 +655,41 @@ def measure_loopback_rtt_us(samples: int = 2000) -> float:
 # --- The suite ---------------------------------------------------------------------------------
 
 
-async def _async_suite(min_seconds: float) -> dict[str, float]:
+async def _async_suite(rounds: int, min_seconds: float) -> dict[str, float]:
     import httpx
 
-    out: dict[str, float] = {}
     starlette_app, fastapi_app = build_starlette_app(), build_fastapi_app()
-    cases: dict[str, tuple[Any, str]] = {
+    routes: dict[str, tuple[Any, str]] = {
         "asgi.raw": (raw_asgi_app, "/"),
         "asgi.starlette_route": (starlette_app, "/"),
         "asgi.fastapi_dict_route": (fastapi_app, "/"),
         "asgi.fastapi_response_model": (fastapi_app, "/model"),
     }
-    for key, (app, path) in cases.items():
-
-        def call(app: Any = app, path: str = path) -> Awaitable[None]:
-            return drive_asgi(app, path)
-
-        out[key] = await measure_async_ns(call, min_seconds=min_seconds)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=starlette_app), base_url="http://test"
-    ) as client:
-        out["asgi.httpx_client_starlette"] = await measure_async_ns(
-            lambda: client.get("/"), repeat=3, min_seconds=min_seconds
-        )
-    out["asyncio.sleep0"] = await measure_async_ns(
-        lambda: asyncio.sleep(0), min_seconds=min_seconds
-    )
+    cases: dict[str, Callable[[], Awaitable[object]]] = {
+        key: functools.partial(drive_asgi, app, path) for key, (app, path) in routes.items()
+    }
 
     async def spawn() -> None:
         await asyncio.create_task(asyncio.sleep(0))
 
-    out["asyncio.create_task_await"] = await measure_async_ns(spawn, min_seconds=min_seconds)
-    return out
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=starlette_app), base_url="http://test"
+    ) as client:
+        cases["asgi.httpx_client_starlette"] = lambda: client.get("/")
+        cases["asyncio.sleep0"] = lambda: asyncio.sleep(0)
+        cases["asyncio.create_task_await"] = spawn
+        return await measure_interleaved_async_ns(cases, rounds=rounds, min_seconds=min_seconds)
 
 
-def run_suite(min_seconds: float = 0.02, *, include_loopback: bool = True) -> dict[str, float]:
-    """Measure serialization, validation, hashing, signing, TLS, ASGI, and DB costs in ns per op."""
+def run_suite(
+    rounds: int = 40, min_seconds: float = 0.005, *, include_loopback: bool = True
+) -> dict[str, float]:
+    """Measure serialization, validation, hashing, signing, TLS, ASGI, and DB costs in ns per op.
+
+    Many short rounds rather than a few long ones: on a loaded host, and on a CPU whose cores
+    differ in speed, one operation can stay slowed for longer than a round, so its fastest
+    round is only reliable when there are many of them.
+    """
     import argon2
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa, x25519
@@ -678,59 +706,53 @@ def run_suite(min_seconds: float = 0.02, *, include_loopback: bool = True) -> di
     records = sample_records(100)
     text = json.dumps(records)
     raw = text.encode()
-    out: dict[str, float] = {}
-
-    def m(key: str, fn: Callable[[], object], **kw: Any) -> None:
-        out[key] = measure_ns(fn, min_seconds=min_seconds, **kw)
-
-    m("encode.json_dumps_100", lambda: json.dumps(records))
-    m("encode.orjson_dumps_100", lambda: orjson.dumps(records))
-    m("encode.msgspec_json_100", lambda: msgspec.json.encode(records))
-    m("encode.msgspec_msgpack_100", lambda: msgspec.msgpack.encode(records))
-    m("decode.json_loads_100", lambda: json.loads(text))
-    m("decode.orjson_loads_100", lambda: orjson.loads(raw))
     typed = msgspec.json.Decoder(list[Item])
-    m("decode.msgspec_typed_100", lambda: typed.decode(raw))
     adapter = TypeAdapter(list[PItem])
-    m("decode.pydantic_validate_json_100", lambda: adapter.validate_json(raw))
-
     kib = b"x" * 1024
-    m("hash.sha256_1KiB", lambda: hashlib.sha256(kib).digest())
-    m("hash.hmac_sha256_1KiB", lambda: hmac.digest(b"k" * 32, kib, "sha256"))
     hasher = argon2.PasswordHasher()
-    m("hash.argon2id_default", lambda: hasher.hash("correct horse"), repeat=3)
-
     msg = b"m" * 64
     ed = ed25519.Ed25519PrivateKey.generate()
-    m("sign.ed25519", lambda: ed.sign(msg))
     ecdsa = ec.generate_private_key(ec.SECP256R1())
-    m("sign.ecdsa_p256", lambda: ecdsa.sign(msg, ec.ECDSA(hashes.SHA256())))
     rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    m("sign.rsa2048_pkcs1v15", lambda: rsa_key.sign(msg, padding.PKCS1v15(), hashes.SHA256()))
     peer = x25519.X25519PrivateKey.generate().public_key()
     own = x25519.X25519PrivateKey.generate()
-    m("kex.x25519_exchange", lambda: own.exchange(peer))
-
     harness = TlsHarness()
+    db = sqlite3.connect(":memory:")
     try:
         ticket = harness.handshake(ssl.TLSVersion.TLSv1_3).session
-        m("tls.handshake_tls13_full", lambda: harness.handshake(ssl.TLSVersion.TLSv1_3), repeat=3)
-        m("tls.handshake_tls12_full", lambda: harness.handshake(ssl.TLSVersion.TLSv1_2), repeat=3)
-        m(
-            "tls.handshake_tls13_resumed",
-            lambda: harness.handshake(ssl.TLSVersion.TLSv1_3, ticket),
-            repeat=3,
-        )
+        db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+        db.executemany("INSERT INTO t VALUES (?, ?)", [(i, f"v{i}") for i in range(1000)])
+        cases: dict[str, Callable[[], object]] = {
+            "encode.json_dumps_100": lambda: json.dumps(records),
+            "encode.orjson_dumps_100": lambda: orjson.dumps(records),
+            "encode.msgspec_json_100": lambda: msgspec.json.encode(records),
+            "encode.msgspec_msgpack_100": lambda: msgspec.msgpack.encode(records),
+            "decode.json_loads_100": lambda: json.loads(text),
+            "decode.orjson_loads_100": lambda: orjson.loads(raw),
+            "decode.msgspec_typed_100": lambda: typed.decode(raw),
+            "decode.pydantic_validate_json_100": lambda: adapter.validate_json(raw),
+            "hash.sha256_1KiB": lambda: hashlib.sha256(kib).digest(),
+            "hash.hmac_sha256_1KiB": lambda: hmac.digest(b"k" * 32, kib, "sha256"),
+            "hash.argon2id_default": lambda: hasher.hash("correct horse"),
+            "sign.ed25519": lambda: ed.sign(msg),
+            "sign.ecdsa_p256": lambda: ecdsa.sign(msg, ec.ECDSA(hashes.SHA256())),
+            "sign.rsa2048_pkcs1v15": lambda: rsa_key.sign(msg, padding.PKCS1v15(), hashes.SHA256()),
+            "kex.x25519_exchange": lambda: own.exchange(peer),
+            "tls.handshake_tls13_full": lambda: harness.handshake(ssl.TLSVersion.TLSv1_3),
+            "tls.handshake_tls12_full": lambda: harness.handshake(ssl.TLSVersion.TLSv1_2),
+            "tls.handshake_tls13_resumed": lambda: harness.handshake(
+                ssl.TLSVersion.TLSv1_3, ticket
+            ),
+            "db.sqlite_memory_select_pk": lambda: db.execute(
+                "SELECT v FROM t WHERE id = 500"
+            ).fetchone(),
+        }
+        out = measure_interleaved_ns(cases, rounds=rounds, min_seconds=min_seconds)
     finally:
+        db.close()
         harness.close()
 
-    db = sqlite3.connect(":memory:")
-    db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
-    db.executemany("INSERT INTO t VALUES (?, ?)", [(i, f"v{i}") for i in range(1000)])
-    m("db.sqlite_memory_select_pk", lambda: db.execute("SELECT v FROM t WHERE id = 500").fetchone())
-    db.close()
-
-    out.update(asyncio.run(_async_suite(min_seconds)))
+    out.update(asyncio.run(_async_suite(rounds, min_seconds)))
     if include_loopback:
         out["net.loopback_tcp_rtt_median"] = measure_loopback_rtt_us() * 1000.0
     return out

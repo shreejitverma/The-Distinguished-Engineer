@@ -118,8 +118,9 @@ case $mode in
       *"command not found"*) echo run_message=notfound ;;
       *) echo "run_message=other:$out" ;;
     esac
+    # The hashed name becomes argv[0], so a multi-call binary such as BusyBox sees "myecho".
     hash -p /bin/echo myecho
-    pinned=$(myecho pinned)
+    pinned=$(myecho pinned 2>&1)
     printf 'run_pinned=%s\n' "$pinned"
     ;;
   reuse)

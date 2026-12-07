@@ -13,14 +13,14 @@
 # OFFSET" for its end-of-archive entry, and "== gzip at OFFSET" before a compressed segment.
 # Errors use the kernel's own wording and exit 1.
 
-set -eu
+set -u
 
 if [ "$#" -ne 1 ]; then
   echo "usage: cpio-list.sh ARCHIVE" >&2
   exit 2
 fi
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # bytes FILE OFFSET COUNT: print COUNT bytes of FILE starting at 0-based OFFSET.
@@ -30,12 +30,13 @@ bytes() {
 
 # hexbyte FILE OFFSET: print the byte at OFFSET as two lowercase hex digits.
 hexbyte() {
-  bytes "$1" "$2" 1 >"$work/byte"
-  dumped=$(od -An -v -tx1 "$work/byte")
-  # od prints " 30"; the unquoted expansion strips the blanks, and an empty file gives ""
-  # shellcheck disable=SC2086
-  set -- $dumped
-  echo "${1-}"
+  bytes "$1" "$2" 1 >"$work/byte" || return 1
+  dumped=$(od -An -v -tx1 "$work/byte") || return 1
+  # BSD od pads both sides of the byte. read strips that padding without field splitting.
+  IFS=' ' read -r byte <<EOF
+$dumped
+EOF
+  printf '%s\n' "$byte"
 }
 
 fail() {
@@ -46,14 +47,14 @@ fail() {
 # walk FILE: list every segment of FILE; recurses into a gzip segment.
 walk() {
   file=$1
-  total=$(wc -c <"$file")
+  total=$(wc -c <"$file") || return 1
   total=${total##* }
   off=0
   inarchive=0
   while [ "$off" -lt "$total" ]; do
-    first=$(hexbyte "$file" "$off")
+    first=$(hexbyte "$file" "$off") || return 1
     if [ "$first" = 30 ] && [ $((off % 4)) -eq 0 ]; then
-      magic=$(bytes "$file" "$off" 6)
+      magic=$(bytes "$file" "$off" 6) || return 1
       case $magic in
         070701 | 070702) ;;
         070707) fail "incorrect cpio method used: use -H newc option" "$off" ;;
@@ -73,9 +74,10 @@ walk() {
       off=$((off + 1))
     elif [ "$first" = 1f ] && second=$(hexbyte "$file" $((off + 1))) && [ "$second" = 8b ]; then
       echo "== gzip at $off"
-      tail -c +$((off + 1)) "$file" | gzip -dc >"$work/seg.$off"
+      tail -c "+$((off + 1))" "$file" >"$work/gzip.$off" || return 1
+      gzip -dc "$work/gzip.$off" >"$work/seg.$off" || return 1
       walk "$work/seg.$off"
-      return 0
+      return
     else
       fail "invalid magic at start of compressed archive" "$off"
     fi
@@ -87,24 +89,28 @@ walk() {
 member() {
   file=$1
   at=$2
-  hdr=$(bytes "$file" "$at" 110)
+  hdr=$(bytes "$file" "$at" 110) || fail "cannot read header" "$at"
   if [ "${#hdr}" -ne 110 ]; then
     fail "truncated header" "$at"
   fi
   rest=${hdr#??????}
-  set --
-  i=0
-  while [ "$i" -lt 13 ]; do
+  i=1
+  while [ "$i" -le 13 ]; do
     f=${rest%"${rest#????????}"}
     rest=${rest#????????}
-    set -- "$@" "$((0x$f))"
+    case $f in
+      *[!0123456789abcdefABCDEF]*) fail "damaged header" "$at" ;;
+      *) ;;
+    esac
+    case $i in
+      2) mode=$((0x$f)) ;;
+      7) size=$((0x$f)) ;;
+      12) namesize=$((0x$f)) ;;
+      *) ;;
+    esac
     i=$((i + 1))
   done
-  # ino mode uid gid nlink mtime filesize maj min rmaj rmin namesize chksum
-  mode=$2
-  size=$7
-  namesize=${12}
-  name=$(bytes "$file" $((at + 110)) $((namesize - 1)))
+  name=$(bytes "$file" $((at + 110)) $((namesize - 1))) || fail "cannot read name" "$at"
   data=$(((at + 110 + namesize + 3) / 4 * 4))
   next=$(((data + size + 3) / 4 * 4))
   if [ "$name" = "TRAILER!!!" ]; then
@@ -120,7 +126,8 @@ member() {
   esac
   line=$(printf '%s %o %s %s' "$type" $((mode & 4095)) "$size" "$name")
   if [ "$type" = l ]; then
-    line="$line -> $(bytes "$file" "$data" "$size")"
+    target=$(bytes "$file" "$data" "$size") || fail "cannot read symlink target" "$at"
+    line="$line -> $target"
   fi
   echo "$line" >&3
   echo "$next"

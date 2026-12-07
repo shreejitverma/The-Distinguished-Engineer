@@ -274,7 +274,8 @@ mode_levels() {
   s="'"
   n=0
   while [ "$n" -le 4 ]; do
-    qc=$(printf '%s' "$s" | tr -cd "'" | wc -c | tr -d ' ')
+    quotes=$(printf '%s' "$s" | tr -cd "'")
+    qc=${#quotes}
     printf 'level=%d len=%d quotes=%d\n' "$n" "${#s}" "$qc"
     s=$(sh_quote "$s")
     n=$((n + 1))

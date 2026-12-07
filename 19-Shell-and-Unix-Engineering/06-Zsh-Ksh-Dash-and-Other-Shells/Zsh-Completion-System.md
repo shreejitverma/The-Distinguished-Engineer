@@ -358,6 +358,7 @@ The pieces:
 
 ```zsh
 #compdef labcmd
+# shellcheck shell=zsh
 # Completion function for the fictitious command `labcmd`.
 # It records what the completion machinery handed it, then completes with _arguments.
 # $LABOUT is the file the lab reads; this function never writes anywhere else.
@@ -398,6 +399,7 @@ return ret
 `session.zsh`, sourced inside the pty session (verbatim):
 
 ```zsh
+# shellcheck shell=zsh
 # session.zsh: sourced by the interactive `zsh -f -i` that pty.zsh starts inside a pseudo-terminal.
 # It turns on the real completion system and adds one widget that records the line buffer,
 # so the lab never has to parse terminal output.
@@ -416,7 +418,10 @@ case ${LABSTYLE-} in
   tag-veg-only) zstyle ':completion:*:*:labalt:*' tag-order 'veg' - ;;
   tag-veg-first) zstyle ':completion:*:*:labalt:*' tag-order 'veg' ;;
   none) ;;
-  *) print -u2 "session.zsh: unknown LABSTYLE $LABSTYLE"; return 1 ;;
+  *)
+    print -u2 "session.zsh: unknown LABSTYLE $LABSTYLE"
+    return 1
+    ;;
 esac
 dumpbuf() {
   print -r -- "OUTER xtrace=${options[xtrace]} shwordsplit=${options[shwordsplit]} extendedglob=${options[extendedglob]}" >>"$LABOUT"
@@ -446,14 +451,18 @@ emulate -L zsh
 setopt extendedglob
 zmodload zsh/zpty zsh/zselect || exit 70
 
-{ [ -n "${LABTMP-}" ] && [ -d "$LABTMP" ]; } || { print -u2 "pty.zsh: LABTMP must name a directory"; exit 64 }
+{ [ -n "${LABTMP-}" ] && [ -d "$LABTMP" ]; } || {
+  print -u2 "pty.zsh: LABTMP must name a directory"
+  exit 64
+}
 export LABOUT=$LABTMP/out.txt HOME=$LABTMP TERM=xterm LABTMP LABDIR
 export LABSTYLE=${LABSTYLE-none} LABBASH=${LABBASH-}
 : >"$LABOUT"
 
 typeset -i want=0 i n
 for arg; do
-  want+=${#arg//[^$'\013']/}
+  markers=${arg//[^$'\013']/}
+  want+=${#markers}
 done
 
 drain() {
@@ -465,10 +474,10 @@ drain() {
 # Poll until `grep -c` of PATTERN in the output reaches COUNT, for at most SECS seconds.
 waitfor() {
   local pattern=$1 count=$2 secs=$3 got
-  for (( i = 0; i < secs * 10; i++ )); do
+  for ((i = 0; i < secs * 10; i++)); do
     drain
     got=$(grep -c -- "$pattern" "$LABOUT")
-    (( got >= count )) && return 0
+    ((got >= count)) && return 0
     zselect -t 10
   done
   return 1
@@ -551,6 +560,7 @@ $ zrun.sh style dynamic   lookups=1,2,3 n=3
 
 The tag and matcher tests change one style and compare outcomes: with the default style `labalt a` TAB leaves `labalt a` (four candidates share only `a`), `tag-order 'fruit'` gives `labalt ap` because the fruit tag is tried alone first and succeeds, `tag-order 'veg' -` with `labalt app` leaves the line alone because the fruit tag is forbidden, and `tag-order 'veg'` without the hyphen falls back to `labalt apple `.
 With `matcher-list '' 'm:{a-zA-Z}={A-Za-z}'` the word `--mode=AL` runs the function twice (two `CALL` lines) and ends as `alp`; without the style it runs once and stays `AL`.
+Alpine's zsh 5.9 (linked against musl) runs it twice too but ends as `alpI`: when the candidates part at `h` and `i` (`alpha`, `alpine`) its case-insensitive pass adds a stray `I` to the unambiguous prefix, while `alpha` and `alpxne` end as `alp` there as well (measured in the Alpine matrix image); the lab asserts `alpI` when `ldd` shows zsh linked against musl, and `alp` everywhere else.
 
 How to run it: `bats labs/06-zsh-completion-system/completion.bats`, or with `LAB_SHELL=dash` and so on; every shell gets the same zsh behaviour because the scripts start `zsh -f` themselves, and only the capability probe depends on the shell.
 

@@ -62,8 +62,8 @@ awk_each() {
 has() {
   case $output in
     *"$1"*) return 0 ;;
+    *) return 1 ;;
   esac
-  return 1
 }
 
 @test "mkdata prints the same deterministic records under every awk" {

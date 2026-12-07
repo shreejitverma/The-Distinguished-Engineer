@@ -256,12 +256,14 @@ class LeakyContext(BaseContext):
     def __init__(self) -> None:
         super().__init__()
         self.gate = asyncio.Event()
+        self.entered: asyncio.Queue[None] = asyncio.Queue()
 
 
 @strawberry.type
 class LeakyQuery:
     @strawberry.field
     async def tenant_after_gate(self, info: strawberry.Info[LeakyContext, None]) -> str:
+        info.context.entered.put_nowait(None)
         await info.context.gate.wait()
         request = info.context.request
         return request.headers.get("x-tenant", "?") if request is not None else "?"
@@ -274,7 +276,8 @@ def build_leaky_app(*, per_request: bool) -> tuple[FastAPI, LeakyContext]:
     def get_context() -> LeakyContext:
         if per_request:
             fresh = LeakyContext()
-            fresh.gate = shared.gate  # same gate so the test can release both requests together
+            fresh.gate = shared.gate
+            fresh.entered = shared.entered
             return fresh
         return shared
 

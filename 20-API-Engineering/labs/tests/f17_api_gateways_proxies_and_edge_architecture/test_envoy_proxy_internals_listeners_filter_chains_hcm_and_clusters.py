@@ -454,11 +454,15 @@ def make_hcm(
     filters: tuple[HttpFilter, ...] = (),
     routes: tuple[Route, ...] = (Route(cluster="svc", prefix="/"),),
     cluster: Cluster | None = None,
-    **kw: bool,
+    shed_load: bool = False,
+    trusted_peer: bool = False,
 ) -> tuple[HttpConnectionManager, Cluster]:
     svc = cluster if cluster is not None else Cluster(ClusterConfig("svc"))
     table = RouteTable([VirtualHost("vh", ("api.example.com",), routes)])
-    return HttpConnectionManager(table, filters, {"svc": svc}, **kw), svc
+    hcm = HttpConnectionManager(
+        table, filters, {"svc": svc}, shed_load=shed_load, trusted_peer=trusted_peer
+    )
+    return hcm, svc
 
 
 def get(path: str = "/x", host: str | None = "api.example.com", **headers: str) -> Request:
@@ -535,7 +539,12 @@ def test_direct_response_never_touches_a_cluster() -> None:
 @pytest.mark.unit
 def test_early_checks_run_before_any_http_filter() -> None:
     seen: list[str] = []
-    spy = HttpFilter("spy", lambda _: seen.append("decode") or Status.CONTINUE)
+
+    def decode(_: Request) -> Status:
+        seen.append("decode")
+        return Status.CONTINUE
+
+    spy = HttpFilter("spy", decode)
     hcm, _ = make_hcm(filters=(spy,))
     assert hcm.handle(get(host=None)).status == 400
     assert hcm.handle(Request("GET", "api.example.com", "http://api.example.com/x")).status == 404

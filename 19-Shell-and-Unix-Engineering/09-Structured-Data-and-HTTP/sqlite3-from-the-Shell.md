@@ -75,12 +75,12 @@ flowchart LR
   lib -->|"rows"| fmt["Output mode<br/>list csv json ascii"]
   fmt -->|"stdout"| next["Next pipeline stage"]
   cli -->|"diagnostics"| err["stderr<br/>Error near line N"]
-  cli -->|"exit status 0 or 1"| sh
+  cli -->|"exit status 0 or 1<br/>(or the result code, before 3.53.0)"| sh
 ```
 
 The shell hands `sqlite3` a database name plus either extra arguments or a stdin stream, and the CLI sorts each piece into dot-commands, which it executes itself, and SQL, which it hands to the library one complete statement at a time.
 The library takes locks on the database file through the pager and VFS, writes a rollback journal or a write-ahead log, and syncs at commit, so the cost and the failure modes of a "one-line query" are those of a database transaction, not of `cat`.
-Result rows go through the active output mode to stdout, where the next stage sees only bytes; diagnostics go to stderr; and the process exit status collapses every failure into 1, so a pipeline that ignores the status cannot tell success from a half-applied script.
+Result rows go through the active output mode to stdout, where the next stage sees only bytes; diagnostics go to stderr; and the process exit status collapses every failure of a stdin script into 1 (and, from 3.53.0, of argument statements too), so a pipeline that ignores the status cannot tell success from a half-applied script.
 
 ## How it works
 
@@ -117,13 +117,16 @@ Dot-command arguments are split on whitespace, `'...'` and `"..."` group words, 
 
 Errors do not stop a stdin script by default.
 `runOneSqlLine` prints `Parse error near line N:` or `Runtime error near line N:` (or `Error in the 2nd command line argument:` for arguments) to stderr and returns 1, `process_input` counts it in `errCnt`, and the loop continues unless `-bail` or `.bail on` is set (shell.c.in, `runOneSqlLine`, `process_input`).
-The process exit status is `errCnt > 0`: 0 or 1, never the SQLite result code.
+For a stdin script the process exit status is `errCnt > 0`: 0 or 1, never the SQLite result code.
 Statements given as arguments behave differently: the first failing argument ends the program (shell.c.in, `main`, the `!readStdin` loop).
-The lab asserts both: a stdin script `select 1; selec 2; select 3;` prints `1` and `3` and exits 1, with `-bail` prints `1` and exits 1, and three arguments print `1` and exit 1.
+Before 3.53.0 that exit status is the primary result code of the failure, so a constraint violation exits 19 and a busy database 5 (measured with Debian 13's 3.46.1, Alpine 3.22's 3.49.2 and a Nix 3.51.2); from 3.53.0 every failure exits 1.
+3.53.0 itself reported a failing argument and then ran the next one and exited 0; 3.53.1 restored the stop (measured on CLIs built from the 3.53.0 and 3.53.1 amalgamations).
+The lab asserts all of it: a stdin script `select 1; selec 2; select 3;` prints `1` and `3` and exits 1, with `-bail` prints `1` and exits 1, three arguments print `1` and exit 1 (a syntax error is result code 1 in every version), and the constraint and lock tests expect 19 and 5 before 3.53.0 and 1 from it.
 
 `.shell` and `.system` call `system(3)` with the arguments joined by single spaces, quoting any argument that contains a space, and report a non-zero result only as a stderr line, never as the CLI's exit status (shell.c.in, `do_meta_command`).
 `.once FILE`, `.output FILE` and `.read FILE` accept a leading `|` to mean a command through `popen` (cli.html sections 7.1 and 7.2; shell.c.in, `sqlite3_popen` call sites).
 `.once` redirects only the next SQL statement; the lab runs `.once o.txt` with two selects and finds `1` in the file and `2` on stdout.
+That holds for `.once` given as a command-line argument only from 3.53.0: before it, the redirection stayed in force for every later argument, so both `1` and `2` went to the file (measured with 3.46.1, 3.49.2 and 3.51.2).
 
 ### Output: the mode is part of your data format
 
@@ -139,7 +142,7 @@ The modes a script should use, and what they do to awkward data (climode.html se
 | Mode | Column separator | Row separator | Quoting | NULL shows as |
 |---|---|---|---|---|
 | `list` (batch default) | `\|` | newline | none | empty string |
-| `csv` | `,` | CRLF always | RFC 4180 | empty string |
+| `csv` | `,` | CRLF (the `-csv` option: LF before 3.53.0) | RFC 4180 | empty string |
 | `tabs` | tab | newline | RFC 4180 style, `--quote off` for none | empty string |
 | `ascii` | 0x1f | 0x1e | none | empty string |
 | `json` | n/a | n/a | JSON escapes | `null` |
@@ -148,6 +151,7 @@ The modes a script should use, and what they do to awkward data (climode.html se
 `list` mode is ambiguous by construction: a value containing `|` or a newline is indistinguishable from a separator, and a NULL is indistinguishable from an empty string (measured: `select null, ''` prints a bare `|`).
 The lab renders one row holding `a|b`, `x<newline>y` and `say "hi", ok`: `list` prints two lines that cannot be told from two rows, `csv` quotes it per RFC 4180 and ends the row with CRLF, `json` escapes it, and `ascii` separates fields with 0x1f and rows with 0x1e so the bytes survive any field content except those two.
 CSV rows end in CRLF even on Unix, because RFC 4180 requires it and the `.crlf` setting does not apply to CSV (climode.html section 5), so pipe `csv` output through `tr -d '\r'` before feeding line tools.
+`.mode csv` has set the CRLF separator for a long time, but the `-csv` command-line option set only the comma and the quoting before 3.53.0, so `sqlite3 -csv` on Debian 13 (3.46.1) and Alpine 3.22 (3.49.2) ends rows with a bare LF; the lab asserts LF before 3.53.0 and CRLF from it.
 Since 3.50.0 the CLI also renders control characters in values as `^[` style caret sequences, so an ESC in a column cannot drive your terminal; measured, `select char(27)||'[31mx'` printed `^[[31mx`, and `-escape off` printed the raw 0x1b (climode.html section 4; see [[Terminal-Escape-Injection]]).
 A NUL inside a text value cuts the CLI output at the NUL, and `length()` counts only the characters before it (nulinstr.html; lang_corefunc.html; lab: `length('a'||char(0)||'b')` is 1 and `hex(...)` is `610062`).
 
@@ -194,7 +198,7 @@ A busy handler cannot help an upgrade that failed because the snapshot is stale:
 In WAL mode A fails with `database is locked`, its `insert` never happens, and A's trailing `commit` commits nothing, so the rows end as `1,200` with exit status 1 in A.
 With `begin immediate` B is shut out instead (its `.timeout 300` expires with `database is locked`) and A's write survives: `1,100`.
 In rollback-journal mode with a deferred `begin`, A's open read transaction blocks B's commit, so B fails and A wins.
-The separate `busy` test shows the working pattern: a bare writer fails at once with status 1, and a writer that sets `.timeout 20000` stays blocked (the lab checks the process is still alive after the lock has been held for more than a second) and succeeds with status 0 once the holder commits.
+The separate `busy` test shows the working pattern: a bare writer fails at once with status 1 (5, `SQLITE_BUSY`, before 3.53.0, because the statement is an argument), and a writer that sets `.timeout 20000` stays blocked (the lab checks the process is still alive after the lock has been held for more than a second) and succeeds with status 0 once the holder commits.
 
 ### Journals, WAL, and sync
 
@@ -285,6 +289,9 @@ Table 2 is the `sqlite3` side, the part that varies.
 | `-wal` and `-shm` after the last connection exits | left behind, measured | removed, measured | removed by design (wal.html section 4); no Debian patch title or compile option mentions WAL deletion, but this was not run and the Apple build shows that a vendor build can differ | removed by design (wal.html section 4); the only Alpine patch is the CVE-2025-6965 fix, but this was not run |
 | Script-file arguments (`*.sql`, `*.txt`) | run as scripts, measured | run as scripts, measured | before 3.53.0, not run | before 3.53.0, not run |
 | `.diskused` | absent from `.help` | present | not before 3.54.0 | not before 3.54.0 |
+| Exit status of a failing argument statement | 1, measured | 1, measured | the result code (19 for a constraint, 5 when busy), measured in the matrix image | the result code, measured in the matrix image |
+| `.once` given as an argument | next statement only, measured | next statement only | every later argument, measured in the matrix image | every later argument, measured in the matrix image |
+| `-csv` row separator | CRLF, measured | CRLF | LF, measured in the matrix image | LF, measured in the matrix image |
 | `DEFAULT_WAL_SYNCHRONOUS` | 1 | 2 | 2 (`DEFAULT_WAL_SYNCHRONOUS=2` in the library's compile options; not run) | 2 (`DEFAULT_WAL_SYNCHRONOUS=2` in the binary's compile options; not run) |
 | `THREADSAFE` | 2 | 1 | 1 (`-DSQLITE_THREADSAFE=1` in debian/rules); not run | 1 (`THREADSAFE=1` in the binary's compile options; `--enable-threadsafe` in APKBUILD); not run |
 
@@ -370,7 +377,7 @@ printf 'commit;\n'
 #   sqlite3 "$db" '.timeout 300' 'insert into t values(200);'; touch b_done
 ```
 
-Expected lab output, which the tests compare exactly (captured assertions; `A` is the reader, `B` the second writer):
+Expected lab output with 3.53.0 or later, which the tests compare exactly (captured assertions; `A` is the reader, `B` the second writer; before 3.53.0 `B_rc` and `bare_writer_rc` are 5 and the csv row ends in a bare LF):
 
 ```text
 wal, begin:             A_rc=1 A_locked=yes B_rc=0 B_locked=no  rows=1,200
@@ -467,7 +474,7 @@ The shells other than `/bin/sh` and the other `sqlite3` builds are for the matri
 - The script-file rule above makes "open this file with `sqlite3`" a code-execution primitive for `*.sql`, `*.txt` and `*.clitest` names from 3.53.0 on; the `file:` URI form avoided it in my test, `-safe` neutralized `.shell`, and neither `./` nor `-readonly` did.
 - Secrets: SQL passed as an argument is visible in the process table for the life of the process; send it on stdin from a quoted here-document ([[Here-Documents]]), and do not log the SQL.
 - Durability is a setting, not a given: `synchronous=NORMAL` in WAL mode keeps the file consistent but can lose the last commits on power loss, and `synchronous=OFF` can corrupt on an operating-system crash (pragma.html, `synchronous`); `fsync` that lies defeats all of it (howtocorrupt.html section 3).
-- Concurrency: lock failures are exit status 1 with `database is locked` on stderr; a pipeline that retries must key on that text or, better, use `.timeout` and `BEGIN IMMEDIATE` so there is nothing to retry (see [[File-Locking-Semantics]] for the POSIX lock model and [[flock]] for serializing whole jobs).
+- Concurrency: lock failures are exit status 1 with `database is locked` on stderr (5 for a statement given as an argument before 3.53.0); a pipeline that retries must key on that text or, better, use `.timeout` and `BEGIN IMMEDIATE` so there is nothing to retry (see [[File-Locking-Semantics]] for the POSIX lock model and [[flock]] for serializing whole jobs).
 - Output into a terminal: since 3.50.0 control characters are caret-escaped, but `-escape off` and any consumer that is not the CLI see raw bytes, so sanitize before display ([[Terminal-Escape-Injection]]).
 - Temporary files: create scratch databases with `mktemp -d` and clean them with a trap ([[mktemp]], [[Cleanup-Traps-and-Re-Raising-Signals]]); never let an argument choose a directory that a script later removes.
 

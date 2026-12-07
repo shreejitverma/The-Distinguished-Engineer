@@ -259,7 +259,9 @@ EOS
     got=$(printf 'a:b\nc:d\n' | "${words[@]}" 'BEGIN { RS = ""; FS = ":" } { print NF }')
     case $flavor in
       mawk) [ "$got" = 3 ] ;;
-      gawk | onetrue | busybox) [ "$got" = 4 ] ;;
+      gawk | onetrue) [ "$got" = 4 ] ;;
+      # BusyBox 1.37.0 keeps the newline that ends the input in the last record, so a fifth, empty field follows d
+      busybox) [ "$got" = 5 ] ;;
       *) false ;;
     esac
     seen=$((seen + 1))

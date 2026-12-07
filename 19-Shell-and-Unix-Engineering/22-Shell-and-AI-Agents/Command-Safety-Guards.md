@@ -457,7 +457,10 @@ The no-effect checks use a helper that returns non-zero, because a bare `!` does
 
 > [!warning] Parser differential
 > Trigger: the guard and the shell read the same bytes differently: `{rm,-rf,x}`, `$'rm'`, `cat <(cmd)`, an alias defined two lines earlier, a function that shadows an allowlisted name, an unquoted here-document body.
-> Symptom: the guard sees an inert word and the shell runs a command; measured here, brace expansion is on in bash, ksh93u+ and native zsh and off in dash 0.5.13.5 and `zsh --emulate sh`, so `{touch,pwned}` is a command only in the first group (in the shell matrix mksh and ksh93u+m join the first group, and yash, posh and BusyBox ash the second); dash 0.5.13.5 expands `$'a'` while Debian's dash 0.5.12 prints it literally (shell matrix), so `$'touch' pwned` is a command in one and a not-found word in the other.
+> Symptom: the guard sees an inert word and the shell runs a command; measured here, bash, ksh93 and mksh expand the test word in command position.
+> Native zsh expands braces in an argument to `echo` and tries to run a single comma-separated name when the test word is in command position.
+> The guard asks before executing the input in every case.
+> For dollar quoting, dash 0.5.13.5 expands `$'a'` while Debian's dash 0.5.12 prints it literally (shell matrix), so `$'touch' pwned` is a command in one and a not-found word in the other.
 > Fix: raise every construct whose meaning depends on the dialect to ask (the lab does for `$`, brace, `(`, here-documents), pin the dialect the harness starts, and prefer a real grammar over a hand lexer; the only parser guaranteed to agree with the shell is the shell.
 
 > [!warning] Comparing paths as strings

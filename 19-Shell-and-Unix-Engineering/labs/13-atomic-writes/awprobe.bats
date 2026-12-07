@@ -42,7 +42,14 @@ setup() {
         unit=1024
       fi
       ;;
-    zsh | zsh-sh | dash | ksh93 | mksh | yash | posh | busybox) unit=512 ;;
+    zsh | zsh-sh | dash | ksh93 | mksh | yash | busybox) unit=512 ;;
+    posh)
+      # posh has no ulimit builtin (it is an XSI extension), so the probe cannot cap the file size.
+      run_lab "$PROBE" file-size-limit
+      [ "$status" -eq 0 ]
+      [ "$output" = 'ulimit=unavailable' ]
+      return 0
+      ;;
     *) false ;;
   esac
   run_lab "$PROBE" file-size-limit

@@ -34,7 +34,7 @@ Part of [The POSIX Shell Language](README.md) in [Shell and Unix Engineering](..
 - Mechanism: after field splitting, the shell splits each word at `/`, reads every directory that a pattern component needs with `opendir` and `readdir`, filters names with the pattern matcher, sorts the result with the locale collation, and replaces the word with it (POSIX.1-2024 XCU 2.6.6 and 2.14.3).
 - Rule: `*`, `?`, and bracket expressions never match a `/`; `*`, `?`, and non-matching, range, or class brackets never match a leading `.` of a name (an explicit `[.abc]` is unspecified); a pattern with no match is passed on unchanged, so the command sees the pattern text itself.
 - Trap: the unchanged pattern, a name that starts with `-`, a name that contains a space after `$(ls)`, and an expansion larger than the exec argument limit all turn an innocent `*` into a bug.
-- Portability: the specification leaves `[^a]` and whether `.*` matches `.` and `..` to the implementation, requires an unmatched pattern to stay unchanged, and gives `**` no meaning beyond two stars; dash, mksh, and posh read `^` literally, bash before 5.2 lists `.` and `..`, and native zsh departs from the standard by aborting on no match (measured in the shell matrix).
+- Portability: the specification leaves `[^a]` and whether `.*` matches `.` and `..` to the implementation, requires an unmatched pattern to stay unchanged, and gives `**` no meaning beyond two stars; dash 0.5.12, Apple's dash, mksh, and posh read `^` literally, bash before 5.2 lists `.` and `..`, and native zsh departs from the standard by aborting on no match (measured in the shell matrix).
 - When not to use it: for untrusted or unbounded sets of names, use `find` with `-exec ... {} +` or a loop that guards with `[ -e "$f" ]`, because a glob is a snapshot that can be empty, huge, or option-shaped.
 
 ## Mental model
@@ -143,6 +143,7 @@ The exception is `none` in the Empty-result column: the lab only shows that `sho
 | zsh native 5.9 | no | yes | yes | error "no matches found" | yes | `setopt nullglob` | no, `-f` is `NO_RCS`; use `set -o noglob` |
 | `zsh --emulate sh` | no | yes | yes | unchanged | yes | `setopt nullglob` | yes |
 | dash 0.5.12 | yes | no, `^` is a literal member | yes | unchanged | no | none | yes |
+| Homebrew dash 0.5.13.6 | yes | yes | yes | unchanged | no | none | yes |
 | ksh93u+m 1.0.10 | no | yes | yes | unchanged | no | `~(N)` prefix | yes |
 | ksh93u+ 2012 (macOS `/bin/ksh`) | yes | yes | yes | unchanged | no | `~(N)` prefix | yes |
 | mksh R59 | no | no, `^` is a literal member | yes | unchanged | no | none | yes |

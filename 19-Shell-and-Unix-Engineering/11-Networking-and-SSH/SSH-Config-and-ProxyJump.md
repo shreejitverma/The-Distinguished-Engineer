@@ -155,6 +155,8 @@ On the command line `-J` is parsed before any file, so it beats a `ProxyCommand`
 
 Validation differs by origin.
 From the command line (`strict`), each hop's host must pass `ssh_valid_hostname` (no leading `-`, no control characters, none of ``'`"$\;&<>|(){},`` and no whitespace) and the user must pass `ssh_valid_ruser`; the lab shows `-J 'a;b'` dying with `invalid hostname "a;b"` and `Invalid -J argument`.
+That check on `-J` hops is new in OpenSSH 10.3 (release-10.3: "the -J and equivalent -oProxyJump=... options now validate user and host names ... passed via the command-line"); the 9.6 ban covered only the destination, so Alpine's OpenSSH 10.0p2 exits 0 and `ssh -G` prints `proxyjump a;b`.
+Distributions backport the check, though: Debian's `1:10.0p1-7+deb13u3` lists it among "minor security fixes from 10.3p1" (Debian changelog), and the Debian 13 image refuses `-J 'a;b'` with the 10.3 messages while reporting `OpenSSH_10.0p2`, so below 10.3 the lab accepts either outcome, each asserted in full, and from 10.3 it requires the refusal.
 From a config file the same text is accepted, on the stated assumption that whoever wrote the file knows what they are doing; the OpenSSH 9.6 release notes say user and host names from `ssh_config(5)` "are not subject to these restrictions" and the 10.1 notes relax usernames given as literals in a file in the same way (release-9.6, release-10.1).
 
 `ssh -G` shows the result through `ssh_jump_spec`, which rebuilds `extra,user@host:port` and brackets numeric hosts, so `-J 'u@[::1]:2222,[fe80::1]'` round-trips unchanged (lab-proved).
@@ -225,6 +227,7 @@ Use `-G` to answer "what will this host get", use `-v` to answer "what will actu
 | Shell metacharacters banned in command-line user and host names | OpenSSH 9.6 | release-9.6 |
 | `Match tagged ""` and `Match command ""` match the empty value | OpenSSH 10.0 | release-10.0 |
 | Control characters banned in command-line and `%`-expanded user names | OpenSSH 10.1 | release-10.1 |
+| User and host names of `-J` hops validated like the destination | OpenSSH 10.3 (backported by Debian in 10.0p1-7+deb13u3) | release-10.3; Debian changelog; lab: Alpine 10.0p2 accepts `-J 'a;b'`, Debian 10.0p2 refuses it |
 
 ## Numbers and limits
 
@@ -254,7 +257,7 @@ All "lab" figures were produced here on 2026-11-28 with OpenSSH_10.6p2 (Homebrew
 |---|---|---|
 | POSIX sh | `ProxyCommand`, `Match exec` and `LocalCommand` are run as `$SHELL -c 'exec ...'`; POSIX specifies `sh -c` and `exec` | POSIX.1-2024 XCU sh `-c`, XCU exec; sshconnect.c `ssh_proxy_connect` |
 | macOS bash 3.2 (`/bin/sh`) | the lab and probe ran here (bats default `sh`); all 34 tests passed on 2026-11-29 (one run, OpenSSH_10.6p2) | lab run on this Mac |
-| current bash, zsh native, zsh `--emulate sh`, dash, ksh93, mksh, yash, posh, BusyBox ash | the probe script is plain `sh`, and one lab test asserts the same `get` output under every family via `lab_shell_family` | lab test "the probe behaves the same under every shell family"; matrix not run here |
+| current bash, zsh native, zsh `--emulate sh`, dash, ksh93, mksh, yash, posh, BusyBox ash | the probe script is plain `sh`, and one lab test asserts the same `get` output under every family via `lab_shell_family`; all 34 tests passed under every shell of the Alpine 3.22 and Debian 13 images once the probe expanded its optional arguments as `${1+"$@"}`, because posh under `set -u` aborts on a bare `"$@"` with no arguments (`@: parameter not set`) | shell matrix, 2026-12-05 |
 | login shell that is not Bourne-like (fish, csh family) | the proxy command string is handed to `$SHELL -c`, so a `ProxyCommand` that uses POSIX redirections can fail to parse | mechanism from `ssh_proxy_connect`; the lab proves only that `$SHELL` is what runs it |
 | Apple `/usr/bin/ssh` | OpenSSH_10.5p1 on this Mac accepts `-J` and prints `proxyjump a` for `-G` | measured here |
 | Homebrew `ssh` | OpenSSH_10.6p2; every lab test passed against it | lab run |
@@ -284,6 +287,8 @@ Its probe `sshcfg.sh` is shown here byte for byte; it never touches the network 
 #   sshcfg.sh run CONFIG HOST [SSH_ARG...]       stderr of a real (failing) connect, same exit status
 #   sshcfg.sh implicit CONFIG HOST               the proxy command lines `ssh -v` reports
 set -u
+# The optional SSH_ARG list is expanded as ${1+"$@"}: under set -u, posh aborts on a bare "$@"
+# when there are no positional parameters ("@: parameter not set").
 
 # strip_cr TEXT: print TEXT without carriage returns (ssh ends its fatal and debug lines with CR LF).
 strip_cr() {
@@ -308,7 +313,7 @@ case $mode in
     shift
     host=$1
     shift
-    out=$(ssh -G -F "$config" "$@" "$host" 2>/dev/null) || exit "$?"
+    out=$(ssh -G -F "$config" ${1+"$@"} "$host" 2>/dev/null) || exit "$?"
     printf '%s\n' "$out" | awk -v k="$key" '
     $1 == k { sub(/^[^ ]+ ?/, ""); print; found = 1 }
     END { if (!found) print "<unset>" }'
@@ -316,7 +321,7 @@ case $mode in
   err)
     host=$1
     shift
-    err=$(ssh -G -F "$config" "$@" "$host" 2>&1 >/dev/null)
+    err=$(ssh -G -F "$config" ${1+"$@"} "$host" 2>&1 >/dev/null)
     rc=$?
     clean=$(strip_cr "$err")
     printf '%s\n' "$clean" | grep -v '^Pseudo-terminal'
@@ -325,7 +330,7 @@ case $mode in
   run)
     host=$1
     shift
-    err=$(ssh -F "$config" -o BatchMode=yes -o ConnectTimeout=10 "$@" "$host" true 2>&1 </dev/null)
+    err=$(ssh -F "$config" -o BatchMode=yes -o ConnectTimeout=10 ${1+"$@"} "$host" true 2>&1 </dev/null)
     rc=$?
     clean=$(strip_cr "$err")
     printf '%s\n' "$clean"

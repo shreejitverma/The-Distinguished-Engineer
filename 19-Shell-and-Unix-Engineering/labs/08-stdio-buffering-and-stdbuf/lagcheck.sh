@@ -39,6 +39,6 @@ case $mode in
     exit 2
     ;;
 esac
-status=$?
+rc=$? # not "status": zsh reserves that name as a read-only alias of $?
 rm -rf "$dir"
-exit "$status"
+exit "$rc"

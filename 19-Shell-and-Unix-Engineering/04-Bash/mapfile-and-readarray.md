@@ -290,6 +290,7 @@ read-records.sh: needs bash 4.4 or later
 
 The second run is the case the script exists for: the producer wrote one complete record and one partial one and then failed, `mapfile` stored both and returned 0, and only `wait "$!"` turned that into status 3.
 The version guard is a `case` on `BASH_VERSION` rather than arithmetic on `BASH_VERSINFO`, so that dash, zsh, yash, ksh93 and BusyBox ash can parse it and exit with the message instead of a syntax error (the lab asserts status 2 and the message for those families).
+mksh and posh, which have no process substitution, also print the message and exit 2: a shell parses and runs one command at a time, so it never reaches the `< <(...)` line.
 
 ## Pitfalls
 

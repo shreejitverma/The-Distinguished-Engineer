@@ -18,6 +18,7 @@ CN=0
 cpu_has() {
   case $CPU_SET in
     *" $1 "*) return 0 ;;
+    *) ;;
   esac
   return 1
 }
@@ -35,6 +36,7 @@ cpu_add() {
 cpu_num() {
   case $1 in
     '' | *[!0-9]*) return 1 ;;
+    *) ;;
   esac
   CN=$1
   while :; do
@@ -54,6 +56,7 @@ cpu_parse() {
   case $cp_rest in
     '') return 0 ;;
     ,* | *, | *,,*) return 1 ;;
+    *) ;;
   esac
   while [ -n "$cp_rest" ]; do
     case $cp_rest in
@@ -155,6 +158,7 @@ cpu_mask() {
   cm_n=$1
   case $cm_n in
     '' | *[!0-9]* | 0*) return 1 ;;
+    *) ;;
   esac
   [ "${#cm_n}" -le 4 ] && [ "$cm_n" -le 8192 ] || return 1
   cpu_parse "$2" || return 1
@@ -184,6 +188,7 @@ cpu_unmask() {
   cu_s=$1
   case $cu_s in
     '' | ,* | *, | *,,* | *[!0-9a-fA-F,]*) return 1 ;;
+    *) ;;
   esac
   CPU_SET=" "
   CPU_MAX=-1

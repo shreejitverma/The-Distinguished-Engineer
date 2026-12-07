@@ -29,7 +29,9 @@ probe local 'f() { local v=in; [ "$v" = in ]; }; v=out; f && [ "$v" = out ]'
 # Specified by POSIX.1-2024 (XCU 2.9.2 Pipelines and the set option pipefail).
 probe pipefail 'set -o pipefail; ! { false | true; }'
 # Bash, ksh, zsh and others: not in POSIX.1-2024.
-probe dbl_bracket '[[ abc == a* ]]'
+# PATH is emptied so a shell without [[ cannot pass by running a [[ program: Alpine's BusyBox installs
+# /usr/bin/[[, which glob-matches, so dash would otherwise report yes there.
+probe dbl_bracket 'PATH=/nonexistent; [[ abc == a* ]]'
 probe indexed_array 'a=(x y); set -- "${a[@]}"; [ "$#" = 2 ] && [ "$2" = y ]'
 probe assoc_array 'typeset -A m && m[k]=v && [ "${m[k]}" = v ]'
 probe pattern_subst 'v=a-b-c; [ "${v//-/+}" = a+b+c ]'

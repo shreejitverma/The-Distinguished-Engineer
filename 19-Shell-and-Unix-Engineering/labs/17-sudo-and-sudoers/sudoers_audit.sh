@@ -80,18 +80,19 @@ while IFS= read -r raw_line || [ -n "$raw_line" ]; do
     *) ;;
   esac
 
-  # Check for reserved words used as alias names
+  # Check for reserved words used as alias names (awk collapsed whitespace to single spaces,
+  # so a literal space suffices; posh has no [[:space:]] class in patterns)
   case "$clean_line" in
-    *Alias[[:space:]]ALL[[:space:]]* | *Alias[[:space:]]ALL=*)
+    *"Alias ALL "* | *"Alias ALL="*)
       report "CRITICAL" "$line_num" "reserved word ALL used as alias name"
       ;;
-    *Alias[[:space:]]CHROOT[[:space:]]* | *Alias[[:space:]]CHROOT=*)
+    *"Alias CHROOT "* | *"Alias CHROOT="*)
       report "CRITICAL" "$line_num" "reserved word CHROOT used as alias name"
       ;;
-    *Alias[[:space:]]CWD[[:space:]]* | *Alias[[:space:]]CWD=*)
+    *"Alias CWD "* | *"Alias CWD="*)
       report "CRITICAL" "$line_num" "reserved word CWD used as alias name"
       ;;
-    *Alias[[:space:]]TIMEOUT[[:space:]]* | *Alias[[:space:]]TIMEOUT=*)
+    *"Alias TIMEOUT "* | *"Alias TIMEOUT="*)
       report "CRITICAL" "$line_num" "reserved word TIMEOUT used as alias name"
       ;;
     *) ;;

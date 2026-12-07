@@ -80,14 +80,16 @@ EOF
 
 @test "vmstat: saturation needs r strictly greater than the CPU count" {
   run_lab "$SCRIPT" vmstat "$FX/vmstat.gregg" 32
-  [ "$(printf '%s\n' "$output" | grep -c 'runq_saturated=no')" -eq 4 ]
+  matching=$(grep -c 'runq_saturated=no' <<<"$output")
+  [ "$matching" -eq 4 ]
   run_lab "$SCRIPT" vmstat "$FX/vmstat.gregg" 31
-  [ "$(printf '%s\n' "$output" | grep -c 'runq_saturated=yes')" -eq 4 ]
+  matching=$(grep -c 'runq_saturated=yes' <<<"$output")
+  [ "$matching" -eq 4 ]
 }
 
 @test "vmstat: SKIP=0 keeps the first row, as for vmstat -y" {
   run_lab "$SCRIPT" vmstat "$FX/vmstat.gregg" 33 0
-  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 5 ]
+  [ "${#lines[@]}" -eq 5 ]
   [[ $output == "sample=1 r=34 cpus=33 runq_saturated=yes "* ]]
 }
 
@@ -185,10 +187,12 @@ kind=full avg10=0.00 avg60=0.00 avg300=0.00 total_us=0 hot=no" ]
 @test "dmesg: tags oom, both hung-task spellings, SYN flooding and conntrack, and counts the rest" {
   run_lab "$SCRIPT" dmesg "$FX/dmesg.sample"
   [ "$status" -eq 0 ]
-  [ "$(printf '%s\n' "$output" | cut -f1 | tr '\n' ' ')" = "oom-invoked oom-kill hung-task hung-task syn-flood conntrack-full scanned=16 matched=6 " ]
+  tags=$(cut -f1 <<<"$output")
+  [ "${tags//$'\n'/ } " = "oom-invoked oom-kill hung-task hung-task syn-flood conntrack-full scanned=16 matched=6 " ]
 }
 
 @test "dmesg: the last ten lines (dmesg | tail) miss every event this fixture holds" {
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c 'tail -n 10 "$1" | grep -c -E "oom-killer|Out of memory|Possible SYN|blocked|conntrack"' x "$FX/dmesg.sample"
   [ "$output" = "0" ]
   run_lab "$SCRIPT" dmesg "$FX/dmesg.sample"
@@ -224,11 +228,11 @@ kind=full avg10=0.00 avg60=0.00 avg300=0.00 total_us=0 hot=no" ]
 
 @test "capture: runs the ten commands in order, each bounded by the sample count" {
   make_stubs "$BATS_TEST_TMPDIR/bin"
-  export SIXTY_PATH="$BATS_TEST_TMPDIR/bin"
-  run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out" 3
+  SIXTY_PATH="$BATS_TEST_TMPDIR/bin" run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out" 3
   [ "$status" -eq 0 ]
   [[ $output == *"done ok=10 missing=0 failed=0" ]]
-  [ "$(cat "$BATS_TEST_TMPDIR/calls.log")" = "uptime
+  actual=$(cat "$BATS_TEST_TMPDIR/calls.log")
+  [ "$actual" = "uptime
 dmesg
 vmstat 1 3
 mpstat -P ALL 1 3
@@ -238,32 +242,32 @@ free -m
 sar -n DEV 1 3
 sar -n TCP,ETCP 1 3
 top -b -n 1" ]
-  [ "$(cat "$BATS_TEST_TMPDIR/out/03-vmstat.out")" = "out-vmstat" ]
-  [ "$(cat "$BATS_TEST_TMPDIR/out/09-sar-tcp.out")" = "out-sar" ]
+  actual=$(cat "$BATS_TEST_TMPDIR/out/03-vmstat.out")
+  [ "$actual" = "out-vmstat" ]
+  actual=$(cat "$BATS_TEST_TMPDIR/out/09-sar-tcp.out")
+  [ "$actual" = "out-sar" ]
 }
 
 @test "capture: the default is five samples" {
   make_stubs "$BATS_TEST_TMPDIR/bin"
-  export SIXTY_PATH="$BATS_TEST_TMPDIR/bin"
-  run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out"
+  SIXTY_PATH="$BATS_TEST_TMPDIR/bin" run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out"
   [ "$status" -eq 0 ]
   grep -q '^vmstat 1 5$' "$BATS_TEST_TMPDIR/calls.log"
 }
 
 @test "capture: absent tools are reported as MISSING and make the run fail" {
   mkdir "$BATS_TEST_TMPDIR/empty"
-  export SIXTY_PATH="$BATS_TEST_TMPDIR/empty"
-  run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out" 1
+  SIXTY_PATH="$BATS_TEST_TMPDIR/empty" run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out" 1
   [ "$status" -eq 1 ]
-  [ "$(printf '%s\n' "$output" | grep -c ' MISSING$')" -eq 10 ]
+  matching=$(grep -c ' MISSING$' <<<"$output")
+  [ "$matching" -eq 10 ]
   [[ $output == *"done ok=0 missing=10 failed=0" ]]
 }
 
 @test "capture: a failing tool keeps its status and its stderr, and the run fails" {
   make_stubs "$BATS_TEST_TMPDIR/bin"
   printf '#!/bin/sh\necho "dmesg: read kernel buffer failed: Operation not permitted" >&2\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/dmesg"
-  export SIXTY_PATH="$BATS_TEST_TMPDIR/bin"
-  run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out" 1
+  SIXTY_PATH="$BATS_TEST_TMPDIR/bin" run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out" 1
   [ "$status" -eq 1 ]
   [[ $output == *"02 dmesg status=1 "* ]]
   [[ $output == *"done ok=9 missing=0 failed=1" ]]
@@ -272,9 +276,8 @@ top -b -n 1" ]
 
 @test "capture: a sample count of zero, text, or more than 60 runs nothing" {
   make_stubs "$BATS_TEST_TMPDIR/bin"
-  export SIXTY_PATH="$BATS_TEST_TMPDIR/bin"
   for n in 0 abc 61 100 -1; do
-    run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out" "$n"
+    SIXTY_PATH="$BATS_TEST_TMPDIR/bin" run_lab "$SCRIPT" capture "$BATS_TEST_TMPDIR/out" "$n"
     [ "$status" -eq 2 ]
   done
   [ ! -e "$BATS_TEST_TMPDIR/calls.log" ]
@@ -283,6 +286,7 @@ top -b -n 1" ]
 @test "pipeline: dmesg | tail reports tail's status, so a failed dmesg looks like success" {
   make_stubs "$BATS_TEST_TMPDIR/bin"
   printf '#!/bin/sh\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/dmesg"
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c '"$1"/dmesg | tail -n 10; echo "$?"' x "$BATS_TEST_TMPDIR/bin"
   [ "$output" = "0" ]
 }
@@ -304,11 +308,20 @@ top -b -n 1" ]
 
 @test "awk: every installed implementation prints byte-identical reports" {
   local a count=0
+  awks=$(lab_awks)
   while IFS= read -r a; do
     count=$((count + 1))
     export SIXTY_AWK="$a"
+    read -r -a words <<<"$a"
+    flavor=$(lab_awk_flavor "${words[@]}")
     run_lab "$SCRIPT" ewma 12 10
-    [ "$output" = "exp=1884,2014,2037 load1=6.33 load5=1.82 load15=0.63" ]
+    if [ "$flavor" = busybox ] && ! "${words[@]}" 'BEGIN { x = exp(0) }' 2>/dev/null; then
+      # Debian's busybox is built without FEATURE_AWK_LIBM, so exp() is refused (measured, 1:1.37.0-6).
+      [ "$status" -ne 0 ]
+      [[ $output == *"Math support is not compiled in"* ]]
+    else
+      [ "$output" = "exp=1884,2014,2037 load1=6.33 load5=1.82 load15=0.63" ]
+    fi
     run_lab "$SCRIPT" vmstat "$FX/vmstat.gu" 4
     [ "$output" = "sample=1 r=2 cpus=4 runq_saturated=no swapping=no blocked=0 iowait=0
 sample=2 r=9 cpus=4 runq_saturated=yes swapping=yes blocked=2 iowait=30
@@ -321,6 +334,6 @@ sample=3 r=1 cpus=4 runq_saturated=no swapping=no blocked=0 iowait=0" ]
     [[ $output == *"scanned=16 matched=6" ]]
     run_lab "$SCRIPT" parse-uptime <<<'22:21  up 6 days, 23:26, 8 users, load averages: 28.89 26.43 24.75'
     [ "$output" = "28.89 26.43 24.75" ]
-  done < <(lab_awks)
+  done <<<"$awks"
   [ "$count" -ge 1 ]
 }

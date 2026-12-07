@@ -94,6 +94,7 @@ The path in make-4.4.1 is `new_job` -> `chop_commands` -> `start_job_command` ->
    Next comes the null-command optimization: if `argv[0]` is a Bourne-style name, `argv[1]` is `-c` or `-ec`, and `argv[2]` is exactly `:`, no process is created at all.
    Finally, under `-n` the command is only printed unless its flags carry `COMMANDS_RECURSE`; `-q` and `-t` are handled the same way.
 4. `construct_command_argv` (`src/job.c`) expands `SHELL` and chooses the flags: if `.SHELLFLAGS` is undefined the flags are empty; if `.POSIX` is on and the variable still has its default origin the flags are `-c` for a line whose flags contain noerror (the `-` prefix) and `-ec` otherwise; any other value is expanded in the context of the target and used verbatim (make-4.4.1 `construct_command_argv`; the development tree at 4.4.90 also consults `-i`, 4.4.1 does not).
+Releases before 4.4.1 have no such exception: make 4.3 and 4.4 expand `$(.SHELLFLAGS)`, which `.POSIX` set to `-ec`, for every line, so a recipe whose first line starts with `-` still stops at the first failure, and make prints `Error 1 (ignored)` (make-4.3 `src/job.c`; measured on Ubuntu 24.04's make 4.3 in the CI-host replica, 2026-12; lab tests 11 and 13 assert both sides).
 5. `construct_command_argv_internal` has the fast path and the slow path.
    The fast path is allowed only if `SHELL` equals the built-in default (`/bin/sh`), `IFS` contains nothing but blank, tab and newline, and the flags are exactly `-c` or `-ec`; it then tokenizes the line itself and `goto slow` as soon as it sees one of the 20 characters in `sh_chars` (`#;"*?[]&|<>(){}$` followed by the backquote, `^`, `~`, `!`), a newline when `one_shell` is set, a first word in the 37-entry `sh_cmds` list (`:`, `cd`, `exit`, `set`, `export`, `read`, `trap`, `wait`, `while` and so on), or a leading `NAME=value`.
    This is the performance path POSIX mentions ("as a performance enhancement, they select lines without shell metacharacters for direct execution by execve()").
@@ -122,6 +123,7 @@ It splits them, puts them between `SHELL` and the recipe, and the shell parses t
 
 - The recipe must be the operand of `-c`.
   `.SHELLFLAGS = -e` makes the shell read the recipe text as the name of a script file (the manual's Perl example does exactly that on purpose, because `perl -e CODE` takes its program as the next argument).
+  ksh93 is the exception: both 93u+ 2012 and 93u+m 1.0.10 run an operand that has no slash and names no file as a command string, so the recipe runs and make sees success (measured on macOS `/bin/ksh` and in the Debian matrix image, 2026-12-03).
 - Combined options work (`-ec`, `-xec`) and so do option-arguments (`-o pipefail -ec`), because the shell sees the same argv it would from a terminal.
   The lab prints the argv to prove it: `4 args: <-o> <pipefail> <-ec> <recipe>`.
 - The value is expanded when the recipe starts, in the variable context of the target, so `all: .SHELLFLAGS = -ec` affects only that target.
@@ -174,7 +176,8 @@ When a long recipe fails, the log shows the whole text and a status, but not the
 
 | Quantity | Value | Source |
 |----------|-------|--------|
-| Lines per recipe without `.ONESHELL` | at most 65535 (`USHRT_MAX`); 65536 fails with "Recipe has too many lines (limit 65535)" | make-4.4.1 `src/commands.c`, `chop_commands`; lab test "a recipe may have at most 65535 lines" |
+| Lines per recipe without `.ONESHELL` | at most 65535 (`USHRT_MAX`); 65536 fails with "Recipe has too many lines (limit 65535)" from make 4.4; make 4.3 counts in an `unsigned short idx`, so 65536 lines wrap to none and make says the target "is up to date" | make-4.4.1 and make-4.3 `src/commands.c`, `chop_commands`; measured on Ubuntu 24.04's make 4.3; lab test "a recipe may have at most 65535 lines" |
+| Stack needed by a long recipe | Debian's GNU make 4.4.1 (arm64) dies of `SIGSEGV` (status 139) from 65462 recipe lines under the default 8 MiB stack and runs 65535 with a 16 MiB one; Alpine's 4.4.1 runs 65535 at 8 MiB | measured in the matrix images with make added, 2026-12-03; the lab raises the soft stack limit to the hard limit before that test |
 | Lines per recipe with `.ONESHELL` | no line limit; one 65536-line recipe ran | lab, same test |
 | One `.ONESHELL` recipe, Linux | one `execve` argument, at most `MAX_ARG_STRLEN` = 32 pages = 131072 bytes with 4 KiB pages (as of 2026-11) | Linux `include/uapi/linux/binfmts.h`; the lab computes `32 * PAGESIZE` and expects "Argument list too long" above it (this Linux branch was not run in the 2026-11 pass; the macOS branch was) |
 | One `.ONESHELL` recipe, macOS | bounded by `ARG_MAX` = 1048576 bytes for argv plus environment; measured here: 600 KiB ran, 1100 KiB failed with E2BIG | `getconf ARG_MAX`; lab test "a .ONESHELL recipe is one execve argument" |
@@ -333,7 +336,7 @@ The lab runs all of these through `run_lab "$RUN" "$MK/failmid.mk" FLAGS=-ec` an
 
 > [!warning] `.SHELLFLAGS` that does not end in `-c`
 > **Trigger:** `.SHELLFLAGS = -e`, meant as "add errexit" but written without `-c`.
-> **Symptom:** the shell is asked to read a script named after the recipe text, fails, and nothing runs (lab: the file the recipe would have written is absent).
+> **Symptom:** the shell is asked to read a script named after the recipe text, fails, and nothing runs (lab: the file the recipe would have written is absent); under ksh93 the recipe runs anyway, because ksh93 executes an operand that names no file as a command string, so the mistake stays hidden until the makefile meets another shell.
 > **Fix:** the last word must be the option that takes the recipe as its operand: `-c` for POSIX shells.
 
 > [!warning] A global switch in a shared fragment

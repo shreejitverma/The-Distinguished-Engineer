@@ -236,6 +236,7 @@ ksh93u+ 2012 fails `command -p ls` outright in a non-interactive shell, measured
 
 POSIX.1-2024 added `pathname1 -ef pathname2` to `test` (Austin Group Defect 375; POSIX.1-2024 XCU `test`, CHANGE HISTORY), which is true when both pathnames "resolve to existing directory entries for the same file"; implementations compare device and inode after resolving symlinks.
 `[ /bin -ef /usr/bin ]` therefore detects a merged `/usr` without parsing `readlink` output, and `[ /bin/sh -ef /usr/bin/sh ]` checks that both names reach one file.
+posh 0.14.1's built-in `[` predates that addition and rejects `-ef` with `[: -ef: unexpected operator/operand` and status 2, so the lab's `same_file` helper probes `[ . -ef . ]` and falls back to the external `[` through `env` (measured in the Debian matrix image, 2026-12-04).
 The lab's `layout` mode prints `bin=split usr_bin_sh=absent var_run=same` on the macOS host (where `/run` exists only because of `synthetic.conf`), and asserts on every platform that a merged layout implies `/bin/sh` and `/usr/bin/sh` are the same file while a split layout has two distinct directory inodes.
 
 ## Numbers and limits
@@ -282,7 +283,7 @@ No run covers ksh93u+m's bare `ls` after `command -p`, so that cell is left unde
 | ksh93u+ 2012 (macOS) | unset | found (AST `getconf PATH`) | fail | fail | 42 |
 | ksh93u+m 1.0.10 | unset | found | ok (fixed 2020-05-19) | not determined | 42 |
 | mksh R59 | glibc and macOS `/usr/bin:/bin`; musl `/usr/local/bin:/bin:/usr/bin` | found | ok | fail | 42 (octal only in POSIX mode, `mksh(1)`) |
-| yash 2.58 | unset | not found | ok | fail | 34 |
+| yash 2.58 | unset | not found | ok | fail | `0042` in the default mode, which leaves a lone variable unparsed; 34 for `$((n + 0))`, `$((0042))`, or under `-o posix` (lab, Alpine image) |
 | posh 0.14 | `/bin:/usr/bin` (`confstr`) | found | ok | fail | 34 (`getint` treats a leading 0 as base 8) |
 | BusyBox ash 1.37 | `/sbin:/usr/sbin:/bin:/usr/bin` | found | ok | fail | 34 |
 
@@ -298,7 +299,7 @@ Platform layout, from the cited release notes and the lab's `layout` and `standa
 ## Worked example
 
 The [lab](../labs/10-filesystem-hierarchy-standard/) has one probe, `fhs_probe.sh`, with eight modes and thirteen bats tests.
-This verbatim excerpt (lines 76 to 113 of `fhs_probe.sh`) is the POSIX installer idea done right: ask the C library for the standard path through `command -p`, split it without `IFS` so native zsh behaves, and refuse relative entries.
+This verbatim excerpt (lines 86 to 125 of `fhs_probe.sh`) is the POSIX installer idea done right: ask the C library for the standard path through `command -p`, split it without `IFS` so native zsh behaves, and refuse relative entries.
 
 ```sh
 first_in_list() {
@@ -334,10 +335,12 @@ fallback_path() {
     /*) ;;
     *) die 'fallback-path needs an absolute shell path (env -i leaves no PATH to search)' ;;
   esac
+  # command -p prints without altering PATH, so yash (which looks up regular built-ins in PATH)
+  # can still report its untouched fallback PATH and test command -v ls against it.
   # shellcheck disable=SC2016 # the expansions belong to the shell started with env -i
   /usr/bin/env -i "$@" -c '
-    printf "path=%s\n" "${PATH-<unset>}"
-    if command -v ls >/dev/null 2>&1; then echo search=found; else echo search=notfound; fi'
+    command -p printf "path=%s\n" "${PATH-<unset>}"
+    if command -v ls >/dev/null 2>&1; then command -p echo search=found; else command -p echo search=notfound; fi'
 }
 ```
 
@@ -408,7 +411,7 @@ All thirteen tests passed under `sh`, `/bin/bash`, bash 5.3, dash 0.5.13, zsh 5.
 
 > [!warning] Parsing a PID file with arithmetic
 > Trigger: `pid=$(cat /run/app.pid); kill "$((pid))"` on a file written as `0042` or in HDB format with leading blanks.
-> Symptom: bash, dash, BusyBox, yash, posh, and `zsh --emulate sh` read `0042` as octal 34 and signal the wrong process; native zsh, ksh93, and mksh read 42 (lab, octal test).
+> Symptom: bash, dash, BusyBox, posh, and `zsh --emulate sh` read `0042` as octal 34 and signal the wrong process; native zsh, ksh93, and mksh read 42; yash returns a lone `$((pid))` unparsed as `0042` in its default mode but reads 34 in any larger expression and under `-o posix` (lab, octal test).
 > Fix: strip blanks and leading zeroes textually and validate digits with `case`, as the lab's `pidfile` mode does; FHS 3.0 3.15.2 asks readers to tolerate exactly these variations.
 
 > [!warning] Splitting colon lists with `IFS` in native zsh

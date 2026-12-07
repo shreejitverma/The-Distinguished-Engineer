@@ -209,7 +209,7 @@ case $mode in
     printf 'kind=%s parent=%s\n' "$kind" "$where"
     ;;
   edge)
-    # shellcheck source=fa-lib.sh
+    # shellcheck source=SCRIPTDIR/fa-lib.sh
     . "$here/fa-lib.sh"
     checked=0
     bad=0

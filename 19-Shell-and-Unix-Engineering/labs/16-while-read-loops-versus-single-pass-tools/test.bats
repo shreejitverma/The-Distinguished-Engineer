@@ -66,16 +66,22 @@ run_probe() {
   [ "${lines[0]}" = "1:USER1:7" ]
 }
 
-@test "a loop that stays on builtins runs no external process, cut runs once, same output" {
+@test "a loop on read and printf forks per line only where printf is not a builtin; cut runs once, same output" {
   "$GEN" 100 >"$BATS_TEST_TMPDIR/in"
   for t in cut tr awk sed expr printf echo; do make_stub "$t"; done
   run_probe key-loop "$BATS_TEST_TMPDIR/in"
   [ "$status" -eq 0 ]
   loop_out=$output
   [ "${#lines[@]}" -eq 100 ]
-  for t in cut tr awk sed expr printf echo; do
+  for t in cut tr awk sed expr echo; do
     assert_count "$t" 0
   done
+  case $(lab_shell_family) in
+    # posh 0.14.1 and mksh R59 have no printf builtin (mksh has print), so printf runs once per line.
+    posh | mksh) assert_count printf 100 ;;
+    bash | zsh | zsh-sh | dash | ksh93 | yash | busybox) assert_count printf 0 ;;
+    *) false ;;
+  esac
   run_probe key-cut "$BATS_TEST_TMPDIR/in"
   [ "$status" -eq 0 ]
   assert_count cut 1

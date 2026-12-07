@@ -165,13 +165,23 @@ lacks() {
 }
 
 @test "ALPN: a shared protocol is selected, and no overlap is alert 120" {
+  # 0A000460 packs ERR_LIB_SSL with reason 1120, the received alert 120. The text for it is in the error
+  # table only from OpenSSL 3.0.16 and 3.4.0 (include/openssl/sslerr.h); an older library such as
+  # Ubuntu 24.04's 3.0.13 prints the bare "reason(1120)". errstr asks the library the lab runs.
+  run_lab "$LAB" errstr 0A000460
+  [ "$status" -eq 0 ]
+  alert120=$output
   serve a -naccept 3 -www -alpn h2,http/1.1
   probe -CAfile "$DIR/ca.pem" -alpn http/1.1
   has '^ALPN protocol: http/1.1$'
   probe -CAfile "$DIR/ca.pem" -alpn foo
   [ "$status" -eq 1 ]
   has 'SSL alert number 120$'
-  has 'no application protocol'
+  case $alert120 in
+    *"no application protocol"*) has 'no application protocol' ;;
+    *"reason(1120)"*) has 'reason\(1120\)' ;;
+    *) false ;;
+  esac
   probe -CAfile "$DIR/ca.pem"
   has '^No ALPN negotiated$'
 }
@@ -244,13 +254,31 @@ lacks() {
   probe -CAfile "$DIR/ca.pem" -tls1_3
   unset HOLD INPUT
   has '^RENEGOTIATING$'
-  has '^ERROR$'
+  case $OSSL_VERSION in
+    # Before 3.2 s_client ignores what SSL_renegotiate returns: the refusal reaches the output only
+    # through the error queue (apps/s_client.c, 3.0.13), and the session goes on.
+    3.[01].*)
+      has 'can_renegotiate:wrong ssl version'
+      lacks '^ERROR$'
+      ;;
+    # 3.2 moved the stdin commands into a processor that prints ERROR and shuts down on failure.
+    3.* | 4.*) has '^ERROR$' ;;
+    *) false ;;
+  esac
 }
 
-@test "-sess_out saves nothing when stdin ends at once in TLS 1.3, but does in TLS 1.2" {
+@test "-sess_out saves a TLS 1.3 session only from a ticket that arrives before s_client leaves, a TLS 1.2 one at once" {
   serve a -naccept 8 -www
+  # With stdin already at EOF, s_client's loop serves the socket before stdin only when the server's
+  # NewSessionTicket is already readable, so whether a TLS 1.3 session is saved is a race: the file
+  # exists exactly when the ticket was processed (macOS loses the race, the Linux images win it).
   probe -CAfile "$DIR/ca.pem" -tls1_3 -sess_out "$DIR/s13.pem"
-  [ ! -e "$DIR/s13.pem" ]
+  if has '^Post-Handshake New Session Ticket arrived:$'; then
+    grep -q 'BEGIN SSL SESSION PARAMETERS' "$DIR/s13.pem"
+  else
+    [ ! -e "$DIR/s13.pem" ]
+  fi
+  rm -f "$DIR/s13.pem"
   probe -CAfile "$DIR/ca.pem" -tls1_2 -sess_out "$DIR/s12.pem"
   grep -q 'BEGIN SSL SESSION PARAMETERS' "$DIR/s12.pem"
   probe -CAfile "$DIR/ca.pem" -tls1_2 -sess_in "$DIR/s12.pem"
@@ -260,8 +288,13 @@ lacks() {
   probe -CAfile "$DIR/ca.pem" -tls1_3 -sess_out "$DIR/s13.pem"
   grep -q 'BEGIN SSL SESSION PARAMETERS' "$DIR/s13.pem"
   probe -CAfile "$DIR/ca.pem" -tls1_3 -sess_in "$DIR/s13.pem"
-  unset HOLD
   has '^Reused, TLSv1\.3, Cipher is '
+  # A server that issues no tickets leaves nothing to save, however long stdin stays open.
+  serve b -naccept 1 -www -num_tickets 0
+  probe -CAfile "$DIR/ca.pem" -tls1_3 -sess_out "$DIR/none.pem"
+  unset HOLD
+  lacks 'New Session Ticket'
+  [ ! -e "$DIR/none.pem" ]
 }
 
 @test "-keylogfile writes the TLS 1.3 traffic secrets that Wireshark needs" {

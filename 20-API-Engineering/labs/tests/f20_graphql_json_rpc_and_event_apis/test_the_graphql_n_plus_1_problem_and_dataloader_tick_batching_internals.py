@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from typing import cast
 
 import httpx
 import pytest
@@ -289,7 +290,7 @@ async def _post(client: httpx.AsyncClient, query: str) -> list[dict[str, str]]:
     assert response.status_code == 200
     body = response.json()
     assert "errors" not in body
-    return body["data"]["authors"][0]["books"]
+    return cast("list[dict[str, str]]", body["data"]["authors"][0]["books"])
 
 
 @pytest.mark.unit

@@ -403,16 +403,20 @@ pid_is_service() {
 and of `do_start`, the part that keeps the caller's descriptors out of the daemon:
 
 ```sh
-if [ "$SVC_LEAK" = 1 ]; then
-  (svc_run) </dev/null 3>&- &
-else
-  (svc_run) </dev/null >/dev/null 2>&1 3>&- &
-fi
+(
+  exec </dev/null 3>&-
+  if [ "$SVC_LEAK" != 1 ]; then
+    exec >/dev/null 2>&1
+  fi
+  svc_run
+) &
 pid=$!
 printf '%s\n' "$pid" >"$pidfile.$$" && mv -f "$pidfile.$$" "$pidfile"
 ```
 
 `svc_run` is `exec "$SVC_BIN" "$SVC_SECS"`, so the subshell's PID becomes the daemon's PID and `$!` is the right number to record.
+Applying redirections inside the background subshell also avoids a yash job wrapper retaining the caller's stdout until the daemon exits.
+Both the main and naive init scripts redirect this way, so their comparison isolates the effect of overwriting the PID file.
 The pid file is written through a temporary name and `mv`, so a reader never sees a half-written file.
 
 A session captured on macOS with bash 5.3 (the PID varies):

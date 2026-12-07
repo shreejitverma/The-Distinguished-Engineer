@@ -176,7 +176,8 @@ All of this also works under `zsh --emulate sh` (lab).
 
 The coprocess is usually a filter written against stdio.
 At start-up its stdout is a pipe, which is not an interactive device, so XSH `stdin` requires it to be fully buffered; `printf` copies the answer into a buffer and returns, and nothing reaches the pipe until the buffer fills, `fflush` runs, or `exit` flushes it.
-The lab's `reply` helper is that program in 30 lines: in `full` mode the parent's read gets the watchdog's `timeout` line after 2 seconds, and the real answer arrives only after the parent closes the write end and the helper's `fclose(stdout)` runs (`after_eof=ack q`); in `line` mode, one `setvbuf(stdout, NULL, _IOLBF, 0)` makes every answer immediate.
+The lab's `reply` helper is that program in 30 lines: in `full` mode the parent's read gets the watchdog's `timeout` line after 2 seconds, and the real answer arrives only after the parent closes the write end and the helper's `fclose(stdout)` runs (`after_eof=ack q,ack r`); in `line` mode, one `setvbuf(stdout, NULL, _IOLBF, 0)` makes every answer immediate.
+musl (Alpine) is the exception that makes the bug intermittent: its `stdout` starts line buffered and only switches to full buffering inside its first write, when `ioctl(TIOCGWINSZ)` finds no terminal (musl `src/stdio/__stdout_write.c`), so the first answer escapes and every later one stalls; the lab sends two requests and asserts `q -> ack q` then `r -> timeout` under musl (measured in the Alpine matrix image), and two timeouts under glibc and macOS.
 The same experiment in the ad hoc probes deadlocked `tr a-z A-Z` as a coprocess in both zsh and ksh93u+ 2012 until a 10 second alarm killed the shell, while `cat` answered at once in every run.
 The fixes, in order of preference:
 
@@ -205,7 +206,7 @@ Keep requests and replies small and strictly alternating, or move to a program t
 | NAME undergoes word expansion | bash 5.0 and later | bash NEWS, bash-5.0 section |
 | ksh93 output pipe, co-process side | moved to descriptor 10 or above | ksh93u+m 1.0.10 `xec.c`, `coproc_init` |
 | zsh coprocess descriptors | 10 or above (`movefd`) | zsh 5.9 `utils.c`, `exec.c` `mpipe` |
-| Delay of a fully buffered answer | unbounded: no answer before end of file; the lab's watchdog fired at 2 s and the run took 2.02 s real | lab (`fifo-pair.sh full q` under dash, macOS, 2026-11-12) |
+| Delay of a fully buffered answer | unbounded: no answer before end of file; the lab's watchdog fired at 2 s per request and the two-request run took 4.16 s real | lab (`fifo-pair.sh full q r` under dash, macOS, 2026-12-02) |
 | Pipe capacity before a writer blocks | 65,536 bytes on Linux since 2.6.11; macOS 16 KiB growing to 64 KiB | `pipe(7)`; shell matrix |
 | Status of bash after writing to a dead coprocess | 141 (128 + `SIGPIPE`) | lab (`sigpipe`) |
 | Status of that write with `SIGPIPE` ignored | 1, with "write error: Broken pipe" | lab (`sigpipe-ignored`) |
@@ -300,6 +301,15 @@ while IFS= read -r line <&9; do
   late="${late:+$late,}$line"
 done
 exec 9<&-
+# posh 0.14.1 leaves its builtin option parser mid-word after a read -r, so the next wait fails with
+# "invalid option" and a garbage letter; here only unsetting OPTIND resets that parser (assigning
+# OPTIND=1 alone did not, measured in the Debian matrix image). dash refuses "unset OPTIND" with
+# "Illegal number" and exits, so only posh unsets it; OPTIND=1 then restores the value.
+case ${POSH_VERSION-} in
+  ?*) unset OPTIND ;;
+  *) ;;
+esac
+OPTIND=1
 wait "$helper"
 st=$?
 wait # the watchdogs; a bare wait is enough because the helper status is already saved
@@ -307,7 +317,7 @@ echo "after_eof=$late"
 echo "status=$st"
 ```
 
-Output under dash on macOS, captured from the lab (`fifo-pair.sh reply line a b c`, then `fifo-pair.sh reply full q`):
+Output under dash on macOS, captured from the lab (`fifo-pair.sh reply line a b c`, then `fifo-pair.sh reply full q r`):
 
 ```text
 a -> ack a
@@ -316,9 +326,12 @@ c -> ack c
 after_eof=
 status=0
 q -> timeout
-after_eof=ack q
+r -> timeout
+after_eof=ack q,ack r
 status=0
 ```
+
+On Alpine (musl) the second run prints `q -> ack q`, `r -> timeout`, and `after_eof=ack r`.
 
 The bash form of the same ideas, as a simplified excerpt of `coproc-bash.sh` (modes `eof` and `lost`):
 

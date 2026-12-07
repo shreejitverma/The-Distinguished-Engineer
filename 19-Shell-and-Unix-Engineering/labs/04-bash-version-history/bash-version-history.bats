@@ -151,7 +151,7 @@ feature_test() {
   esac
 }
 
-@test "here-strings are pipes from 5.1, and BASH_COMPAT=50 turns them back into files" {
+@test "here-strings are pipes from 5.1, and BASH_COMPAT=50 turns them back into files from 5.2" {
   case $(lab_shell_family) in
     bash)
       num=$(bash_num)
@@ -160,7 +160,12 @@ feature_test() {
       if [ "$num" -ge 501 ]; then [ "$output" = pipe ]; else [ "$output" = file ]; fi
       run_lab "$COMPAT" herestring 50
       [ "$status" -eq 0 ]
-      [ "$output" = file ]
+      if [ "$num" -eq 501 ]; then
+        # bash 5.1 introduced pipe here-strings without a compatibility check; that check arrived in 5.2
+        [ "$output" = pipe ]
+      else
+        [ "$output" = file ]
+      fi
       ;;
     zsh | zsh-sh | yash | busybox | posh | mksh | ksh93 | dash)
       run_lab "$COMPAT" herestring
@@ -267,8 +272,14 @@ feature_test() {
       [ "${lines[4]}" = POSH_VERSION=set ]
       ;;
     busybox)
-      [ "${lines[0]}" = BASH_VERSION=unset ]
-      [ "${lines[5]}" = BB_ASH_VERSION=set ]
+      if [ -f /etc/alpine-release ]; then
+        # Alpine patches BusyBox ash to expose BB_ASH_VERSION; upstream and Debian BusyBox do not.
+        [ "$output" = "$(printf '%s\n' BASH_VERSION=unset ZSH_VERSION=unset KSH_VERSION=unset \
+          YASH_VERSION=unset POSH_VERSION=unset BB_ASH_VERSION=set)" ]
+      else
+        [ "$output" = "$(printf '%s\n' BASH_VERSION=unset ZSH_VERSION=unset KSH_VERSION=unset \
+          YASH_VERSION=unset POSH_VERSION=unset BB_ASH_VERSION=unset)" ]
+      fi
       ;;
     *) false ;;
   esac

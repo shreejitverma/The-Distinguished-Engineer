@@ -510,8 +510,11 @@ cmd_run() {
   [ "$#" -ge 1 ] || usage_error 'run: expected a command'
   ensure_store
   lock_acquire
-  # command -- skips shell functions of this program, so a user command named like one of them still runs.
-  run_child command -- "$@"
+  # exec runs only external commands, so a user command named like one of this program's functions
+  # still runs, and the background process becomes the command itself, so the forwarded signal reaches it.
+  # "command --" also skips functions, but bash 3.2 and 4.4 fork once more for it in the background, and the
+  # signal then killed only that intermediate shell and orphaned the command (Alpine matrix, 2026-12-03).
+  run_child exec -- "$@"
   rc=$?
   lock_release
   return "$rc"

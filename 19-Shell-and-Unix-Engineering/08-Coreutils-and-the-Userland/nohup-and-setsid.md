@@ -36,6 +36,9 @@ sources:
   - "https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/kern/tty.c"
   - "https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/kern/tty_dev.c"
   - "https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/kern/kern_exit.c"
+  - "https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/miscfs/specfs/spec_vnops.c"
+  - "https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/kern/tty_tty.c"
+  - "https://raw.githubusercontent.com/att/ast/2012-08-01-master/src/cmd/ksh93/sh/io.c"
   - "https://man7.org/linux/man-pages/man5/logind.conf.5.html"
   - "https://man7.org/linux/man-pages/man5/systemd.kill.5.html"
   - "https://raw.githubusercontent.com/systemd/systemd/main/NEWS"
@@ -101,6 +104,8 @@ POSIX requires that when a controlling process exits, `SIGHUP` is sent to each p
 On Linux, `disassociate_ctty(1)` does this at exit; when the hangup of path A has already cleared the terminal pointer, it uses the saved `tty_old_pgrp` and sends `SIGHUP` and then `SIGCONT` to that group (`tty_jobctrl.c`, `disassociate_ctty`).
 For a real terminal that is still attached it calls `tty_vhangup_session()` instead; for a pseudo-terminal that is still attached it sends the foreground group `SIGHUP` alone, without the `SIGCONT` (`disassociate_ctty`, the `if (!on_exit)` guard).
 On macOS, `proc_exit()` signals the terminal's process group with `pgsignal(tpgrp, SIGHUP, 1)` when the exiting process is a session leader with a terminal vnode (`bsd/kern/kern_exit.c`).
+That vnode is gone if the leader held the last open of the terminal, because `proc_exit()` closes its descriptors (`fdt_invalidate`) before this step and the last close clears the session's `s_ttyvp` (`bsd/miscfs/specfs/spec_vnops.c`, `spec_close_internal`), so the group is signalled only while another process still has the terminal open or `/dev/tty` was opened in the session (`cttyopen` keeps a reference until the leader exits).
+macOS ksh93u+ 2012 therefore leaves lab test 5's plain sleep alive: ksh93 (and mksh) mark descriptors above 2 opened by a bare `exec` close-on-exec, as POSIX allows (XCU 2.15, `exec`; ksh93u+ `sh/io.c`, `sh_redirect` with `flag==2`), so the sleeps do not inherit the saved terminal descriptors 4 and 5 that bash, dash, and zsh pass on, while Linux uses the saved `tty_old_pgrp` and kills it either way (measured on macOS 27.3, 2026-12-05).
 This is the path that kills background jobs started from a script: a shell without job control puts every child in its own process group, which is the terminal's foreground group, so all of them receive this `SIGHUP` (lab test 5, where the plain `/bin/sleep` died although the shell was non-interactive and forwarded nothing).
 
 **Path C: the shell forwards it.**
@@ -233,7 +238,7 @@ Its comment spells out the interactive trap: `setsid PROG` alone in an interacti
 
 | Construct | Path A/B: hangup, leader exit | Path C: bash forwards on SIGHUP | Keyboard signals | Path E: logind stop | stdio |
 |---|---|---|---|---|---|
-| `cmd &` (script, no job control) | killed (lab test 5) | not forwarded (non-interactive) | `SIGINT`, `SIGQUIT` ignored (XCU 2.12) | killed | inherited |
+| `cmd &` (script, no job control) | killed (lab test 5; on macOS only while the terminal is still open, see path B) | not forwarded (non-interactive) | `SIGINT`, `SIGQUIT` ignored (XCU 2.12) | killed | inherited |
 | `nohup cmd &` | survives (lab test 5) | survives (ignored) | as above | killed by `SIGTERM` | terminals replaced (section 3) |
 | `cmd & disown` (bash, interactive) | not reached while it is a background job (own process group) | skipped | not reached while in the background | killed | inherited, `EIO` after hangup |
 | `setsid -f cmd` | survives (lab test 5) | not reached | not reached | killed | inherited, `EIO` after hangup |
@@ -295,20 +300,22 @@ The Linux shell and util-linux cells were measured in the shell matrix images on
 ## Worked example
 
 The [lab](../labs/08-nohup-and-setsid/) compiles `hup_probe.c`, whose `pty-hangup` mode starts a command as the session leader of a fresh pseudo-terminal, copies its output, and closes the master side as soon as a marker line appears, which is exactly what a dropped `ssh` connection does to a login shell.
+The disposition and hangup tests start with default signal dispositions so an ignored `SIGHUP` from the caller cannot affect the result.
 The session leader is the shell under test running this mode of `nohup_lab.sh` (excerpt, byte-identical to the lab file):
 
 ```sh
   hangup-child)
-    # Session leader on the pty: three background sleeps, then wait for the hangup.
-    /bin/sleep 30 >/dev/null 2>&1 &
-    echo "$!" >plain.pid
-    nohup /bin/sleep 30 >/dev/null 2>&1 &
-    echo "$!" >nohup.pid
-    "$probe" newsession /bin/sleep 30 >/dev/null 2>&1 &
-    echo "$!" >newsession.pid
+    # Session leader on the pty: three background workers, then wait for the hangup.
+    # The workers get /dev/null through the shell's own descriptors, not through a redirection
+    # on the async command: yash runs an async command that has a redirection in an extra
+    # subshell, so $! would name that yash process instead of the sleep.
+    exec 4>&1 5>&2 >/dev/null 2>&1
+    "$probe" hold plain.pid &
+    nohup "$probe" hold nohup.pid &
+    "$probe" newsession "$probe" hold newsession.pid &
+    exec >&4 2>&5 4>&- 5>&-
     for name in plain nohup newsession; do
-      pid=$(/bin/cat "$name.pid")
-      wait_sleep "$pid" || exit 1
+      wait_ready "$name.pid" || exit 1
     done
     echo READY
     wait
@@ -316,11 +323,11 @@ The session leader is the shell under test running this mode of `nohup_lab.sh` (
     ;;
 ```
 
-The outer mode runs it on the pty, then checks which of the three sleeps survived (excerpt, byte-identical):
+The outer mode runs it on the pty, then checks which of the three workers survived (excerpt, byte-identical):
 
 ```sh
     # shellcheck disable=SC2086,SC2248 # LAB_SHELL is a command plus arguments
-    "$probe" pty-hangup READY 15 $shell "$0" hangup-child "$probe" "$dir"
+    "$probe" pty-hangup READY 15 $shell "$0" hangup-child "$probe" "$dir" || exit 1
     for name in plain nohup newsession; do
       pid=$(/bin/cat "$name.pid")
       if wait_gone "$pid"; then
@@ -332,8 +339,9 @@ The outer mode runs it on the pty, then checks which of the three sleeps survive
     done
 ```
 
-Waiting until each PID has exec'd `sleep` matters: before `nohup` reaches `execvp`, its `signal(SIGHUP, SIG_IGN)` may not have run yet, and a hangup in that window would kill it.
-Lab test 5 asserts this output, and it passed on a macOS 27.3 host under `/bin/sh` (bash 3.2) on 2026-11-15:
+Each worker records its own PID after its final exec, so all three are ready before the driver closes the terminal.
+The workers wait for a signal, with a backstop to retire any orphan if the test runner is killed.
+Yash uses an intermediate shell for an asynchronous command with an outer redirection, so the session leader sets up the shared descriptors before launching the workers.
 
 ```text
 READY

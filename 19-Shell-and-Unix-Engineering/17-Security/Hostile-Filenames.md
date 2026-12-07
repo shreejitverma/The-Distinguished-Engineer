@@ -163,6 +163,7 @@ It demonstrates four defensive invariants:
 1. Normalizing the input directory path with a leading `./` prefix if relative, guaranteeing that `"$dir"/*` never expands into an argument starting with a hyphen.
 2. Skipping non-matching globs with `[ -e "$entry" ] || [ -L "$entry" ] || continue` to handle empty directories safely.
 3. Classifying hostile vectors (hyphens, embedded newlines, whitespace, glob wildcards, and control characters) using POSIX `case` pattern matching.
+   The byte sets are spelled out because posh 0.14.1 has no character classes (it reads `[[:space:]]` as the bracket `[[:space:]` followed by a literal `]`), and the `[` in `*[[*?]*` stays unquoted and first because yash 2.58.1 matches nothing when a bracket expression holds a quoted `[` (both measured in the shell matrix, 2026-12).
 4. Reading file attributes safely using input redirection (`< "$entry"`), which bypasses command-line argument parsing in `wc` entirely.
 
 ```sh
@@ -187,6 +188,12 @@ fi
 
 nl=$(printf '\nx')
 nl=${nl%x}
+
+# Spell out the byte sets: posh 0.14.1 has no [[:space:]] or [[:cntrl:]] in patterns.
+ws=$(printf ' \t\n\v\f\rx')
+ws=${ws%x}
+cntrl=$(printf '\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177x')
+cntrl=${cntrl%x}
 
 total=0
 hostile=0
@@ -216,26 +223,28 @@ for entry in "$dir"/*; do
 
   # Vector 3: Whitespace (field-splitting risk).
   case "$base" in
-    *[[:space:]]*) flags="${flags:+$flags,}SPACE" ;;
+    *["$ws"]*) flags="${flags:+$flags,}SPACE" ;;
     *) ;;
   esac
 
   # Vector 4: Glob metacharacters (unquoted pathname expansion risk).
+  # The [ stays unquoted and first: yash 2.58.1 matches nothing with a quoted [ in a bracket.
   case "$base" in
-    *['*?[']*) flags="${flags:+$flags,}GLOB" ;;
+    *[[*?]*) flags="${flags:+$flags,}GLOB" ;;
     *) ;;
   esac
 
   # Vector 5: Control characters (terminal injection risk).
   case "$base" in
-    *[[:cntrl:]]*) flags="${flags:+$flags,}CONTROL" ;;
+    *["$cntrl"]*) flags="${flags:+$flags,}CONTROL" ;;
     *) ;;
   esac
 
   if [ -n "$flags" ]; then
     hostile=$((hostile + 1))
     # Safely obtain size via redirection; never pass entry as argument to utilities that lack --.
-    size=$(wc -c <"$entry" | tr -d ' ')
+    size=$(wc -c <"$entry")
+    size=${size##* } # BSD wc pads the count with leading spaces
     printf 'HOSTILE: %s | flags: [%s] | bytes: %s\n' "$base" "$flags" "$size"
   fi
 done

@@ -53,7 +53,7 @@ Part of [Shell and AI Agents](README.md) in [Shell and Unix Engineering](../READ
 - Mechanism: an agent's shell has no human on the other end, so `isatty(3)` is false on stdin and a prompt either blocks until the harness timeout or reads end of file; design for that case first and prompt only when stdin and stderr are both terminals.
 - Rule: validate every operand and the target root before the first side effect, take no ambient state (explicit root, explicit `--`), make mutations idempotent, offer `-n`, and fail closed with a distinct exit status (0 done, 2 usage, 3 refused, 4 timeout).
 - Trap: the "helpful" default - an empty answer meaning yes, `"$dir/"*` with `dir` unset expanding to `/*`, `cmd > file` truncating before `cmd` has produced anything - turns one agent mistake into data loss.
-- Portability: the argument grammar (`getopts`, `--`, options before operands) is POSIX.1-2024 XBD 12.2 and runs unchanged in every shell I could try; `mktemp` is the one non-POSIX utility the atomic-write pattern needs (it is absent from the POSIX.1-2024 XCU utility index, as of 2026-11), and `-t 0` only proves a terminal, never a human.
+- Portability: the argument grammar (`getopts`, `--`, options before operands) is POSIX.1-2024 XBD 12.2 and runs unchanged in every matrix shell except posh, whose `getopts` permutes the parameters like GNU `getopt(3)`; `mktemp` is the one non-POSIX utility the atomic-write pattern needs (it is absent from the POSIX.1-2024 XCU utility index, as of 2026-11), and `-t 0` only proves a terminal, never a human.
 - When not to use it: when the input is structured or the state machine has more than a few transitions, write a typed tool (an MCP tool or a program with a real parser); a flag-driven shell script is the right size only for glue of roughly a page.
 
 ## Mental model
@@ -108,10 +108,13 @@ A leading `:` in `optstring` selects silent mode: an unknown option sets `name` 
 The end of options is the first `--`, the first element that does not begin with `-`, or an error, and `OPTIND` then names the first operand.
 Calling `getopts` again with a new parameter list requires setting `OPTIND` to 1 first: "If the application sets OPTIND to the value 1, a new set of parameters can be used", and an `OPTIND` set to any other value produces unspecified results (same section).
 
-The lab's `parse_opts` relies on that sentence to accept options both before and after the command word, which is what an agent does after pressing the equivalent of the up arrow and appending a flag (CLIG: "If possible, make arguments, flags and subcommands order-independent", citing exactly that up-arrow habit, `clig.dev`, as of 2026-11).
+The lab's two-pass option loop relies on that sentence to accept options both before and after the command word, which is what an agent does after pressing the equivalent of the up arrow and appending a flag (CLIG: "If possible, make arguments, flags and subcommands order-independent", citing exactly that up-arrow habit, `clig.dev`, as of 2026-11).
 The edge is guideline 9: a flag after the first operand is an operand, not an option.
 That is the standard behaviour and the lab keeps it: `rm a -y` treats `-y` as a second name, and because the real `-y` is missing the run is refused with status 3 and nothing is removed (fail closed).
 GNU `getopt(3)` behaves differently: it permutes `argv` so that non-options move to the end unless `optstring` starts with `+` or `POSIXLY_CORRECT` is set (getopt(3), Linux man-pages), so the same trailing flag works in a GNU tool and is an operand in a POSIX one; an agent that learned one habit will be wrong on the other.
+posh 0.14 brings that GNU behaviour into the shell itself: its `getopts` builtin calls libc `getopt(3)` on the positional parameters (`posh_builtin_getopts` in posh's `src/builtins.c`), so on glibc the parameters are reordered in place, `-r R rm -y x` becomes `-r R -y rm x` with `OPTIND=4`, and only a `POSIXLY_CORRECT` already in posh's environment at startup turns it off (measured in the Debian matrix image, 2026-12-04; exporting it from inside the script has no effect).
+Two consequences show in the lab: a trailing `-y` after an operand becomes an option, so `rm a -y` removes `a` under posh, and a `--` written after the command is consumed by the first pass, so a name such as `-x` needs `put -- -- -x` there.
+The permutation also explains why the option loop runs at the top level of `agentctl.sh` and not in a helper function: a helper's `getopts` reorders the helper's own copy of the arguments while the caller shifts the unreordered originals, which made every posh run of an earlier version fail with `unknown command -y`.
 
 Unknown options must be errors.
 AXI states the rule as "A dropped flag is worse than an error: the agent gets plausible-looking output it believes is scoped or filtered, then proceeds confidently on wrong data" and fixes usage errors at exit status 2 (AXI skill, principle 6, as of 2026-11).
@@ -270,16 +273,16 @@ Reserving 3 for "I understood you and refuse, nothing changed" matters to an age
 | AXI exit-code contract | 0 success including no-op, 1 error, 2 usage error | AXI skill section 6, as of 2026-11 |
 | `await` SECS accepted | 0 to 3600, no leading zero | the lab's own choice (`agentctl.sh`) |
 | `await` with SECS=1 on a missing entry | at least 1 s, under 20 s | asserted by the lab; not a performance figure |
-| Lab size | 22 bats tests, passing on 7 shell invocations here | run on this Mac, 2026-11-28 and 2026-11-29; bash 5.3.15 re-run independently, 22 of 22 `ok` |
+| Lab size | 23 bats tests, passing on 9 shell invocations on this Mac (`sh`, `/bin/sh`, `/bin/bash`, bash 5.3.15 with and without `--posix`, dash, zsh with and without `--emulate sh`, ksh) and every shell of both matrix images | run on this Mac and with `run-matrix.sh`, 2026-12-04 |
 | Lab wall time, bash 5.3.15, whole file | 7.96 s and 6.48 s | two separate `time` runs on this Mac; not a benchmark |
 
 ## Portability
 
-The lab ran on this macOS host with the shells below; every cell in the first four columns is a passing test, not an expectation.
-Shells outside the table were not run for this lab, so no cell is claimed for them.
+The lab ran on this macOS host with the shells in the table below (every cell in the first four columns is a passing test) and across both Linux matrix images.
 The shell matrix measured these divergences in other labs: Alpine's mksh has a `cat` builtin, so the lab names `/bin/cat`; yash reports signal statuses as 384 + N; posh 0.14.1 aborts on an empty `"$@"` under `set -u`, so the script avoids `set -u`.
+In this lab's own matrix run (2026-12-04) all 23 tests pass under every shell of the Debian 13 and Alpine 3.22 images (bash 3.2.57 to 5.3.20, dash 0.5.12, ksh93u+m, mksh R59, yash 2.58.1, posh 0.14.1, BusyBox ash, zsh native and `--emulate sh`); for posh three of them assert the permuting `getopts` described above instead of the POSIX outcome.
 
-| Shell | Options after the command (`OPTIND=1` reuse) | `-t 0` and `-t 1` and `-t 2` true on a pty | `${d:?}` stops the subshell | All 22 tests |
+| Shell | Options after the command (`OPTIND=1` reuse) | `-t 0` and `-t 1` and `-t 2` true on a pty | `${d:?}` stops the subshell | All 23 tests |
 | --- | --- | --- | --- | --- |
 | POSIX sh | specified: setting `OPTIND` to 1 permits a new parameter set (XCU `getopts`) | specified: `test -t` (XCU `test`) | specified (XCU 2.6.2, 2.8.1) | n/a |
 | macOS bash 3.2.57 | pass | pass | pass | pass |
@@ -298,14 +301,14 @@ Utilities the pattern uses:
 | `mktemp` | not a POSIX.1-2024 utility: the XCU utility index lists `readlink`, `realpath`, and `timeout` (new in this edition) but no `mktemp`, and its page URL returns 404; `mktemp "$ROOT/.put.XXXXXX"` works in the lab on macOS | POSIX.1-2024 XCU index, as of 2026-11; lab run, 2026-11 |
 | `mktemp` on macOS | a template in a named directory creates a 0600 file | measured on this host, 2026-11 |
 | `rm` | POSIX.1-2024 requires a diagnostic for an operand that resolves to the root directory; GNU `--preserve-root` is the default and applies to recursive removal | XCU `rm`; rm(1) and `src/rm.c` |
-| `getopts` | POSIX utility, no long options; GNU `getopt(3)` permutes arguments, `getopts` does not | XCU `getopts`; getopt(3) |
+| `getopts` | POSIX utility, no long options; GNU `getopt(3)` permutes arguments, `getopts` does not, except in posh, whose builtin is `getopt(3)` | XCU `getopts`; getopt(3); posh `src/builtins.c`; lab, Debian matrix image |
 | `mv` | `rename()` first, copy and unlink on `EXDEV` | XCU `mv` |
 | `isatty`/`test -t` | true for a terminal only; says nothing about a human | XSH `isatty`, XCU `test` |
 
 ## Worked example
 
 The lab is [lab](../labs/22-designing-commands-for-agents/).
-It has `agentctl.sh` (the designed command), `naive-rm.sh` (the anti-pattern), `ptyrun.c` (runs a command with a real pty as stdin, stdout, stderr and controlling terminal), and `agentctl.bats` (22 tests).
+It has `agentctl.sh` (the designed command), `naive-rm.sh` (the anti-pattern), `ptyrun.c` (runs a command with a real pty as stdin, stdout, stderr and controlling terminal), and `agentctl.bats` (23 tests).
 
 Simplified excerpt of `agentctl.sh`, the confirmation gate and the atomic `put`:
 
@@ -384,7 +387,7 @@ remove 1 entries from root? [y/N] agentctl: refused: not confirmed
 ptyrun-status: 3
 ```
 
-The bats run prints `1..22` and 22 `ok` lines under each of the macOS shells marked pass in the Portability table; the test titles are the lab's own list of claims (idempotent `rm`, dry run writes nothing, failed `put` keeps the old entry, hard link and symlink behaviour, bounded `await`, the `"$d/"*` expansion, pty prompts).
+The bats run prints `1..23` and 23 `ok` lines under each of the macOS shells marked pass in the Portability table; the test titles are the lab's own list of claims (idempotent `rm`, dry run writes nothing, failed `put` keeps the old entry, hard link and symlink behaviour, bounded `await`, the `"$d/"*` expansion, pty prompts).
 The `ptyrun` outputs above are from a manual run of the probe; the bats tests assert the `remove 1 entries from ROOT? [y/N]`, `removed a`, `refused: not confirmed`, and `ptyrun-status` lines they depend on.
 
 ## Pitfalls
@@ -493,6 +496,7 @@ Test the command the way the agent will run it, not the way you do: stdin from `
 > > `getopts` stops at the first operand, so `-y` is the second operand, not an option.
 > > Both names are valid, so validation passes, and no `-y` was given, so `confirm` refuses: `agentctl: refused: cannot confirm: remove 2 entries from root, no terminal, pass -y`, exit status 3.
 > > Nothing is removed; the lab's test "options may follow the command but a flag after an operand is an operand" asserts status 3 and that `a` still exists.
+> > The exception is posh, whose `getopts` permutes like GNU `getopt(3)`: there `-y` is an option and `a` is removed with status 0, which the same test asserts.
 > >
 > > Follow-up: What would GNU `getopt(3)` have done with the same arguments?
 

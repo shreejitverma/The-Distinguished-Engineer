@@ -316,8 +316,8 @@ do_audit() {
     elif [ ! -d "$entry" ]; then
       printf 'WARN: directory "%s" does not exist\n' "$entry"
     else
-      # shellcheck disable=SC2012 # ls -ld used for portable directory mode bits
-      perms=$(ls -ld "$entry" 2>/dev/null | cut -c 1-10)
+      # shellcheck disable=SC2012 # ls -ldL: portable mode bits of the directory a symlink such as merged-usr /bin points to
+      perms=$(ls -ldL "$entry" 2>/dev/null | cut -c 1-10)
       case "$perms" in
         ????????w[tT])
           printf 'OK: "%s" (sticky bit set)\n' "$entry"
@@ -449,8 +449,8 @@ do_sanitize() {
           ;;
         /*)
           if [ -d "$entry" ]; then
-            # shellcheck disable=SC2012 # ls -ld used for portable directory mode bits
-            perms=$(ls -ld "$entry" 2>/dev/null | cut -c 1-10)
+            # shellcheck disable=SC2012 # ls -ldL: portable mode bits of the directory a symlink such as merged-usr /bin points to
+            perms=$(ls -ldL "$entry" 2>/dev/null | cut -c 1-10)
             case "$perms" in
               ????????w[!tT] | ????????w)
                 ;;
@@ -558,6 +558,11 @@ ok 9 shell hash table retains initial location until PATH reassignment
 > Fix: Validate that all directories in `PATH` are owned by `root` or the runner user and lack write permissions for others (`chmod 755`).
 > Use absolute paths to invocation tooling in CI pipelines.
 
+> [!warning] Auditing the mode bits of a symlink instead of the directory
+> Trigger: a PATH audit reads permissions with `ls -ld DIR` on a host with merged `/usr`, where `/bin` is a symlink to `usr/bin` (Debian 13, measured in the matrix image).
+> Symptom: `ls -ld /bin` prints the symlink's own mode `lrwxrwxrwx`, so the audit reports `/bin` as world-writable without a sticky bit and a sanitizer drops it from `PATH`.
+> Fix: use `ls -ldL`, which reports the directory the link resolves to (`path_probe.sh` does, and lab tests 2 and 7 pass `/bin` through it on every image); Linux always shows a symlink as mode 0777 and never uses that mode for access checks (symlink(7)).
+
 ## Security and robustness
 
 Hardening against PATH hijacking requires defense-in-depth across the environment, the shell script, and the filesystem.
@@ -637,7 +642,7 @@ check_path_security() {
           continue
         fi
         # Verify directory is not world-writable without sticky bit
-        perms=$(ls -ld "$dir" 2>/dev/null | cut -c 1-10)
+        perms=$(ls -ldL "$dir" 2>/dev/null | cut -c 1-10)
         case "$perms" in
           ????????w[!tT] | ????????w )
             printf 'FATAL: world-writable directory in PATH: "%s"\n' "$dir" >&2

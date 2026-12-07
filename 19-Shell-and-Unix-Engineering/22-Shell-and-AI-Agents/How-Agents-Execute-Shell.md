@@ -198,10 +198,11 @@ Advantages: a hung call is killed without losing a session, calls are independen
 **One long-lived shell with a sentinel.**
 The Anthropic bash-tool reference describes a persistent session: "Start one long-lived bash process and run every command inside it", and because "a pipe to a live process never reports end-of-file", the session prints a unique sentinel line after each command; the sample sets `start_new_session=True` ("own process group: a timeout can kill every child"), and the text warns that "A command that never completes, such as one that waits for input, blocks the session forever because its sentinel line never arrives" and that the right response is to stop the shell and everything it started, then restart the session.
 The lab replays the protocol by feeding a script on stdin (`-i`) and asserts state persists across lines.
-It also shows the three ways a sentinel is lost, all of which are the shell doing exactly what POSIX says:
+The lab shows three ways a sentinel can be lost.
 
-- A command that reads stdin reads the control stream: `cat` swallows the queued `printf` line, and the harness prints the sentinel text as command output instead of running it.
-  POSIX requires the shell not to read ahead, so the next byte is still there for `cat` (POSIX.1-2024 XCU `sh`, STDIN: "the shell shall ensure that the standard input file pointer points directly after the command it has read when the command begins execution").
+- If `cat` reads the queued `printf` line before the shell does, the harness prints the line as command output and no sentinel runs.
+  In the matrix, dash and BusyBox ash read ahead on the pipe, so `cat` receives EOF and the shell prints `__DONE__ 0` itself.
+  POSIX.1-2024 XCU `sh` requires the input file pointer to be directly after the command when it starts.
 - An unbalanced quote makes the sentinel part of the string; the shell then reports a syntax error at EOF, exits nonzero, and never prints it (bash 2, dash 2, zsh 1, ksh93 3 in the local runs).
 - `exit` inside a command ends the session.
 
@@ -333,16 +334,26 @@ The test helpers, verbatim from `agent-shell.bats`:
 # agent ARG...: run the harness against the shell under test; ARG... are harness arguments.
 agent() {
   run_lab_c '"$@"' agent "$HARNESS_BIN" -S "${LAB_SHELL:-sh}" "$@"
+  parse_report
 }
 
-# field NAME: the value of a key in the harness report held in $output.
-field() {
-  printf '%s\n' "$output" | sed -n "s/^$1=//p" | head -n 1
-}
-
-# body: the captured output, the lines after the "--" line of the report.
-body() {
-  printf '%s\n' "$output" | sed '1,/^--$/d'
+# parse_report: split the harness report held in $output into rep_NAME, one per key=value line
+# before the "--" line (exec_error, exit, signal, timeout, eof, bytes, kept, elapsed_ms), and
+# rep_body, the captured output after it. A key the report does not carry is empty.
+parse_report() {
+  local header key value
+  rep_exec_error='' rep_exit='' rep_signal='' rep_timeout='' rep_eof='' rep_bytes='' rep_kept='' rep_elapsed_ms=''
+  case $output in
+    *$'\n--\n'*) rep_body=${output#*$'\n'--$'\n'} ;;
+    *) rep_body='' ;;
+  esac
+  header=${output%%$'\n'--*}
+  while IFS='=' read -r key value; do
+    case $key in
+      exec_error | exit | signal | timeout | eof | bytes | kept | elapsed_ms) printf -v "rep_$key" '%s' "$value" ;;
+      *) ;;
+    esac
+  done <<<"$header"
 }
 ```
 
@@ -353,10 +364,10 @@ Two of the tests, verbatim:
   flag="$BATS_TEST_TMPDIR/flag-group"
   export FLAG="$flag"
   agent -t 1 -k group -- -c '( /bin/sleep 2; echo survived >"$FLAG" ) & wait'
-  [ "$(field timeout)" = yes ]
-  [ "$(field signal)" = 9 ]
-  [ "$(field elapsed_ms)" -ge 1000 ]
-  [ "$(field elapsed_ms)" -lt 4000 ]
+  [ "$rep_timeout" = yes ]
+  [ "$rep_signal" = 9 ]
+  [ "$rep_elapsed_ms" -ge 1000 ]
+  [ "$rep_elapsed_ms" -lt 4000 ]
   sleep 3
   [ ! -e "$flag" ]
 }
@@ -365,13 +376,13 @@ Two of the tests, verbatim:
 ```bash
 @test "waiting for EOF holds the call open while a background child keeps the pipe; waiting for exit does not" {
   agent -t 30 -w eof -- -c '/bin/sleep 4 & echo started'
-  [ "$(body)" = started ]
-  [ "$(field eof)" = yes ]
-  [ "$(field elapsed_ms)" -ge 3000 ]
+  [ "$rep_body" = started ]
+  [ "$rep_eof" = yes ]
+  [ "$rep_elapsed_ms" -ge 3000 ]
   agent -t 30 -w exit -- -c '/bin/sleep 4 & echo started'
-  [ "$(body)" = started ]
-  [ "$(field eof)" = no ]
-  [ "$(field elapsed_ms)" -lt 3000 ]
+  [ "$rep_body" = started ]
+  [ "$rep_eof" = no ]
+  [ "$rep_elapsed_ms" -lt 3000 ]
 }
 ```
 

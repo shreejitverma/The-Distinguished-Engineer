@@ -5,4 +5,9 @@
 # allows at any stack limit (execve(2)) and above the 1 MiB ARG_MAX of macOS.
 set -eu
 cd "$1"
-awk -v n="$2" 'BEGIN { for (i = 1; i <= n; i++) printf "%0200d\n", i }' | xargs touch --
+names=$(awk -v n="$2" 'BEGIN { for (i = 1; i <= n; i++) printf "%0200d\n", i }')
+# A here-document, not printf, feeds xargs: posh runs printf as an external command, whose
+# argument limit the 6.4 MB list would exceed.
+xargs touch -- <<EOF
+$names
+EOF

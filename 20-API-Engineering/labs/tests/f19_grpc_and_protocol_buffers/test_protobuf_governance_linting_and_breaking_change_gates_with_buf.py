@@ -111,8 +111,8 @@ def drop_field(
     """Delete a field, optionally reserving its number and/or its name."""
 
     def edit(pet: MessageDef) -> MessageDef:
-        numbers = pet.reserved_numbers | ({number} if reserve_number else frozenset())
-        names = pet.reserved_names | ({reserve_name} if reserve_name else frozenset())
+        numbers = pet.reserved_numbers | {number} if reserve_number else pet.reserved_numbers
+        names = pet.reserved_names | {reserve_name} if reserve_name else pet.reserved_names
         return replace(
             pet,
             fields=tuple(f for f in pet.fields if f.number != number),

@@ -207,13 +207,19 @@ source" ]
   [ "$F" = no ]
 }
 
-@test "a wrapper with no exec and no trap never forwards TERM, and the child outlives it" {
+@test "a wrapper with no exec and no trap never forwards TERM, and the child runs undisturbed" {
   run_lab "$LAB_DIR/drive.sh" signal "$LAB_DIR/naive-wrapper.sh" "$LAB_DIR/child.sh"
   [ "$status" -eq 0 ]
   field term-seen
   [ "$F" = no ]
   field child-alive
-  [ "$F" = yes ]
+  case $(lab_shell_family) in
+    # posh and mksh catch SIGTERM internally and wait in j_waitj until the foreground child exits
+    # on its own before dying or exiting 143, so child.sh has already finished when wait returns.
+    posh | mksh) [ "$F" = no ] ;;
+    bash | dash | ksh93 | zsh | zsh-sh | yash | busybox) [ "$F" = yes ] ;;
+    *) false ;;
+  esac
   # POSIX.1-2024 XCU 2.8.2: death by a signal is an exit status above 128.
   field status
   [ "$F" -gt 128 ]

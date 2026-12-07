@@ -263,7 +263,11 @@ g
 m=$(emulate)
 echo "after g: mode=$m"
 # shellcheck disable=SC2086 # the unquoted expansion is the behavior under test
-h() { x="a b"; set -- $x; echo "h sees $# fields"; }
+h() {
+  x="a b"
+  set -- $x
+  echo "h sees $# fields"
+}
 h
 
 ```
@@ -304,6 +308,7 @@ sh:sh  bash:sh  dash:zsh  ksh:ksh  ksh93:ksh  csh:csh  zsh:zsh  rsh:sh  xyz:zsh
 sh:sh  ksh:ksh  bash:sh  zsh:zsh  dash:zsh  csh:csh  fish:zsh  xyz:zsh
 ```
 
+The argv name probe pre-sets `ZDOTDIR` so Alpine's system zshenv bypasses a fallback glob that emits a diagnostic under csh emulation.
 The scope fragment prints `inside the function: mode=sh`, `after the function: mode=zsh`, `after a top-level source: mode=sh`, and the lab reports `emulate -l sh lists 81 options, emulate -lR sh lists 177`.
 One run of the lab, captured on zsh 5.9.2 (`aarch64-apple-darwin25.6.0`) under `LAB_SHELL=zsh`, passed all 24 tests; the same suite under `LAB_SHELL="zsh --emulate sh"` also passed 24 of 24.
 The other shell families were not run here; the full matrix is the integrator's step.

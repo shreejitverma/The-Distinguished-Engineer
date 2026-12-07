@@ -719,7 +719,7 @@ async def list_all(
             last_id = items[-1][profile.names.by_canonical["report_id"]]
             params = {**first, position_name: last_id}
         else:
-            url, params = continuation, first  # follow the link verbatim
+            url, params = continuation, None  # follow the link verbatim
 
 
 async def create(

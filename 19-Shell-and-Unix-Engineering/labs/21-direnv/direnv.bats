@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for the direnv note. Needs the direnv binary and bash on PATH (a missing tool fails the tests).
+# Tests for the direnv note. Needs bash and direnv 2.x on PATH.
 # Tests that only exercise direnv itself run lifecycle.bash under bash, because direnv evaluates every
 # .envrc under bash; the tests that eval direnv's output or call it from a script use the shell under test.
 
@@ -8,6 +8,10 @@ setup() {
   LAB_DIR=$BATS_TEST_DIRNAME
   ROOT=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/root
   mkdir -p "$ROOT"
+  command -v direnv >/dev/null 2>&1 || {
+    echo "direnv is not installed" >&2
+    return 1
+  }
 }
 
 # lifecycle MODE: run one lifecycle.bash probe under bash, started through the shell under test.
@@ -23,22 +27,10 @@ direnv_minor() {
   printf '%s\n' "${v%%.*}"
 }
 
-# dollar_single_supported: succeed when the shell under test parses $'...'; fail when it keeps the dollar sign.
-dollar_single_supported() {
-  run_lab_c "printf '%s' \$'x'"
-  [ "$status" -eq 0 ]
-  # shellcheck disable=SC2016 # a literal dollar sign is the expected output
-  case $output in
-    x) return 0 ;;
-    '$x') return 1 ;;
-    *) false ;;
-  esac
-}
-
-@test "direnv 2.x and bash are installed" {
+@test "bash and direnv 2.x are installed" {
   run direnv version
   [ "$status" -eq 0 ]
-  [[ $output == 2.* ]]
+  [[ $output =~ ^2\.[0-9]+\.[0-9]+$ ]]
   run bash -c 'echo "$BASH_VERSION"'
   [ "$status" -eq 0 ]
   [ -n "$output" ]
@@ -46,10 +38,16 @@ dollar_single_supported() {
 
 @test "the export output of an approved .envrc loads and unloads in the shell under test, as far as it parses dollar-single-quotes" {
   local supported=no
-  if dollar_single_supported; then supported=yes; fi
   case $(lab_shell_family) in
-    bash | zsh | zsh-sh | yash | mksh | ksh93 | busybox) [ "$supported" = yes ] ;;
-    dash | posh) ;;
+    bash | zsh | zsh-sh | yash | mksh | ksh93 | busybox) supported=yes ;;
+    dash)
+      case $(lab_dash_lineage) in
+        upstream-new) supported=yes ;;
+        upstream-old | debian-patch) supported=no ;;
+        *) false ;;
+      esac
+      ;;
+    posh) supported=no ;;
     *) false ;;
   esac
   run_lab "$LAB_DIR/session.sh" "$ROOT"
@@ -57,8 +55,12 @@ dollar_single_supported() {
   if [ "$supported" = yes ]; then
     [ "$output" = $'loaded: FOO=foo COLON=a:b\nleft: FOO=unset COLON=unset\nrevert_failed=0' ]
   else
-    # The value arrives as a dollar sign plus a literal word, and the corrupted DIRENV_DIFF makes the revert fail.
-    [ "$output" = $'loaded: FOO=$foo COLON=$a:b\nleft: FOO=$foo COLON=$a:b\nrevert_failed=1' ]
+    # The value arrives as a dollar sign plus a literal word, and the corrupted DIRENV_DIFF makes the revert fail:
+    # once through 2.37 (the second prompt in proj), twice from 2.38 (that prompt and the one in elsewhere).
+    local fails=1 minor
+    minor=$(direnv_minor)
+    if [ "$minor" -ge 38 ]; then fails=2; fi
+    [ "$output" = $'loaded: FOO=$foo COLON=$a:b\nleft: FOO=$foo COLON=$a:b\nrevert_failed='"$fails" ]
   fi
 }
 
@@ -203,12 +205,14 @@ DIRENV_DIR_is_dash_then_directory=yes
 DIRENV_FILE_is_rc_path=yes" ]
 }
 
-@test "deleting the .envrc leaves the environment loaded before 2.38 and unloads it from 2.38 on" {
+# Measured with each release built from its tag: 2.32.1 and 2.32.3 unload, 2.33.0 through 2.37.1 keep the
+# environment, and 2.38.2 unloads again (the 2.38.1 notes list #1562).
+@test "deleting the .envrc unloads the environment through 2.32, leaves it loaded from 2.33 to 2.37, and unloads it from 2.38 on" {
   lifecycle delete
   [ "$status" -eq 0 ]
   local minor
   minor=$(direnv_minor)
-  if [ "$minor" -lt 38 ]; then
+  if [ "$minor" -ge 33 ] && [ "$minor" -lt 38 ]; then
     [ "$output" = "loaded_FOO=foo
 FOO_after_rm=foo
 FOO_after_leaving=foo" ]

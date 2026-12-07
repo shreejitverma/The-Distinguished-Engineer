@@ -26,13 +26,14 @@ value_of() {
 
 # names PREFIX: print the name of every variable in the environment that starts with PREFIX.
 names() {
-  env | sed -n "s/^\\($1[A-Za-z0-9_]*\\)=.*/\\1/p"
+  all_env=$(env) || return 1
+  printf '%s\n' "$all_env" | sed -n "s/^\\($1[A-Za-z0-9_]*\\)=.*/\\1/p"
 }
 
 case $mode in
   sensitive)
     shift
-    for name in "$@"; do
+    for name in ${1+"$@"}; do
       lower=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')
       case $lower in
         *cookie* | *key* | *token* | *password* | *passphrase* | *auth*) echo "$name yes" ;;
@@ -51,7 +52,7 @@ case $mode in
       [ -n "$name" ] || continue
       value=$(value_of "$name")
       [ -n "$value" ] || continue
-      set -- "$@" "$name=$value"
+      set -- ${1+"$@"} "$name=$value"
     done <<LIST
 BAT_CONFIG_PATH
 BAT_THEME
@@ -87,12 +88,13 @@ LIST
         esac
         value=$(value_of "$name")
         [ -n "$value" ] || continue
-        set -- "$@" "$name=$value"
+        set -- ${1+"$@"} "$name=$value"
       done <<LIST
 $github_names
 LIST
     fi
-    env -i "$@" /usr/bin/env | sort
+    filtered=$(env -i ${1+"$@"} /usr/bin/env) || exit 1
+    printf '%s\n' "$filtered" | sort
     ;;
   *)
     echo "env-scrub.sh: unknown mode: ${mode:-<none>}" >&2

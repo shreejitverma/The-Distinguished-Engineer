@@ -277,11 +277,17 @@ async def test_async_pool_timeout_waits_without_blocking_the_loop(tmp_path: Path
 
     holder = await engine.connect()
     ticking = asyncio.create_task(ticker())
+    await asyncio.sleep(0)  # the ticker arms its 10 ms timer before the 200 ms pool wait starts
     with pytest.raises(exc.TimeoutError, match="QueuePool limit of size 1 overflow 0"):
         await engine.connect()
+    ticks_during_wait = ticks
     stop.set()
     await ticking
-    assert ticks >= 10
+    # The loop fires due timers in deadline order, so a pool wait that yields to the loop lets the
+    # ticker run before its own 200 ms timeout: at least one tick, however slow the host. A wait
+    # that blocked the loop thread would let no tick run at all. A count such as 10 ticks in
+    # 200 ms is a timing claim a throttled 4-CPU container misses (2 to 9 ticks were seen).
+    assert ticks_during_wait >= 1
     await holder.close()
     await engine.dispose()
 

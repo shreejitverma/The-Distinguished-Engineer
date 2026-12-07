@@ -13,6 +13,19 @@ setup() {
   FLAVOR=$("$HERE/xargs_flavor.sh")
 }
 
+# gnu_xargs_410: succeed when the GNU xargs under test is findutils 4.10 or later, which installs its
+# SIGUSR1 and SIGUSR2 handlers only under -P and with SA_RESTART (findutils NEWS 4.10.0, xargs.c).
+gnu_xargs_410() {
+  local v major rest minor
+  "${XARGS:-xargs}" --version >"$DIR/version.txt" 2>&1
+  v=$(head -n 1 "$DIR/version.txt")
+  v=${v##* }
+  major=${v%%.*}
+  rest=${v#*.}
+  minor=${rest%%.*}
+  [ "$major" -gt 4 ] || { [ "$major" -eq 4 ] && [ "$minor" -ge 10 ]; }
+}
+
 @test "the xargs under test is a flavor this lab knows" {
   case $FLAVOR in
     gnu | busybox | bsd) ;;
@@ -170,10 +183,19 @@ setup() {
   esac
 }
 
-@test "SIGUSR1 raises a GNU cap only when the next child exits, not when the signal arrives" {
+@test "SIGUSR1 raises a GNU cap only when the next child exits, not when the signal arrives, from findutils 4.10" {
   run_lab "$HERE/signal_demo.sh" lazy "$DIR"
   case $FLAVOR in
-    gnu) [ "$output" = "killed=no peak=2 running=1" ] ;;
+    gnu)
+      if gnu_xargs_410; then
+        # SA_RESTART: the handler only bumps proc_max and waitpid resumes until a child exits.
+        [ "$output" = "killed=no peak=2 running=1" ]
+      else
+        # No SA_RESTART before 4.10: waitpid fails with EINTR, wait_for_proc stops waiting, and the
+        # next child starts at once (findutils 4.9.0 xargs.c; Ubuntu 24.04).
+        [ "$output" = "killed=no peak=2 running=2" ]
+      fi
+      ;;
     bsd | busybox) [ "$output" = "killed=yes peak=1 running=1" ] ;;
     *) false ;;
   esac
@@ -183,16 +205,12 @@ setup() {
   run_lab "$HERE/signal_demo.sh" plain "$DIR"
   case $FLAVOR in
     gnu)
-      "${XARGS:-xargs}" --version >"$DIR/version.txt" 2>&1
-      v=$(head -n 1 "$DIR/version.txt")
-      v=${v##* }
-      major=${v%%.*}
-      rest=${v#*.}
-      minor=${rest%%.*}
-      if [ "$major" -gt 4 ] || { [ "$major" -eq 4 ] && [ "$minor" -ge 10 ]; }; then
+      if gnu_xargs_410; then
         [ "$output" = "killed=yes peak=1" ]
       else
-        [ "$output" = "killed=no peak=1" ]
+        # Before 4.10 the handler is installed even without -P, so the signal raises the cap from 1
+        # to 2 and, interrupting waitpid, starts the second job beside the first.
+        [ "$output" = "killed=no peak=2" ]
       fi
       ;;
     bsd | busybox) [ "$output" = "killed=yes peak=1" ] ;;

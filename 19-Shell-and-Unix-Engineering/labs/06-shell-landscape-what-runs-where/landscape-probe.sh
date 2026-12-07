@@ -60,8 +60,10 @@ case "$mode" in
     fi
     ;;
   check-dbracket)
-    # Both a true and a false test, so a shell that merely accepts the syntax cannot pass.
-    if (eval '[[ "alpha" = "alpha" ]] && ! [[ "alpha" = "beta" ]]') 2>/dev/null; then
+    # Both a true and a false test, so a shell that merely accepts the syntax cannot pass; && inside
+    # the brackets and an unquoted empty operand need the keyword, so an external [[ command (BusyBox
+    # installs one on Alpine, where dash would otherwise find it on PATH) cannot pass either.
+    if (eval 'empty=; [[ "alpha" = "alpha" && -z $empty ]] && ! [[ "alpha" = "beta" ]]') 2>/dev/null; then
       printf 'dbracket: supported\n'
     else
       printf 'dbracket: unsupported\n'
@@ -78,7 +80,12 @@ case "$mode" in
   check-pipefail)
     # Supported means the option is accepted and a failing first stage changes the status.
     # The subshell contains the exit that a rejected "set -o" causes in POSIX shells.
-    if (eval 'set -o pipefail; false | true; [ "$?" -ne 0 ]') 2>/dev/null; then
+    # set +e first: mksh R59 applies errexit inside eval even in an if condition, so the failing
+    # pipeline would end the subshell before its status is tested (measured in both matrix images).
+    if (
+      set +e
+      eval 'set -o pipefail; false | true; [ "$?" -ne 0 ]'
+    ) 2>/dev/null; then
       printf 'pipefail: supported\n'
     else
       printf 'pipefail: unsupported\n'

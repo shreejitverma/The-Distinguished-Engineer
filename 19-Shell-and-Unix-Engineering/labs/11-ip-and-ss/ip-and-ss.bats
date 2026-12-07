@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests for the ip and ss note.
 # The fixture tests run on every host and every awk.
-# The live tests need Linux with iproute2 (ss and ip): a missing iproute2 there is a failure.
+# The live tests need Linux with iproute2 (ss and ip); a missing iproute2 on Linux fails.
 # On macOS the Linux-only tests assert that the Linux interfaces really are absent (no ss, no
 # /proc/net/tcp), and one test shows the tools macOS has instead (lsof, route).
 
@@ -18,11 +18,19 @@ teardown() {
   fi
 }
 
-# linux_only: return 0 on Linux; on macOS check that the Linux interfaces are absent and return 1,
-# so a test body can read `linux_only || return 0`; fail loudly on any other kernel.
+# linux_only: return 0 on Linux with iproute2 (failing loudly if ss is missing); on macOS check
+# that the Linux interfaces are absent and return 1, so a test body can read `linux_only || return 0`;
+# fail loudly on any other kernel.
 linux_only() {
   case $KERNEL in
-    Linux) return 0 ;;
+    Linux)
+      # every live test calls ss or ip; BusyBox may provide an ip applet, but never ss
+      if ! command -v ss >/dev/null 2>&1; then
+        echo "iproute2 (ss) is not installed" >&2
+        exit 1
+      fi
+      return 0
+      ;;
     Darwin)
       # errexit is off inside a function called from an || list, so test and exit explicitly
       if [ -e /proc/net/tcp ] || command -v ss >/dev/null 2>&1; then
@@ -78,17 +86,19 @@ TIME-WAIT 127.0.0.1:8080 127.0.0.1:54321 rx=0 tx=0" ]
 }
 
 @test "proc-net-tcp.sh gives the same answer under every awk installed here" {
-  local want got awk_cmd count=0
+  local want got awk_cmd awks count=0
+  awks=$(lab_awks)
   want=$("$LAB_DIR/proc-net-tcp.sh" "$LAB_DIR/fixture-proc-net-tcp.txt")
   while IFS= read -r awk_cmd; do
     got=$(AWK="$awk_cmd" "$LAB_DIR/proc-net-tcp.sh" "$LAB_DIR/fixture-proc-net-tcp.txt")
     [ "$got" = "$want" ]
     count=$((count + 1))
-  done < <(lab_awks)
+  done <<<"$awks"
   [ "$count" -ge 1 ]
 }
 
 @test "the fixture's address bytes are reversed: 0100007F is 127.0.0.1, not 1.0.0.127" {
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'sed -n 2p "$1" | awk "{ print \$2 }"' lab "$LAB_DIR/fixture-proc-net-tcp.txt"
   [ "$status" -eq 0 ]
   [ "$output" = "0100007F:0016" ]
@@ -109,6 +119,7 @@ TIME-WAIT 127.0.0.1:8080 127.0.0.1:54321 rx=0 tx=0" ]
   start_demo
   run_lab_c 'command -v ss'
   [ "$status" -ne 0 ]
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'lsof -nP -iTCP:"$1" -sTCP:LISTEN' lab "$PORT"
   [ "$status" -eq 0 ]
   [[ $output == *"sockdemo"* ]]
@@ -122,6 +133,7 @@ TIME-WAIT 127.0.0.1:8080 127.0.0.1:54321 rx=0 tx=0" ]
 @test "ss lists the listener with its accept queue and backlog" {
   linux_only || return 0
   start_demo 5 100
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ss -H -t -l -n "sport = :$1"' lab "$PORT"
   [ "$status" -eq 0 ]
   [[ $output == "LISTEN "* ]]
@@ -147,6 +159,7 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 @test "without -a ss hides the listener, and it shows only the two connected server-side sockets" {
   linux_only || return 0
   start_demo 5 100
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ss -H -t -n "sport = :$1" | awk "{ print \$1 }" | sort | uniq -c | awk "{ print \$1, \$2 }"' lab "$PORT"
   [ "$status" -eq 0 ]
   [ "$output" = "2 ESTAB" ]
@@ -155,8 +168,10 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 @test "dport matches only the two client ends, and a parenthesised or-expression matches all four" {
   linux_only || return 0
   start_demo 5 100
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ss -H -t -a -n "dport = :$1" | awk "END { print NR }"' lab "$PORT"
   [ "$output" = 2 ]
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ss -H -t -n state established "( sport = :$1 or dport = :$1 )" | awk "END { print NR }"' lab "$PORT"
   [ "$output" = 4 ]
 }
@@ -164,6 +179,7 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 @test "the state keyword goes before the expression and takes the name listening" {
   linux_only || return 0
   start_demo 5 100
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ss -H -t -n state listening "sport = :$1" | awk "END { print NR }"' lab "$PORT"
   [ "$output" = 1 ]
 }
@@ -171,6 +187,7 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 @test "the gt alias and a quoted > are the same filter" {
   linux_only || return 0
   start_demo 5 100
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'a=$(ss -H -t -l -n sport gt :1023); b=$(ss -H -t -l -n "sport > :1023"); [ -n "$a" ] && [ "$a" = "$b" ] && case $a in *":$1 "*) echo same ;; esac' lab "$PORT"
   [ "$output" = same ]
 }
@@ -178,6 +195,7 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 @test "an unquoted > in a filter is a shell redirect: the file :1 is created and ss never sees the expression" {
   linux_only || return 0
   mkdir "$BATS_TEST_TMPDIR/redir"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'cd "$1" && { ss -H -t -l -n sport > :1; } 2>/dev/null; ls' lab "$BATS_TEST_TMPDIR/redir"
   [ "$output" = ":1" ]
 }
@@ -185,6 +203,7 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 @test "ss -p names the owning process and pid for a socket of the same user" {
   linux_only || return 0
   start_demo 5 100
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ss -H -t -l -n -p "sport = :$1"' lab "$PORT"
   [ "$status" -eq 0 ]
   [[ $output == *'users:(("sockdemo",pid='"$DEMO_PID"',fd='* ]]
@@ -193,6 +212,7 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 @test "ss exits 0 when nothing matches, so port-open.sh must test the output" {
   linux_only || return 0
   start_demo 5 100
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ss -H -t -l -n "sport = :$1"' lab "$CLOSED_PORT"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
@@ -243,6 +263,7 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 
 @test "object and command words are prefix-matched: ip -o a s equals ip -o address show" {
   linux_only || return 0
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'a=$(ip -o a s dev lo); b=$(ip -o address show dev lo); [ -n "$a" ] && [ "$a" = "$b" ] && echo same'
   [ "$output" = same ]
 }
@@ -255,12 +276,14 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 
 @test "ip -o keeps a record on one line and joins its continuation with a backslash" {
   linux_only || return 0
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'o=$(ip -o -4 address show dev lo | awk "/^ /{ n++ } END { print n + 0 }"); m=$(ip -4 address show dev lo | awk "/^ /{ n++ } END { print n + 0 }"); b=$(ip -o -4 address show dev lo); case $b in *\\*) bs=yes ;; *) bs=no ;; esac; echo "oneline-continuations=$o multiline-continuations-positive=$([ "$m" -ge 1 ] && echo yes || echo no) backslash=$bs"'
   [ "$output" = "oneline-continuations=0 multiline-continuations-positive=yes backslash=yes" ]
 }
 
 @test "ip -br prints name, state and address columns" {
   linux_only || return 0
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ip -br -4 address show dev lo | awk "{ print \$1, \$3 }"'
   [ "$output" = "lo 127.0.0.1/8" ]
 }
@@ -287,9 +310,11 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 @test "ip -batch stops at the first failure and -force keeps going but still exits non-zero" {
   linux_only || return 0
   printf '%s\n' 'bogus' 'route get 127.0.0.1' >"$BATS_TEST_TMPDIR/batch.ip"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ip -batch "$1" 2>&1' lab "$BATS_TEST_TMPDIR/batch.ip"
   [ "$status" -ne 0 ]
   [[ $output != *"dev lo"* ]]
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'ip -force -batch "$1" 2>&1' lab "$BATS_TEST_TMPDIR/batch.ip"
   [ "$status" -ne 0 ]
   [[ $output == *"local 127.0.0.1 dev lo"* ]]
@@ -299,6 +324,7 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 
 @test "an unquoted IPv6 literal in a filter is a glob: native zsh aborts, the other shells pass it through" {
   mkdir "$BATS_TEST_TMPDIR/empty"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'cd "$1" && printf "%s\n" dst [::1]:22' lab "$BATS_TEST_TMPDIR/empty"
   case $(lab_shell_family) in
     zsh)
@@ -316,6 +342,7 @@ LISTEN 1 0" "$LAB_DIR/sockq.sh" "$PORT"
 
 @test "the quoted IPv6 literal reaches the command unchanged in every shell" {
   mkdir "$BATS_TEST_TMPDIR/empty2"
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
   run_lab_c 'cd "$1" && printf "%s\n" "dst [::1]:22" "( sport = :22 or dport = :22 )"' lab "$BATS_TEST_TMPDIR/empty2"
   [ "$status" -eq 0 ]
   [ "$output" = "dst [::1]:22

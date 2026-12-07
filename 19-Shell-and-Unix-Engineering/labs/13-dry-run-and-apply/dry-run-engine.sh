@@ -297,7 +297,9 @@ case "$mode" in
   safety_latch)
     # Demonstrates non-interactive safety latch
     has_apply=0
-    for arg in "$@"; do
+    # "for arg; do" loops over the positional parameters without expanding "$@": posh 0.14
+    # treats an empty "$@" as unset under set -u and aborts, although POSIX exempts @ from -u.
+    for arg; do
       if [ "$arg" = "--apply" ]; then
         has_apply=1
       fi

@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-Receive = Callable[[], Awaitable[dict[str, Any]]]
+Receive = Callable[[], Awaitable[Mapping[str, object]]]
 Send = Callable[[dict[str, Any]], Awaitable[None]]
 
 
@@ -54,7 +54,7 @@ class ScriptedHTTPCycle:
 
     inbound: list[dict[str, Any]]
     raise_on_send_after_close: bool = True
-    sent: list[dict[str, Any]] = field(default_factory=list)
+    sent: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     response_complete: bool = False
     disconnected: bool = False
 
@@ -201,13 +201,10 @@ def zero_copy_or_body(
         return {"type": "http.response.pathsend", "path": path}
     if "http.response.zerocopysend" in extensions and file_is_sendfile_source(file):
         return {"type": "http.response.zerocopysend", "file": file, "more_body": False}
-    data = file.read()
-    if not isinstance(data, bytes):
-        raise RuntimeError("file read did not return bytes")
-    return {"type": "http.response.body", "body": data, "more_body": False}
+    return {"type": "http.response.body", "body": file.read(), "more_body": False}
 
 
-async def echo_request_body(scope: dict[str, Any], receive: Receive, send: Send) -> None:
+async def echo_request_body(scope: Mapping[str, object], receive: Receive, send: Send) -> None:
     """ASGI app that joins the request body and sends it back as one response body."""
     if scope.get("type") != "http":
         raise RuntimeError(f"echo_request_body requires type 'http', got {scope.get('type')!r}")

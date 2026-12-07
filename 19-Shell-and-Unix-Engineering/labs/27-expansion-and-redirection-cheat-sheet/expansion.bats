@@ -116,10 +116,17 @@ done'
       [ "${lines[1]}" = '3:<a><b><>' ]
       [ "${lines[2]}" = '2:<><>' ]
       ;;
-    bash | dash | ksh93 | mksh | yash | busybox | posh)
+    bash | dash | ksh93 | mksh | yash | busybox)
       [ "${lines[0]}" = '4:<><a><><b>' ]
       [ "${lines[1]}" = '2:<a><b>' ]
       [ "${lines[2]}" = '1:<>' ]
+      ;;
+    # posh 0.14.1 gives one field too few for a value made only of delimiters: ":" splits into none
+    # (and "::" into one), while mixed values follow POSIX (measured in the Debian matrix image).
+    posh)
+      [ "${lines[0]}" = '4:<><a><><b>' ]
+      [ "${lines[1]}" = '2:<a><b>' ]
+      [ "${lines[2]}" = '0:<>' ]
       ;;
     *) false ;;
   esac

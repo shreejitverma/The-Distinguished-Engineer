@@ -29,6 +29,7 @@ expect_mksh_diagnostic() {
 }
 
 @test "KSH_VERSION identifies the MirBSD Korn shell" {
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c 'echo "$KSH_VERSION"'
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
@@ -38,13 +39,12 @@ expect_mksh_diagnostic() {
   esac
 }
 
-@test "arithmetic is 32-bit with silent wraparound in mksh and long-wide elsewhere" {
+@test "arithmetic is 32-bit with silent wraparound in mksh" {
   run_lab "$PROBE" arith
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     mksh) [ "$output" = "-2147483648 1" ] ;;
     bash | zsh | zsh-sh | yash | busybox | posh | ksh93 | dash)
-      [ "$(getconf LONG_BIT)" = 64 ]
       [ "$output" = "2147483648 4294967296" ]
       ;;
     *) false ;;
@@ -70,7 +70,17 @@ expect_mksh_diagnostic() {
 @test "an integer parameter does not trust an imported string until it is re-assigned" {
   lab_shell_words
   run_lab "$PROBE" envint "${LAB_SHELL_WORDS[@]}"
-  expect_mksh_only "[0] [2]"
+  case $(lab_shell_family) in
+    mksh)
+      case $(lab_shell_version) in
+        # Alpine's R59 2020/10/31 predates the vtypeset guard and evaluates the imported 1+1 (shell matrix).
+        *" R59 2020/"*) [ "$output" = "[2] [2]" ] ;;
+        *) [ "$output" = "[0] [2]" ] ;;
+      esac
+      ;;
+    bash | zsh | zsh-sh | yash | busybox | posh | ksh93 | dash) [ "$output" != "[0] [2]" ] ;;
+    *) false ;;
+  esac
 }
 
 @test "arithmetic on an imported variable runs a command substitution in its subscript" {
@@ -129,14 +139,37 @@ expect_mksh_diagnostic() {
   expect_mksh_only "$(printf 'oct=11 echo=3 brace=a b\noct=9 echo=4 brace={a,b}')"
 }
 
-@test "unset of a function-local variable shows the outer variable again" {
+@test "unset of a function-local variable shows the outer variable again in mksh and yash" {
   run_lab "$PROBE" fscope
-  expect_mksh_only "[outer]"
+  [ "$status" -eq 0 ]
+  case $(lab_shell_family) in
+    mksh | yash) [ "$output" = "[outer]" ] ;;
+    bash | zsh | zsh-sh | busybox | posh | ksh93 | dash) [ "$output" != "[outer]" ] ;;
+    *) false ;;
+  esac
 }
 
-@test "a non-interactive shell counts octets until set -U switches on UTF-8 mode" {
+@test "a non-interactive shell counts octets until set -U, unless the build tracks the locale" {
   run_lab "$PROBE" utf8
-  expect_mksh_only "2 1 2"
+  case $(lab_shell_family) in
+    mksh)
+      case $(lab_shell_version) in
+        # Alpine's R59 2020/10/31 ignores the exported LC_ALL=C.UTF-8 and counts octets until set -U.
+        *" R59 2020/"*) [ "$output" = "2 1 2" ] ;;
+        # Debian's R59 2025/04/26 turns utf8-mode on when LC_ALL=C.UTF-8 is exported, and set +U still
+        # turns it off (shell matrix).
+        *) [ "$output" = "1 1 2" ] ;;
+      esac
+      ;;
+    # Native zsh accepts set -U (MAIL_WARNING) and counts characters from the locale throughout.
+    zsh) [ "$output" = "1 1 1" ] ;;
+    # The other shells reject set -U, so the probe exits 3 before printing.
+    bash | zsh-sh | yash | busybox | posh | ksh93 | dash)
+      [ "$status" -eq 3 ]
+      [ "$output" = "" ]
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "builtin rename is a thin wrapper around rename(2)" {

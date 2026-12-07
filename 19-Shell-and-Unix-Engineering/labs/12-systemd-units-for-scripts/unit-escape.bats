@@ -77,7 +77,8 @@ setup() {
     i=$((i + 1))
   done
   payload=$(cat "$BATS_TEST_TMPDIR/payload")
-  run_lab "$ESC" "$payload"
+  # Yash decodes argv before the script can set its own byte locale.
+  LC_ALL=C run_lab "$ESC" "$payload"
   [ "$status" -eq 0 ]
   local escaped=$output
   # The escaped form uses only characters that are valid in a unit name.
@@ -85,7 +86,7 @@ setup() {
     *[!A-Za-z0-9:_.\\-]*) false ;;
     *) ;;
   esac
-  run_lab "$ESC" -u "$escaped"
+  LC_ALL=C run_lab "$ESC" -u "$escaped"
   [ "$status" -eq 0 ]
   # The run helper strips trailing newlines; the payload does not end in one (it ends in 0xff).
   printf '%s' "$output" >"$BATS_TEST_TMPDIR/roundtrip"

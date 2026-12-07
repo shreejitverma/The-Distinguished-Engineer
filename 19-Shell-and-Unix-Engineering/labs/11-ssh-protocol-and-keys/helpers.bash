@@ -1,6 +1,18 @@
 # shellcheck shell=bash
 # Helpers shared by the SSH lab tests. Load with: load helpers
 
+# need_openssh TOOL...: fail loudly, naming what is missing, when an OpenSSH program is not on PATH.
+need_openssh() {
+  local tool missing=
+  for tool; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+  done
+  [ -z "$missing" ] || {
+    printf 'OpenSSH is not installed (missing:%s)\n' "$missing" >&2
+    return 1
+  }
+}
+
 # ssh_version_major_minor: print "MAJOR MINOR" of the ssh on PATH, from its ssh -V line (OpenSSH_9.6p1 -> "9 6").
 ssh_version_major_minor() {
   local line
@@ -81,6 +93,7 @@ kv() {
         printf '%s\n' "${line#*=}"
         return 0
         ;;
+      *) ;;
     esac
   done <<<"$output"
   return 1

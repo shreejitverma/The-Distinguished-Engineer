@@ -142,6 +142,7 @@ The remainder takes the sign of the dividend, so `5 % -3` is 2; for a mathematic
 Arithmetic evaluates subscripts: `array_index_calc()` in `var.c` runs `substitute()` on the text between `[` and `]` and then `evaluate()`.
 That is why `h[k]=v` with an undeclared `h` is not a dictionary store: `k` is an arithmetic variable name, unset, so the index is 0.
 Environment protection is narrow: `vtypeset` refuses to coerce an imported value into an integer, replacing a value that `getnum()` rejects with `0` under the comment "Do not permit content from the environment to e.g. execute commands", but plain `$((x))` on an imported string still evaluates `a[$(cmd)]` and runs `cmd`.
+The guard is newer than Alpine's R59 2020/10/31: there `typeset -i foo` on an imported `foo=1+1` gives `2`, where Debian's R59 2025/04/26 gives `0` (lab `envint`, shell matrix).
 The lab proves that for mksh, bash, and ksh93u+; dash and zsh do not run it.
 In the shell matrix images posh 0.14.1 runs it too, while BusyBox ash 1.37.0, yash 2.58.1 and ksh93u+m 1.0.10 (hardened in 2021) do not (measured in the shell matrix, 2026-11).
 
@@ -184,13 +185,14 @@ There is no `disown` and no associative array; `nameref` is an alias for `typese
 - `|&` starts a coprocess (`cmd |&` then `read -p`), it does not mean "pipe stderr too"; `echo a |& cat` prints nothing (measured by hand).
 - `&>file` redirects both streams unless `posix` or `sh` mode is on, where the manual says it "is not supported" (mksh manual "POSIX mode" and "SH mode").
 - Korn-style functions (`function f { ...; }`) have their own option scope and set `$0` to the function name; POSIX-style `f() { ...; }` keep `$0` (measured by hand: `f` printed `f`, `g()` printed the `-c` name argument).
-  In both, `typeset x` creates a local that does not inherit the outer value, and `unset x` of that local uncovers the outer `x` again (mksh FAQ, "What differences in function-local scopes are there?"; lab: bash, dash, zsh and ksh93u+ print `[unset]`).
+  In both, `typeset x` creates a local that does not inherit the outer value, and `unset x` of that local uncovers the outer `x` again (mksh FAQ, "What differences in function-local scopes are there?"; lab: bash, dash, zsh and ksh93u+ print `[unset]`, and yash 2.58.1 prints `[outer]` like mksh in the shell matrix).
 - In a pipeline every stage is a subshell: `echo "a b" | read x y` leaves `x` and `y` empty (measured by hand; FAQ "Something is going wrong with my while...read loop" recommends a coprocess or a here-document).
 
 ### UTF-8
 
 `utf8-mode` is `set -U`; non-interactive shells start with it off, interactive shells turn it on from the locale.
 Until it is on, `${#x}` counts octets: the lab prints `2 1 2` for the two-octet `a-umlaut` before `set -U`, after it, and after `set +U`.
+Builds differ here: Debian's R59 2025/04/26 turns `utf8-mode` on when a UTF-8 locale is in the environment at startup or when the script exports `LC_ALL=C.UTF-8`, and off again when it exports `LC_ALL=C`, so the same lab prints `1 1 2` there, while Alpine's R59 2020/10/31 ignores the locale in both cases (shell matrix).
 Internally mksh R59 uses OPTU-16, which is UTF-8 and CESU-8 limited to the Basic Multilingual Plane, with raw octets mapped to U+EF80 to U+EFFF; the manual's CAVEATS section says R60 will use full 21-bit UTF-8 and map raw octets to U-001BBB80 to U-001BBBFF.
 POSIX mode requires `utf8-mode` to stay off (FAQ "How POSIX compliant is mksh?"); it was forced off by `set -o posix` in R56 to R59c and decoupled again in R59d.
 
@@ -250,7 +252,7 @@ Further facts, each measured in the vault's shell matrix on 2026-10-25 and 2026-
 - `alias NAME` for an unknown name prints `NAME alias not found` on stdout in mksh and exits 1; mksh starts with builtin aliases that `unalias -a` clears; mksh has no `disown` (shell matrix).
 - An inherited blocked signal mask is cleared at startup in dash, ksh93 and mksh, but passed to children in bash, zsh, yash, posh and BusyBox ash (shell matrix).
 - `$((x))` with `x="1+2"` evaluates recursively to 3 in mksh as in most shells; dash reports `Illegal number` and yash errors (shell matrix).
-- `${#x}` on a multibyte string counts octets in Alpine's mksh R59 2020 until `set -U` (shell matrix); the lab shows the same for the current build when `LC_ALL=C.UTF-8` is exported.
+- `${#x}` on a multibyte string counts octets in Alpine's mksh R59 2020 until `set -U` (shell matrix); the lab shows the same for the R59 2025/12/23 build when `LC_ALL=C.UTF-8` is exported, while Debian's R59 2025/04/26 switches to UTF-8 mode on that export and counts one character.
 - Utilities: the shell does not choose `awk`, `sed`, `grep` or `sort`.
   mksh R59 2025/12/23 has no builtin `cat` or `sleep`, so `cat` and `sleep` are the platform's GNU, BSD, BusyBox or uutils binaries; the builtins that do exist (`print`, `rename`, `realpath`, `mknod`) have the external-deferral rule above, so a GNU or BSD `rename` or `realpath` on `PATH` wins over the builtin unless the script calls `builtin`.
 

@@ -422,7 +422,9 @@ else
 fi
 ```
 
-The lab asserts `captured=hi` and `done_at_return=no` in every family except ksh93u+m 1.0.10, which asserts `done_at_return=yes` because of the `sh.spid` wait.
+The lab asserts `captured=hi` and `done_at_return=no` in every family except ksh93u+m 1.0.10, which asserts `done_at_return=yes` because of the `sh.spid` wait, and yash 2.58.1, which also asserts `done_at_return=yes`.
+yash runs an asynchronous command that carries a redirection inside an extra yash subshell, and only the command inside gets `/dev/null`; the subshell keeps the original standard output, the capture pipe, until the child ends (measured in the Alpine matrix image, 2026-12-04: `$(...)` returned after 3 seconds instead of at once, and `$!` names that yash, not the command).
+Under yash the fix is to redirect the shell's own descriptors with `exec` before the `&`, as `wait_probe.sh exit` does.
 That output was not re-captured in this revision (the lab was run once, for `reap.sh` only, as instructed).
 Delete `>/dev/null 2>&1` from the excerpt and the same test asserts `done_at_return=yes` everywhere (`cmdsub_held`).
 

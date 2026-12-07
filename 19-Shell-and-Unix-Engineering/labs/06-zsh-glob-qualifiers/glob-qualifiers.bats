@@ -557,10 +557,16 @@ other_shells() {
         *) ;;
       esac
       ;;
-    mksh | ksh93)
-      [ "$status" -eq 0 ]
-      case $output in
-        'k*(.) -> <k*(.)>'*) ;;
+    ksh93 | mksh)
+      # The first eight patterns start with a ksh `*(pattern-list)`, match nothing, and stay
+      # literal; `k0(T)` has no pattern operator before its parenthesis, so ksh93 and mksh
+      # reject it as a syntax error and the demo stops there.
+      [ "$status" -ne 0 ]
+      [ "${#lines[@]}" -eq 9 ]
+      [ "${lines[0]}" = 'k*(.) -> <k*(.)>' ]
+      [ "${lines[7]}" = "k*(.e:'(( \${#REPLY} > 2 ))':) -> <k*(.e:(( \${#REPLY} > 2 )):)>" ]
+      case ${lines[8]} in
+        *"syntax error"*"\`(' unexpected" | *"syntax error: unexpected '('") ;;
         *) false ;;
       esac
       ;;

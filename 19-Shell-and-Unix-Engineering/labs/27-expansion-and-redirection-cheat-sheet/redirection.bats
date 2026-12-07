@@ -123,6 +123,7 @@ printf "%s" "$(tr "\n" , <f1)"' lab "$WORK"
   if [ "$family" = ksh93 ]; then
     case $(lab_shell_version) in
       *93u+m*) family=ksh93-with-amp ;;
+      *) ;;
     esac
   fi
   case $family in

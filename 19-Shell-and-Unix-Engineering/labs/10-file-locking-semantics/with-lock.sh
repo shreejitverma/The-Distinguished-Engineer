@@ -27,12 +27,18 @@ fi
 
 # From here on the lock is ours: release it on every exit the shell can see.
 # SIGKILL cannot be trapped, which is why a mkdir lock can go stale and a kernel lock cannot.
-trap 'rm -f "$lock/pid"; rmdir "$lock"' EXIT
+# Preserve the incoming status explicitly, including when mksh reaches EXIT from a signal trap.
+# shellcheck disable=SC2329 # EXIT invokes this cleanup indirectly
+cleanup() {
+  rm -f "$lock/pid"
+  rmdir "$lock"
+  exit "$1"
+}
+trap 'cleanup "$?"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 printf '%s\n' "$$" >"$lock/pid"
 
 "$@"
-status=$?
-exit "$status"
+exit "$?"

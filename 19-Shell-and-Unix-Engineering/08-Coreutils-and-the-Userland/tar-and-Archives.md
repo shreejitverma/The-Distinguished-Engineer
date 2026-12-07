@@ -147,6 +147,7 @@ Implementations answer differently:
 - pax extended header: a header with typeflag `x` whose data is records of the form `"%d %s=%s\n"`, where the decimal length counts the whole record "including the trailing newline" (POSIX.1-2024 XCU pax, "pax Extended Header").
   The length counts its own digits, so a writer solves a small fixed point: `path=` plus 120 bytes plus space and newline is 127 bytes, three more digits make 130, and 130 has three digits.
   bsdtar wrote exactly that, plus a sub-second `mtime` record: `130 path=<120 bytes>` and `30 mtime=1794725056.821989074`, 160 bytes of records (measured here with `dd` on the archive, 2026-11-15).
+  The `mtime` record's length follows the file's nanoseconds, because trailing zeros of the fraction are dropped, so the header of a freshly created file was 159 bytes in 4 of 30 runs; the lab therefore pins the file to a whole-second mtime with `touch -t`, and bsdtar then writes the `path` record alone, 130 bytes (measured here, 2026-12-06).
 
 Each `x` header needs a name of its own, which a pax-unaware reader will extract as a regular file; POSIX deliberately made unknown typeflags extract as regular files so that "an older tar or pax utility" behaves reasonably (POSIX.1-2024 XCU pax, RATIONALE).
 libarchive names it `PaxHeader/<name>`, and its source explains why: SUSv3 asks for `dirname/PaxHeader.pid/filename`, but the pid would make archives differ run to run (libarchive `archive_write_set_format_pax.c`, comment above the pax-name builder).
@@ -204,6 +205,7 @@ None of those defences hold when the symlink is already on disk.
 CVE-2025-45582: "GNU Tar through 1.35 allows file overwrite via directory traversal in crafted TAR archives, with a certain two-step process", for example a first archive with `x -> ../../../../../home/victim/.ssh` and a second with `x/authorized_keys` (MITRE CVE record, published 2025-07-11).
 The record notes that "the official GNU Tar manual has an otherwise-empty directory for each "tar xf" in its Security Rules of Thumb", and the manual's "Integrity" node says the same for several archives: "When extracting from two or more untrusted archives, each one should be extracted independently, into different empty directories" (MITRE CVE record; GNU tar 1.35 manual, nodes "Security rules of thumb" and "Integrity").
 The lab reproduces it: after `a.tar` plants `esc -> ../outside`, extracting `b.tar` with `esc/pwned` into the same directory writes `outside/pwned` with GNU tar and BusyBox (both exit 0), while bsdtar exits 1 with "Cannot extract through symlink" and writes nothing (lab, `symlink-two`, measured on all three, 2026-11-15); Debian 13's GNU tar 1.35 package is still affected (as of 2026-11).
+Ubuntu is not: its security update 1.35+dfsg-3ubuntu0.2 (2026-06) backports `openat2` support "in order to jailify the extraction directory" (package changelog), so Ubuntu 24.04's GNU tar refuses the second archive with exit 2 and writes nothing outside (`rc_b=2 escaped=no`, CI-host replica, 2026-12); the lab tells it from upstream by the CVE entry in `/usr/share/doc/tar/changelog.Debian.gz`, because `tar --version` says 1.35 on both.
 
 **Modes and owners.**
 POSIX says that when setting a mode bit requires appropriate privileges the restoring user lacks, "the mode bits for which the user does not have appropriate privileges shall be ignored" (POSIX.1-2024 XCU pax, "ustar Interchange Format", mode field).
@@ -234,7 +236,7 @@ bsdtar does the same by default and offers `--safe-writes`, which writes a tempo
 | One 3-byte file, bsdtar to a regular file | 2048 bytes | lab, measured (bsdtar 3.5.3 - libarchive 3.7.4, 2026-11-15) |
 | Same, GNU tar 1.35 | 10240 bytes | lab, measured on Debian 13 (2026-11-15); `DEFAULT_BLOCKING` in `configure.ac` |
 | Same, BusyBox tar | 2048 bytes | lab, measured with BusyBox 1.37.0 on Alpine (2026-11-15); `archival/tar.c` |
-| pax record for a 120-byte name | 130 bytes (`path`), plus 30 for `mtime` | measured with `dd` here |
+| pax record for a 120-byte name | 130 bytes (`path`), plus about 30 for `mtime` when the file time has a fraction | measured with `dd` here |
 | GNU `L` member for a 120-byte name | `size` 121 (name plus NUL) | GNU `write_gnu_long_link`; lab, measured on GNU and BusyBox |
 | GNU tar exit statuses | 0 success, 1 files differ or changed, 2 fatal | GNU tar 1.35 manual, "exit status" |
 
@@ -255,7 +257,7 @@ uutils is absent because `tar` is a separate GNU package, not part of coreutils,
 | Member `../escape` | not specified (the pax page has no `..` rule) | skipped, exit 2 | refused, exit 1 (lab) | stripped to `escape`, exit 0 |
 | Absolute member name | not specified | leading `/` stripped | leading `/` stripped (lab) | leading `/` stripped |
 | Symlink then file beneath it, one archive | not specified | placeholder, file fails, exit 2 | refused, exit 1 (lab) | deferred link fails, exit 1 |
-| Planted symlink, second archive | not specified | followed (CVE-2025-45582) | refused, exit 1 (lab) | followed |
+| Planted symlink, second archive | not specified | followed (CVE-2025-45582); refused, exit 2, in Ubuntu's patched 1.35 (lab) | refused, exit 1 (lab) | followed |
 | `cat a.tar b.tar` listing | ends at zero blocks | first only; `-i` shows both | first only; `-i` shows both (lab) | first only; no `-i` |
 | Non-root, modes 4755 and 0777, umask 022 | privileged bits ignored | 0755 and 0755 | 0755 and 0755 (lab) | 0755 and 0755 |
 | `--no-recursion` with `-T` list | `pax -d` analogue | yes | `-n` (lab) | yes |
@@ -288,27 +290,45 @@ Two modes of `tarlab.sh`, verbatim:
     ;;
 ```
 
-The matching test, verbatim from `tarlab.bats`:
+The matching test and the helper it calls, verbatim from `tarlab.bats`:
 
 ```sh
-@test "two archives into one directory: GNU and BusyBox write through the planted symlink, bsdtar refuses" {
+# jailed_gnu_tar: succeed when the installed GNU tar package carries Ubuntu's CVE-2025-45582 backport
+# (tar 1.35+dfsg-3ubuntu0.2, 2026-06: "Backport openat2 support in order to jailify the extraction
+# directory"), so a planted symlink that leads out of the directory is refused. Upstream 1.35 and
+# Debian 13's package have no such patch; the package changelog is the record of it.
+jailed_gnu_tar() {
+  local log=/usr/share/doc/tar/changelog.Debian.gz text
+  [ -r "$log" ] || return 1
+  text=$(gzip -dc "$log") || return 1
+  [[ $text == *"CVE-2025-45582"* ]]
+}
+
+@test "two archives into one directory: GNU and BusyBox write through the planted symlink, bsdtar and Ubuntu's patched GNU tar refuse" {
   impl=$(flavor)
   run_lab "$PROBE" symlink-two
   [ "$status" -eq 0 ]
   case $impl in
-    gnu | busybox) [ "$output" = "rc_a=0 rc_b=0 escaped=yes esc=symlink" ] ;;
+    gnu)
+      if jailed_gnu_tar; then
+        [ "$output" = "rc_a=0 rc_b=2 escaped=no esc=symlink" ]
+      else
+        [ "$output" = "rc_a=0 rc_b=0 escaped=yes esc=symlink" ]
+      fi
+      ;;
+    busybox) [ "$output" = "rc_a=0 rc_b=0 escaped=yes esc=symlink" ] ;;
     bsd) [ "$output" = "rc_a=0 rc_b=1 escaped=no esc=symlink" ] ;;
     *) false ;;
   esac
 }
 ```
 
-Captured on macOS (bsdtar 3.5.3 - libarchive 3.7.4), 2026-11-15, one run of every mode:
+Captured on macOS (bsdtar 3.5.3 - libarchive 3.7.4), 2026-12-06, one run of every mode:
 
 ```text
 flavor: bsd
 header: type=0 name=hello.txt prefix_len=0 magic=ustar\00000 size=3 chksum=ok bytes=2048
-longname: type=x name=PaxHeader/aaa prefix_len=0 magic=ustar\00000 size=160 chksum=ok roundtrip=yes
+longname: type=x name=PaxHeader/aaa prefix_len=0 magic=ustar\00000 size=130 chksum=ok roundtrip=yes
 prefix: type=0 name=fffffffffffff prefix_len=60 magic=ustar\00000 size=0 chksum=ok roundtrip=yes
 dotdot: rc=1 escaped=no stripped=no ok=yes
 absolute: rc=0 written=no stripped=yes

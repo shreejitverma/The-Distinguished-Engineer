@@ -58,15 +58,39 @@ libc_of() {
   esac
 }
 
+# have_stdbuf: succeed when stdbuf is installed. When it is not (BusyBox has no
+# stdbuf applet, so the Alpine image has none), assert that the shell under
+# test cannot find it either, then fail, so a caller writes
+#   have_stdbuf || return 0
+# and the absence is asserted rather than silently passed.
+have_stdbuf() {
+  local impl
+  impl=$(impl_of stdbuf)
+  [ "$impl" != missing ] && return 0
+  run_lab_c 'stdbuf -oL true'
+  [ "$status" -eq 127 ] || {
+    echo "stdbuf is not on PATH here, but the shell under test ran it with status $status" >&2
+    exit 1
+  }
+  return 1
+}
+
 @test "a stdio filter holds a line it already copied while stdout is a pipe, and exit flushes it" {
   build pipeprobe
   build chatter
   run_lab "$LAG" "$BATS_TEST_TMPDIR/pipeprobe" cmd "$BATS_TEST_TMPDIR/chatter" plain
   [ "$status" -eq 0 ]
-  [ "$output" = "early=0 total=6" ]
+  case $(libc_of) in
+    glibc | apple) [ "$output" = "early=0 total=6" ] ;;
+    # musl's stdout starts line buffered and only drops to full buffering at its
+    # first write, when __stdout_write finds no terminal: the first line always goes out.
+    musl) [ "$output" = "early=6 total=6" ] ;;
+    *) false ;;
+  esac
 }
 
 @test "stdbuf -oL and -o0 make the same filter forward each line, including in grandchildren" {
+  have_stdbuf || return 0
   build pipeprobe
   build chatter
   run_lab "$LAG" "$BATS_TEST_TMPDIR/pipeprobe" cmd stdbuf -oL "$BATS_TEST_TMPDIR/chatter" plain
@@ -88,8 +112,9 @@ libc_of() {
   run_lab "$LAG" "$BATS_TEST_TMPDIR/pipeprobe" cmd env _STDBUF_O=L "$BATS_TEST_TMPDIR/chatter" plain
   [ "$status" -eq 0 ]
   case $(libc_of) in
-    apple) [ "$output" = "early=6 total=6" ] ;;        # stdio/FreeBSD/makebuf.c __senvbuf
-    glibc | musl) [ "$output" = "early=0 total=6" ] ;; # only libstdbuf reads it
+    apple) [ "$output" = "early=6 total=6" ] ;; # stdio/FreeBSD/makebuf.c __senvbuf
+    glibc) [ "$output" = "early=0 total=6" ] ;; # only libstdbuf reads it
+    musl) [ "$output" = "early=6 total=6" ] ;;  # musl ignores it too, but its first line always goes out (test 1)
     *) false ;;
   esac
 }
@@ -97,6 +122,11 @@ libc_of() {
 @test "a program that calls setvbuf itself overrides stdbuf" {
   build pipeprobe
   build chatter
+  # setvbuf also ends musl's first-line flush (it sets F_SVB), so every libc holds the line.
+  run_lab "$LAG" "$BATS_TEST_TMPDIR/pipeprobe" cmd "$BATS_TEST_TMPDIR/chatter" own
+  [ "$status" -eq 0 ]
+  [ "$output" = "early=0 total=6" ]
+  have_stdbuf || return 0
   run_lab "$LAG" "$BATS_TEST_TMPDIR/pipeprobe" cmd stdbuf -oL "$BATS_TEST_TMPDIR/chatter" own
   [ "$status" -eq 0 ]
   [ "$output" = "early=0 total=6" ]
@@ -167,6 +197,7 @@ libc_of() {
 @test "awk needs fflush() to forward a record, and mawk also needs -W interactive" {
   build pipeprobe
   found=0
+  libc=$(libc_of)
   # shellcheck disable=SC2312 # lab_awks only lists installed awks; a missing awk shows up as found=0
   while IFS= read -r awk_cmd; do
     found=1
@@ -175,7 +206,14 @@ libc_of() {
     # shellcheck disable=SC2086,SC2248 # same
     run_lab "$LAG" "$BATS_TEST_TMPDIR/pipeprobe" cmd $awk_cmd '{ print }'
     [ "$status" -eq 0 ]
-    [ "$output" = "early=0 total=6" ]
+    if [ "$flavor" = busybox ]; then
+      # BusyBox awk 1.37.0 forwarded each record with no fflush() on glibc and musl alike (measured).
+      [ "$output" = "early=6 total=6" ]
+    elif [ "$libc" = musl ]; then
+      [ "$output" = "early=6 total=6" ] # musl flushes the first line (test 1)
+    else
+      [ "$output" = "early=0 total=6" ]
+    fi
     # shellcheck disable=SC2086,SC2248 # same
     run_lab "$LAG" "$BATS_TEST_TMPDIR/pipeprobe" cmd $awk_cmd '{ print; fflush() }'
     [ "$status" -eq 0 ]
@@ -200,14 +238,20 @@ EOF
 
 @test "a process killed by a signal loses its stdio buffer; exit at EOF does not" {
   build chatter
+  # Two 6-byte lines. The braces send the shell's own "Terminated" job report
+  # (dash, mksh, posh, BusyBox ash print one) away from the byte count.
   # shellcheck disable=SC2016 # $1 belongs to the shell under test
-  run_lab_c 'printf "hello\n" | "$1" die | wc -c | tr -d " "' sh "$BATS_TEST_TMPDIR/chatter"
+  run_lab_c '{ printf "hello\nworld\n" | "$1" die | wc -c | tr -d " "; } 2>/dev/null' sh "$BATS_TEST_TMPDIR/chatter"
   [ "$status" -eq 0 ]
-  [ "$output" = 0 ]
+  case $(libc_of) in
+    glibc | apple) [ "$output" = 0 ] ;;
+    musl) [ "$output" = 6 ] ;; # the first line went out at once (test 1); the second died in the buffer
+    *) false ;;
+  esac
   # shellcheck disable=SC2016 # same
-  run_lab_c 'printf "hello\n" | "$1" plain | wc -c | tr -d " "' sh "$BATS_TEST_TMPDIR/chatter"
+  run_lab_c 'printf "hello\nworld\n" | "$1" plain | wc -c | tr -d " "' sh "$BATS_TEST_TMPDIR/chatter"
   [ "$status" -eq 0 ]
-  [ "$output" = 6 ]
+  [ "$output" = 12 ]
 }
 
 @test "stderr overtakes stdout when both go into one pipe" {
@@ -215,7 +259,11 @@ EOF
   # shellcheck disable=SC2016 # $1 belongs to the shell under test
   run_lab_c '"$1" order 2>&1 | /bin/cat' sh "$BATS_TEST_TMPDIR/chatter"
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'err\nout')" ]
+  case $(libc_of) in
+    glibc | apple) [ "$output" = "$(printf 'err\nout')" ] ;;
+    musl) [ "$output" = "$(printf 'out\nerr')" ] ;; # the first stdout line is flushed at once (test 1)
+    *) false ;;
+  esac
 }
 
 @test "libc picks the stdout buffer size on a pipe, and stdbuf replaces it" {
@@ -226,16 +274,18 @@ EOF
   case $(libc_of) in
     glibc) [ "$output" = "mode=full size=4096" ] ;;  # min(BUFSIZ 8192, st_blksize 4096)
     apple) [ "$output" = "mode=full size=16384" ] ;; # st_blksize of a pipe
-    musl) [ "$output" = "mode=full size=1024" ] ;;   # static BUFSIZ buffer
+    # Line buffered until the first write (test 1), then the static 1024-byte
+    # BUFSIZ buffer; the byte that overflows it goes out in the same writev.
+    musl) [ "$output" = "mode=line size=1025" ] ;;
     *) false ;;
   esac
+  have_stdbuf || return 0
   # shellcheck disable=SC2016 # same
   run_lab_c 'stdbuf -o 1000 "$1" stdout 3>&1' sh "$BATS_TEST_TMPDIR/bufsize"
   [ "$status" -eq 0 ]
   case $(libc_of) in
     glibc | apple) [ "$output" = "mode=full size=1000" ] ;;
-    musl) [ "$output" = "mode=full size=992" ] ;; # setvbuf keeps UNGET (8) bytes
-    *) false ;;
+    *) false ;; # musl with stdbuf: not measured (no matrix image has both)
   esac
   # shellcheck disable=SC2016 # same
   run_lab_c 'stdbuf -oL "$1" stdout 3>&1' sh "$BATS_TEST_TMPDIR/bufsize"
@@ -243,7 +293,6 @@ EOF
   case $(libc_of) in
     glibc) [ "$output" = "mode=line size=4096" ] ;;
     apple) [ "$output" = "mode=line size=1024" ] ;; # __smakebuf falls back to BUFSIZ
-    musl) [ "$output" = "mode=line size=1024" ] ;;
     *) false ;;
   esac
 }
@@ -266,7 +315,10 @@ EOF
   run_lab_c '(sed -n 1q; /bin/cat) <"$1"' sh "$BATS_TEST_TMPDIR/f"
   [ "$status" -eq 0 ]
   case $(impl_of sed) in
-    gnu | bsd | busybox) [ "$output" = "$(printf '2\n3')" ] ;;
+    gnu | bsd) [ "$output" = "$(printf '2\n3')" ] ;;
+    # BusyBox sed reads one line ahead to know which line is "$" (editors/sed.c
+    # process_files), so the offset it leaves is past line 2.
+    busybox) [ "$output" = 3 ] ;;
     *) false ;;
   esac
   # On a pipe the offset is unspecified; these seds read a whole block.
@@ -290,6 +342,7 @@ EOF
 }
 
 @test "stdbuf -i0 stops a stdio reader at the line it needs, but not a read(2) reader" {
+  have_stdbuf || return 0
   printf '1\n2\n3\n' >"$BATS_TEST_TMPDIR/f"
   # shellcheck disable=SC2016 # $1 belongs to the shell under test
   run_lab_c '/bin/cat "$1" | (stdbuf -i0 sed -n 1q; /bin/cat)' sh "$BATS_TEST_TMPDIR/f"
@@ -309,6 +362,7 @@ EOF
 }
 
 @test "stdbuf exports _STDBUF_O and reports failures with implementation-specific statuses" {
+  have_stdbuf || return 0
   run_lab_c 'stdbuf -oL env | grep "^_STDBUF_O="'
   [ "$status" -eq 0 ]
   [ "$output" = "_STDBUF_O=L" ]

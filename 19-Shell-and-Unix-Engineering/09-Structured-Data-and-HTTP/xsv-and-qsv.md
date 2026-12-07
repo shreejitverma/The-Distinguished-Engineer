@@ -314,7 +314,9 @@ case "$mode" in
 esac
 ```
 
-Executing the Bats suite confirms the failure modes of naive utilities and validates constant-time indexing (output captured from one run on the macOS host, 2026-11-27); `test 6` asserts the exact hash-join output first, then that line `join` pairs fewer than the 3 data rows (1 on the macOS host), and skips that last step where `join` is missing, as in the Alpine image:
+Executing the Bats suite confirms the failure modes of naive utilities and validates constant-time indexing (output captured from one run on the macOS host, 2026-12-03).
+The suite compiles `csv_indexer.c` into the test's temporary directory once per file and passes the binary to the probe through `CSV_INDEXER`, so the lab ships source only.
+`test 6` asserts the exact hash-join output first, then that line `join` pairs fewer than the 3 data rows (1 on the macOS host); where `join` is missing, as in the Alpine image, it asserts that the probe reports `join is unavailable` with status 127 instead:
 
 ```
 $ bats labs/09-xsv-and-qsv/xsv_qsv.bats

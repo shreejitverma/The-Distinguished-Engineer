@@ -357,7 +357,7 @@ For mksh, yash and posh the lab accepts either pipeline result, because XCU 2.13
 | posh 0.14.1 | no (measured, matrix) | no (matrix) | yes (matrix) | no (matrix) | no (matrix) | no (matrix) | yes (matrix) |
 | BusyBox ash 1.37.0 | no (matrix, wiki SC2031 lists Ash) | yes (matrix) | yes (matrix) | yes (matrix) | yes (matrix) | no (matrix) | yes (matrix) |
 
-dash 0.5.13.5 is the Homebrew build on the authoring host; the shell matrix uses dash 0.5.12, and the one construct known to differ between them is `$'...'`, which 0.5.13.5 accepts and 0.5.12 does not (the matrix records that dash and posh lack it), so the lab asserts no `$'...'` cell for dash.
+dash 0.5.13.5 is the Homebrew build on the authoring host; the shell matrix uses dash 0.5.12, and the one construct known to differ between them is `$'...'`, which 0.5.13.5 accepts and 0.5.12 does not (the matrix records that dash 0.5.12 and posh lack it), so the lab asserts `ansi-c` for dash via `lab_dash_lineage`.
 On Alpine, `[[ a = a ]]` succeeds in dash, because BusyBox installs a `[[` applet as `/usr/bin/[[` and dash runs it as an external `test`; a dash script that uses `[[ ]]` therefore runs on Alpine and fails on Debian, and the lab asserts dash's `[[` failure only when no external `[[` is on `PATH`.
 Native zsh rejects `==` in `[`, and `zsh --emulate sh` accepts it; both are lab measurements and neither is a documented guarantee.
 Neither ksh93u+ 2012 nor ksh93u+m 1.0.10 has `local` (ksh93 spells it `typeset`), while dash, posh, mksh, yash and BusyBox ash all accept it.
@@ -372,7 +372,7 @@ Utilities used by the probes, and what is known about each implementation:
 | `find` | `-maxdepth` is used by the SC2012 repair fixture | not on the POSIX.1-2024 `find` page; macOS `find`, GNU findutils 4.10.0 and BusyBox 1.37.0 `find` accept it (run once by hand); uutils findutils (source reading, as of 2026-11): `-maxdepth` is in the predicate table (`src/find/matchers/mod.rs`) |
 | `tr`, `wc`, `mv` | the truncation probe uses only POSIX options | macOS (lab), GNU coreutils and BusyBox (matrix) |
 | `printf` (builtin) | the SC2059 probe uses `%s` and a backslash-t only | bash, dash, zsh, ksh93u+ (lab); ksh93u+m, mksh, yash, posh, BusyBox ash (matrix) |
-| ShellCheck | 0.11.0 pinned by the gate and CI | `brew install shellcheck`; the matrix images do not carry it |
+| ShellCheck | 0.11.0 pinned by the gate and CI | `brew install shellcheck`; both the Debian 13 and Alpine 3.22 matrix images carry their packaged 0.10.0, and the lab fails loudly if ShellCheck is missing |
 
 ## Worked example
 
@@ -439,9 +439,14 @@ pipe-var=x
 pipe-loop-sum=6
 ```
 
-The bats file runs 23 tests: the version pin, 9 family scans (one per family, 83 rows in all), the dialect matrix, the optional-check default, the severity split, the error paths, and 9 runtime probes (`pipeline`, `printfmt`, `emptyglob`, `embedded`, `lsnewline`, `truncate`, `testargs`, `redirect`, `dialect`).
+The bats file runs 23 tests: the version check, 9 family scans (one per family, 83 rows in all), the dialect matrix, the optional-check default, the severity split, the error paths, and 9 runtime probes (`pipeline`, `printfmt`, `emptyglob`, `embedded`, `lsnewline`, `truncate`, `testargs`, `redirect`, `dialect`).
 On the authoring host all 23 passed under `LAB_SHELL=bash` (bash 5.3.15) in about 15 seconds.
-The 9 runtime probe tests also passed under bash 3.2.57, dash 0.5.13.5, native zsh, `zsh --emulate sh` and ksh93u+ on the host, and under every shell of the Debian 13 and Alpine 3.22 matrix images (bash, dash, ksh93u+m, mksh, yash, posh, BusyBox ash); the images carry no ShellCheck, so the 14 scan tests run only where ShellCheck 0.11.0 is installed (as of 2026-11).
+The 9 runtime probe tests also passed under bash 3.2.57, dash 0.5.13.5, native zsh, `zsh --emulate sh` and ksh93u+ on the host, and under every shell of the Debian 13 and Alpine 3.22 matrix images (bash, dash, ksh93u+m, mksh, yash, posh, BusyBox ash) (as of 2026-11).
+The first test asserts which ShellCheck is installed: the pinned 0.11.0, the 0.10.0 that Debian 13 packages, or none, as in the Alpine image, where the 10 tests that run ShellCheck skip with that reason and the matrix counts them as skipped; any other version fails, because nobody has measured its findings.
+Under Debian's 0.10.0 all 23 pass with three measured differences, each asserted as such (matrix, 2026-12-03):
+`SC2329` does not exist yet, and the never-called function of its bad fixture draws `SC2317` instead;
+`SC2002` is still on by default, as the 0.11.0 changelog line quoted above implies;
+and `SC3003` fires for `-s busybox`, with the dash message `In dash, $'..' is not supported`, so the busybox column of the dialect matrix counts 9, not 8.
 
 ## Pitfalls
 

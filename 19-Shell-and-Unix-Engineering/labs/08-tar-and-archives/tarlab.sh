@@ -146,6 +146,9 @@ case ${1-} in
     # A single 120-byte component cannot fit name[100] and has no slash to split at.
     long=$(printf '%0120d' 0 | tr 0 a)
     : >"$long"
+    # A whole-second mtime: bsdtar adds an mtime record to the pax header when the time has a
+    # fraction, and that record's length follows the nanoseconds, so a fresh file's header size varies.
+    touch -t 202601010000.00 "$long"
     plain_c l.tar "$long" 2>/dev/null
     back=$(tar -tf l.tar 2>/dev/null)
     rt=no

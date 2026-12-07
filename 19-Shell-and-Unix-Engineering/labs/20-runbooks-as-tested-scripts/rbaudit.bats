@@ -108,10 +108,14 @@ edge91.sh: STALE" ]
 }
 
 @test "only DIR/*.sh files are audited" {
-  mkrb only '# runbook: owner=x tested=2026-11-01 modes=check'
   printf 'notes\n' >"$DIR/README.md"
   printf '#!/bin/sh\n' >"$DIR/helper.bash"
   audit
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  mkrb only '# runbook: owner=x tested=2026-11-01 modes=check'
+  audit
+  [ "$status" -eq 0 ]
   [ "$output" = "only.sh: ok" ]
 }
 

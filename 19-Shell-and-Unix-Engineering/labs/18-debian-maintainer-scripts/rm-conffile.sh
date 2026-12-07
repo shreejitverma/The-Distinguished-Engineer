@@ -30,6 +30,7 @@ case $DPKG_MAINTSCRIPT_NAME in
           fi
         fi
         ;;
+      *) ;;
     esac
     ;;
   postinst)
@@ -55,6 +56,8 @@ case $DPKG_MAINTSCRIPT_NAME in
           if [ -e "$file.dpkg-backup" ]; then mv "$file.dpkg-backup" "$file"; fi
         fi
         ;;
+      *) ;;
     esac
     ;;
+  *) ;;
 esac

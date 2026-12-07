@@ -135,6 +135,7 @@ The consequences are mechanical:
 The reserved words are exactly POSIX's: `!`, `{`, `}`, `case`, `do`, `done`, `elif`, `else`, `esac`, `fi`, `for`, `if`, `in`, `then`, `until`, `while` (the generated `parsekwd` table, 16 entries, in the 0.5.12 release tarball's `src/token_vars.h`).
 POSIX.1-2024 XCU 2.4 lets an implementation also recognize `[[`, `]]`, `function`, `namespace`, `select` and `time` as reserved words; dash recognizes none of them.
 So `time` runs the external `time` utility if one exists, and `[[` is looked up as a command name.
+On Alpine that lookup succeeds: BusyBox installs a `[[` applet as `/usr/bin/[[`, which pattern-matches `==`, so in the Alpine matrix image dash runs `[[ abc == a* ]]` with status 0 and no error (lab), while on Debian and macOS it fails with 127.
 
 File descriptor numbers are decided by the tokenizer too: at the end of `readtoken1()`, a word followed by `<` or `>` is taken as a descriptor only when it is empty or a single digit (`len <= 2 && (*out == '\0' || is_digit(*out))`, dash-0.5.12 parser.c, `readtoken1`).
 `exec 200>lock` therefore parses as `exec 200` (a command named `200`) with `>lock` applied, and `echo hi 10>&1` prints `hi 10`.
@@ -202,7 +203,9 @@ Use `command -v name`, which POSIX requires.
 
 dash's own variable table (`varinit[]` in `src/var.c`) holds `IFS`, `MAIL`, `MAILPATH`, `PATH`, `PS1`, `PS2`, `PS4`, `OPTIND`, `LINENO` (compiled in unless `--disable-lineno`), and, outside `SMALL` builds, `TERM` and `HISTSIZE`.
 There is no `RANDOM`, `SECONDS`, `BASH_*`, `EUID`, `UID`, `HOSTNAME`, `OSTYPE`, `PIPESTATUS`, `FUNCNAME` or `REPLY` (measured: each expands empty).
-`LINENO` works in an upstream 0.5.12 build, and the lab's `LINENO` test asserts `2` there and an empty line on a Debian-packaged dash, because Debian configures its package with `--disable-lineno` (`debian/rules`; the changelog re-enabled it in 0.5.11+git20210903-2 and reverted that in -3), so on Debian 13 `$LINENO` expands empty (measured) and the Ubuntu wiki's remark that dash lacks it still holds for Debian-packaged dash.
+`LINENO` works in an upstream 0.5.12 build, and the lab's `LINENO` test (`true` then `echo "$LINENO"` in a `-c` string) asserts `2` there and an empty line on a Debian-packaged dash, because Debian configures its package with `--disable-lineno` (`debian/rules`; the changelog re-enabled it in 0.5.11+git20210903-2 and reverted that in -3), so on Debian 13 `$LINENO` expands empty (measured) and the Ubuntu wiki's remark that dash lacks it still holds for Debian-packaged dash.
+Ubuntu 24.04's package 0.5.12-6ubuntu5 is built the same way and also expands `$LINENO` empty (measured in the CI-host replica, 2026-12), although it predates the `pipefail` backport and so behaves like upstream 0.5.12 everywhere else; the lab therefore decides the `LINENO` cell from the packaging lineage (`lab_dash_lineage` reports `debian-patch` for any `0.5.12-N` package version), not from its pinned column.
+The other shells disagree about the same line: zsh, ksh93, yash and bash 5.1 and later print `2`, bash 3.2 and 4.4 and BusyBox ash number a `-c` string from 0 and print `1`, and in mksh and posh `LINENO` stays `0` (lab, every shell of the matrix).
 The startup files are `/etc/profile` and `.profile` for a login shell and `$ENV` for an interactive shell; there is no `BASH_ENV` analogue for non-interactive scripts (dash(1)).
 
 ### Why this fails closed or open
@@ -281,7 +284,42 @@ Debian 13's patched 0.5.12-12 has its own pinned column in the lab (`dash12deb`)
 
 macOS `/bin/sh` (bash 3.2.57 in POSIX mode) differs from `bash` in exactly two probed rows: it does not expand `<(...)` and `echo -e` prints `-e` (length 6); both are in the table's bash 3.2 cells and the lab accepts either outcome for bash 3.x.
 
-Shells the lab cannot pin yet (yash, BusyBox ash, posh, mksh) are checked by the lab against the union of the pinned outcomes; the cells below come from their documentation or source, from the shell matrix findings, or from a single run on the matrix images (BusyBox as Alpine's `sh`, `mksh` and `posh` by name on the Debian image, 2026-11-28), and say which:
+The lab also pins every other shell of the matrix, measured by running the probe under `ksh93`, `busybox ash`, `yash`, `mksh` and `posh` by name in the Alpine and Debian matrix images (2026-12-02); BusyBox and mksh gave the same cells in both images except `printf %q` under mksh, which has no `printf` builtin and so prints whatever the `printf` on `PATH` does (GNU coreutils quotes, BusyBox rejects `%q`):
+
+| Construct | ksh93u+m 1.0.10 | BusyBox ash 1.37.0 | yash 2.58.1 | mksh R59 | posh 0.14.1 |
+|---|---|---|---|---|---|
+| `[[ abc == a* ]]` | ok | ok | ok | ok | reject |
+| `${x/an/AN}` | ok | ok | ok | ok | reject |
+| `${x:1:3}` | ok | ok | reject | ok | reject |
+| `${x^^}` | reject | reject | reject | reject | reject |
+| `a=(x y z)`, `${a[1]}` | `y` | reject | `x` | `y` | reject |
+| `$'a\tb'` length | 3 | 3 | 3 | 3 | 5 |
+| `echo {a,b}` | `a b` | `{a,b}` | `{a,b}` | `a b` | `{a,b}` |
+| `cat <(echo hi)` | ok | ok | ok | reject | reject |
+| `cat <<< hi` | ok | reject | ok | ok | reject |
+| `{ echo out; } &> f` | `f` gets `out` | `f` gets `out` | `out` on terminal, `f` empty | `f` gets `out` | `out` on terminal, `f` empty |
+| `source f` | ok | ok | 127, continues | ok | 127, continues |
+| `function fn { ...; }` | ok | ok | ok | ok | reject |
+| `set -o pipefail` | ok | ok | ok | ok | reject |
+| `echo -e 'a\tb'` length | 3 | 3 | 6 | 3 | 6 |
+| `$((i++))` | ok | ok | ok | ok | ok |
+| `$((2**3))` | ok | ok | reject | reject | reject |
+| `[ a == a ]` | ok | ok | ok | ok | reject |
+| `${RANDOM+set}` | `set` | `set` | `set` | `set` | empty |
+| `${PIPESTATUS+set}` | empty | empty | empty | `set` | empty |
+| `${!n}` | `n` (the name) | reject | reject | `n` (the name) | reject |
+| `echo hi 10>&1` | `hi 10` | `hi` | `hi` | `hi 10` | `hi 10` |
+| `type -t cd` | `builtin` | `cd` | empty | empty | empty |
+| `let x=1+2` | `3` | `3` | empty (127) | `3` | empty (127) |
+| `local a=1 b=2` | no `local` builtin | both local | both local | both local | both local |
+| `[ f -nt missing ]` | true | false | true | true | false |
+| `case a in [^b])` | negates | negates | negates | literal | literal |
+| `printf %q 'a b'` | `'a b'` | empty | empty | external `printf` | external `printf` |
+
+ksh93u+m differs from ksh93u+ 2012 in two rows: it accepts `&>` and implements `type -t`, so the lab gives it its own column.
+The yash column is `yash` started by that name; the cells below that cite yash's POSIXly-correct mode describe `yash` started as `sh`, which disables most of these extensions.
+
+The cells below give each shell's documentation or source background, from the shell matrix findings, or from a single run on the matrix images (BusyBox as Alpine's `sh`, `mksh` and `posh` by name on the Debian image, 2026-11-28), and say which:
 
 | Construct | BusyBox ash (`ash.c`, master) | mksh (mksh.1) | yash (POSIXly-correct mode page) | posh |
 |---|---|---|---|---|
@@ -380,15 +418,19 @@ first_status() {
   st=$(
     {
       {
+        # shellcheck disable=SC2312 # the next line sends this status around the pipe, the technique under test
         "$1"
         echo "$?" >&4
       } | "$2" >&3
+      wait
     } 4>&1
   )
   exec 3>&-
   printf '%s\n' "$st"
 }
 ```
+
+The `wait` matters in ksh93: POSIX requires a shell to wait only for the last command of a pipeline, and ksh93 (both 93u+ 2012 and 93u+m 1.0.10) returns as soon as `"$2"` exits, so when `"$2"` does not read its input the substitution could end before the left side wrote its status; without `wait`, the same construct with `/bin/echo hi` on the right lost the status in 22 of 30 runs under ksh93u+m on the Debian image, and with `wait` all 30 runs reported it (measured here, 2026-12-02).
 
 Lab result under dash 0.5.12 (one run on 2026-11-28, `LAB_SHELL` set to the 0.5.12 binary built from the upstream tarball, bats-core 1.14.0 on macOS arm64):
 
@@ -422,9 +464,9 @@ ok 24 an unknown subcommand and a wrong argument count print usage and exit 64
 
 bats also printed two BW01 warnings that a `run` command exited 127: the `[[` probe and the `hello-tilde` lookup, which is the behavior under test (dash has no `[[` and does not expand `~` in `PATH`).
 The run above used an upstream 0.5.12 build, before the lab gained its Debian column.
-The lab now tells 0.5.13 from the 0.5.12 family by whether `$'a\tb'` has length 3, and Debian's package from upstream by whether `set -o pipefail` succeeds; the Debian column pins `pipefail` and `-nt` as accepted and expects an empty `$LINENO`.
-After that change the 24 tests were run once, under dash 0.5.13.5 (Homebrew), and all passed; the Debian column itself was not run on the Debian 13 image, so its cells rest on the hand measurements listed in the Portability section.
-The yash, BusyBox ash, posh and mksh families are not pinned by this lab yet: for those four the probe test accepts a clean rejection or any outcome already pinned for another shell, so the shell matrix result is what decides their cells.
+The lab selects the dash column independently through `lab_dash_lineage` and `lab_dash_pipefail` in `labs/lib/lab.bash`: `upstream-new` selects `dash13`, `debian-patch` with `pipefail` selects `dash12deb` (pinning `pipefail` and `-nt` as accepted), and `upstream-old` or `debian-patch` without `pipefail` (such as Ubuntu 24.04's `0.5.12-6ubuntu5`) selects `dash12`.
+The empty `$LINENO` test also asks `lab_dash_lineage` directly, since Ubuntu 24.04's dash is built without `LINENO` even though it lands in the `dash12` column.
+The lab also pins columns for ksh93u+m, BusyBox ash, yash, mksh, and posh (the second table in the Portability section), and all 24 tests pass under dash 0.5.13.5 on macOS and under every shell of both the Debian 13 and Alpine 3.22 matrix images.
 
 ## Pitfalls
 

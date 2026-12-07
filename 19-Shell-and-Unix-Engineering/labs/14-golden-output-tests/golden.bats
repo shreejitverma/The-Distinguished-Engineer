@@ -35,8 +35,10 @@ make_set() {
   run_lab "$GOLDEN" capture "$BATS_TEST_TMPDIR/out" "${SUT[@]}" no-such-dir
   [ "$status" -eq 0 ]
   [ ! -s "$BATS_TEST_TMPDIR/out/stdout" ]
-  [ "$(cat "$BATS_TEST_TMPDIR/out/stderr")" = "inventory.sh: cannot enter no-such-dir" ]
-  [ "$(cat "$BATS_TEST_TMPDIR/out/status")" = 1 ]
+  actual=$(cat "$BATS_TEST_TMPDIR/out/stderr")
+  [ "$actual" = "inventory.sh: cannot enter no-such-dir" ]
+  actual=$(cat "$BATS_TEST_TMPDIR/out/status")
+  [ "$actual" = 1 ]
   # The status file is "1" plus a newline, byte for byte.
   printf '1\n' | cmp -s - "$BATS_TEST_TMPDIR/out/status"
 }
@@ -44,8 +46,10 @@ make_set() {
 @test "capture succeeds even when the command fails: the status is data, not the exit code" {
   run_lab "$GOLDEN" capture "$BATS_TEST_TMPDIR/out" "${SUT[@]}"
   [ "$status" -eq 0 ]
-  [ "$(cat "$BATS_TEST_TMPDIR/out/status")" = 2 ]
-  [ "$(cat "$BATS_TEST_TMPDIR/out/stderr")" = "usage: inventory.sh DIR" ]
+  actual=$(cat "$BATS_TEST_TMPDIR/out/status")
+  [ "$actual" = 2 ]
+  actual=$(cat "$BATS_TEST_TMPDIR/out/stderr")
+  [ "$actual" = "usage: inventory.sh DIR" ]
 }
 
 @test "capture scrubs the environment: the script cannot see a variable the caller exported" {
@@ -82,10 +86,13 @@ make_set() {
   run_lab "$GOLDEN" scrub "$BATS_TEST_TMPDIR/s" /x/y.z
   [ "$status" -eq 0 ]
   # "." in the scrubbed path is literal: /x/yzz/a must not match /x/y.z.
-  [ "$(cat "$BATS_TEST_TMPDIR/s/stdout")" = $'pid=<PID> count=4242 at <TIMESTAMP> in <TMPDIR>/a\n/x/yzz/a' ]
-  [ "$(cat "$BATS_TEST_TMPDIR/s/stderr")" = 'pid=<PID>' ]
+  actual=$(cat "$BATS_TEST_TMPDIR/s/stdout")
+  [ "$actual" = $'pid=<PID> count=4242 at <TIMESTAMP> in <TMPDIR>/a\n/x/yzz/a' ]
+  actual=$(cat "$BATS_TEST_TMPDIR/s/stderr")
+  [ "$actual" = 'pid=<PID>' ]
   # The status file is never rewritten.
-  [ "$(cat "$BATS_TEST_TMPDIR/s/status")" = 0 ]
+  actual=$(cat "$BATS_TEST_TMPDIR/s/status")
+  [ "$actual" = 0 ]
 }
 
 @test "scrubbed capture of the success run matches the committed golden set" {
@@ -187,7 +194,11 @@ make_set() {
   run_lab "$GOLDEN" update "$BATS_TEST_TMPDIR/g" "$BATS_TEST_TMPDIR/x"
   [ "$status" -eq 0 ]
   # find lists dot files too, so a leftover ".stdout.new" would show up here.
-  names=$(find "$BATS_TEST_TMPDIR/g" -type f | sed "s,.*/,," | sort | tr '\n' ' ')
+  local names
+  names=$(
+    set -o pipefail
+    find "$BATS_TEST_TMPDIR/g" -type f | sed 's,.*/,,' | sort | tr '\n' ' '
+  )
   [ "$names" = "status stderr stdout " ]
   run_lab "$GOLDEN" check "$BATS_TEST_TMPDIR/g" "$BATS_TEST_TMPDIR/x"
   [ "$status" -eq 0 ]
@@ -207,7 +218,8 @@ make_set() {
   run_lab "$GOLDEN" update "$BATS_TEST_TMPDIR/g" "$BATS_TEST_TMPDIR/x"
   [ "$status" -eq 2 ]
   [ "$output" = "golden: refusing to update golden files when CI is set" ]
-  [ "$(cat "$BATS_TEST_TMPDIR/g/stdout")" = old ]
+  actual=$(cat "$BATS_TEST_TMPDIR/g/stdout")
+  [ "$actual" = old ]
 }
 
 @test "unknown subcommands and missing arguments are usage errors" {

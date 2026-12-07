@@ -64,7 +64,7 @@ Part of [The Unix Process Model](README.md) in [Shell and Unix Engineering](../R
 The kernel organizes processes into process groups identified by a PGID inside a session identified by a SID, routing terminal input and keyboard signals exclusively to the foreground process group.
 Shells and parent supervisors must execute `setpgid()` concurrently in both the parent and the child immediately after `fork()` to eradicate the scheduling race prior to `execve()`.
 An orphaned process group requires that no member has a parent in a different group of the same session, so a group made with `setpgid()` in a container whose init (PID 1) is in the same session stays unorphaned after its parent exits; only a `setsid()` in the exiting parent puts the reaper in another session.
-Without a controlling terminal, `set -m` is turned off with a warning by dash and BusyBox ash, aborts zsh, fails with status 1 in yash, and is unknown to posh, while bash, mksh, and ksh93 enable it; with a pseudo-terminal as controlling terminal every shell except posh enables it, and ksh93u+ 2012 alone keeps a script's synchronous pipelines in the shell's PGID.
+Without a controlling terminal, `set -m` is turned off with a warning by dash 0.5.12 and BusyBox ash, aborts zsh, fails with status 1 in yash, and is unknown to posh, while bash, mksh, ksh93, and dash 0.5.13.6 enable it; with a pseudo-terminal as controlling terminal every shell except posh enables it, and ksh93u+ 2012 alone keeps a script's synchronous pipelines in the shell's PGID.
 Never implement raw session, process group, and terminal multiplexing logic in application microservices; delegate daemonization, socket activation, and cgroup-based process isolation to modern supervisors like systemd.
 
 ## Mental model
@@ -342,6 +342,8 @@ When a script explicitly executes `set -m` inside an environment lacking a contr
 - `posh` (0.14.1) does not support job control options (`-m` and `+m`), printing `set: -m: unknown option` and exiting immediately because an error in a special built-in utility such as `set` makes a non-interactive shell exit (POSIX.1-2024 XCU 2.8.1).
 - `bash` (3.2 through 5.3) and `mksh` tolerate the absent controlling terminal, setting internal job control flags and successfully isolating pipelines and background jobs into distinct process groups.
 - `ksh93` (both legacy ksh93u+ 2012 and ksh93u+m 1.0.10) enables monitor mode without a controlling terminal; in ksh93u+m 1.0.10, synchronous pipelines receive their own PGID (`sh_pgid != pipe_pgid`), whereas in legacy ksh93u+ 2012, synchronous pipelines remain in the parent shell's process group (`sh_pgid == pipe_pgid`), with or without a terminal.
+- Homebrew dash 0.5.13.6 enables monitor mode without a controlling terminal.
+  The lab measures distinct process groups for the pipeline and background job and default SIGINT and SIGQUIT dispositions for the background job.
 - With a pseudo-terminal as controlling terminal (the lab's `pgrp_probe pty` runner), dash, BusyBox ash, zsh, `zsh --emulate sh`, and yash enable job control as well: every shell except posh then gives the pipeline and the background job their own process groups (ksh93u+ 2012 aside for the pipeline) and leaves `SIGINT` and `SIGQUIT` at `SIG_DFL` in the background job (lab tests 9 and 10).
 
 ## Numbers and limits
@@ -403,7 +405,7 @@ The `SIGTERM` column is not tested by this lab; it comes from the vault's shell 
 Key implementation nuances:
 - In ksh93u+ 2012, non-interactive monitor mode (`set -m`) only creates distinct process groups for asynchronous jobs (`&`); synchronous pipelines remain inside the parent shell's process group, with or without a controlling terminal (tests 2 and 9).
 - In ksh93u+m 1.0.10, synchronous pipelines also receive a distinct process group (`sh_pgid != pipe_pgid`); its `NEWS` records that script job control was repaired on 2021-02-11 (background jobs get their own process group) and that `-m` on the command line stopped being ignored on 2020-09-17, but no entry names synchronous pipelines, so the exact change is not pinned down.
-- When running in an environment without a controlling terminal, executing `set -m` prints `can't access tty; job control turned off` in dash and BusyBox ash, aborts zsh with `can't change option: -m`, makes `set` return 1 with `disabling job control` in yash, and fails with `unknown option` in posh.
+- When running in an environment without a controlling terminal, executing `set -m` prints `can't access tty; job control turned off` in dash 0.5.12 and BusyBox ash, aborts zsh with `can't change option: -m`, makes `set` return 1 with `disabling job control` in yash, and fails with `unknown option` in posh.
 - In mksh R59c (2020/10/31, Alpine) and in posh 0.14.1, a simple command run asynchronously under `set +m` (`probe traps &`, which the shell execs directly) gets `SIGINT` and `SIGQUIT` at their default dispositions (`sigint=DFL sigquit=DFL`, test 3), while a two-command subshell (`(cmd; :) &`) ignores both (`SigIgn` 0x6 in `/proc/self/status`, checked by hand).
 Debian's mksh (59c-41, version string R59 2025/04/26) is R59c plus MirBSD CVS changes; its 59c-12 entry (2021-10) drops the "duplicate, reversed, SIGINT/SIGQUIT handler munging on exec" (Debian bug #992885), which matches this behavior, and it ignores both (`sigint=IGN sigquit=IGN`); Debian still packages upstream version 59c, so no newer upstream release had shipped by 2025-04 (the 59c-41 changelog date).
 - In native zsh and `zsh --emulate sh`, background asynchronous jobs do not automatically redirect standard input to `/dev/null`.
@@ -544,8 +546,8 @@ setup() {
 
 @test "under set -m background jobs receive distinct process group" {
   run_lab "${SCRIPT}" pgid-monitored
-  case $(lab_shell_family) in
-    bash | mksh)
+  case $(monitor_family) in
+    bash | mksh | upstream-new)
       [ "${status}" -eq 0 ]
       sh_pgid=$(printf '%s\n' "${output}" | sed -n 's/.*shell_pgid=\([0-9]*\).*/\1/p')
       pipe_pgid=$(printf '%s\n' "${output}" | sed -n 's/.*pipe_pgid=\([0-9]*\).*/\1/p')
@@ -572,7 +574,7 @@ setup() {
           ;;
       esac
       ;;
-    dash | busybox)
+    upstream-old | debian-patch | busybox)
       [ "${status}" -eq 0 ]
       case "${output}" in
         *"can't access tty; job control turned off"*) ;;
@@ -691,7 +693,7 @@ ok 10 with a controlling terminal set -m leaves SIGINT and SIGQUIT at default in
 
 > [!warning] Headless CI and Daemon Failure on `set -m`
 > **Trigger:** Shell scripts or CI jobs invoking `set -m` (or `set -o monitor`) inside environments without a controlling terminal (such as cron jobs, systemd units, Docker containers, or headless bats test suites).
-> **Symptom:** In zsh and yash, the shell aborts immediately with a non-zero exit status (`can't change option: -m` or `disabling job control`); in posh, it fails with `unknown option`; in dash and BusyBox ash, it prints a diagnostic message to stderr (`can't access tty; job control turned off`) and leaves job control disabled, causing background jobs to share the script's PGID unexpectedly.
+> **Symptom:** In zsh and yash, the shell aborts immediately with a non-zero exit status (`can't change option: -m` or `disabling job control`); in posh, it fails with `unknown option`; in dash 0.5.12 and BusyBox ash, it prints a diagnostic message to stderr (`can't access tty; job control turned off`) and leaves job control disabled, causing background jobs to share the script's PGID unexpectedly.
 > **Fix:** Never assume `set -m` succeeds without a controlling terminal; guard `set -m` or allocate a pseudo-terminal (pty) if process group isolation is required under dash, zsh, or ash.
 
 > [!warning] The Orphaned Process Group SIGHUP Wave

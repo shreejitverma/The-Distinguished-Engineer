@@ -136,7 +136,7 @@ Ties break by `--tiebreak` (default `length`).
 
 `ParseOptions` in `src/options.go` applies, in order: the file named by `FZF_DEFAULT_OPTS_FILE`, then the string in `FZF_DEFAULT_OPTS`, then the command line, so later sources override earlier ones.
 Both defaults go through `go-shellwords` with `ParseComment` enabled (`parseShellWords`), which is why quoting rules matter and why `# comment` text in the variable is ignored (measured here).
-A parse failure returns `$FZF_DEFAULT_OPTS: invalid command line string` and exit status 2; this is not limited to interactive use, so an unterminated quote in your profile breaks every fzf call, including the widgets (the lab asserts status 2 and the message).
+A parse failure returns `$FZF_DEFAULT_OPTS: invalid command line string` and exit status 2 from 0.47.0; earlier releases discarded the parse error (`words, _ := shellwords.Parse(...)` in 0.44.1 `src/options.go`), so a broken value was dropped without a word and only the command line counted, which the lab asserts on Ubuntu 24.04's 0.44.1; this is not limited to interactive use, so an unterminated quote in your profile breaks every fzf call, including the widgets (the lab asserts status 2 and the message).
 
 ### Child processes and quoting
 
@@ -148,7 +148,7 @@ Preview, `execute`, `reload`, `transform`, and the reader's `FZF_DEFAULT_COMMAND
 
 ### The shell integration
 
-Since 0.48.0 the scripts are embedded in the binary; the `CHANGELOG.md` entry says users are "less likely to have problems caused by using incompatible scripts and binaries".
+Since 0.48.0 the scripts are embedded in the binary (before it there is no `--bash`: Debian and Ubuntu ship the same widgets as `/usr/share/doc/fzf/examples/key-bindings.bash`, which the lab's harness reads through `dpkg-query -L fzf` when `--bash` fails, as on Ubuntu 24.04's 0.44.1, where the widgets exist but `__fzf_defaults` does not); the `CHANGELOG.md` entry says users are "less likely to have problems caused by using incompatible scripts and binaries".
 So `fzf --bash` prints about 29 KB and `fzf --zsh` about 24 KB (measured here, 0.74.4).
 It combines `key-bindings` and `completion` in one stream.
 The bash script is wrapped in `if [[ $- =~ i ]]; then ... fi`, which is why sourcing it from a non-interactive shell defines nothing.
@@ -258,22 +258,27 @@ Simplified excerpt of `fzf-probe.sh` (the full file is in the lab):
 unset FZF_DEFAULT_OPTS FZF_DEFAULT_OPTS_FILE FZF_DEFAULT_COMMAND
 
 show() {
-  joined=$(paste -s -d, -)
+  joined=$(printf '%s\n' "$2" | paste -s -d, -)
   printf '%s=%s\n' "$1" "${joined}"
 }
 
-printf 'fuzzy-blurry-finder\nfuzzyfinder\n' | fzf -f ff | show rank_ff
-printf 'foo-bar\nfoobar\n' | fzf -f foob | show rank_foob
-printf 'a\nb\0c\0' | fzf --read0 --print0 --no-sort -f '' | tr '\0\n' '|/' | show read0
-printf 'one\ntwo\n' | FZF_DEFAULT_OPTS="--filter='o n'" fzf | show env_quoted
+r=$(printf 'fuzzy-blurry-finder\nfuzzyfinder\n' | fzf -f ff)
+show rank_ff "${r}"
+r=$(printf 'a\nb\0c\0' | { fzf --read0 --print0 --no-sort -f '' || true; } | tr '\0\n' '|/')
+show read0 "${r}"
+r=$(printf 'one\ntwo\n' | FZF_DEFAULT_OPTS="--filter='o n'" fzf)
+show env_quoted "${r}"
 bad=$(printf 'one\n' | FZF_DEFAULT_OPTS='--filter="o n' fzf 2>&1)
 printf 'env_unterminated_status=%s\n' "$?"
+dropped=$(printf 'one\n' | FZF_DEFAULT_OPTS='--filter="o n' fzf -f one 2>&1)
+printf 'env_unterminated_cli_status=%s\n' "$?"
 ```
 
 Simplified excerpt of the harness core:
 
 ```sh
-env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE "$real_fzf" --bash >"$work/fzf.bash"
+env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE "$real_fzf" --bash >"$work/fzf.bash" 2>/dev/null ||
+  cat "$(packaged_script)" >"$work/fzf.bash" # fzf before 0.48: the package's key-bindings.bash
 printf 'ls -l\necho hi\nls -l\nprintf a\n' >"$work/hist"
 # the stand-in fzf saves its stdin and prints the first NUL-separated record
 PATH=$search_path STUB_DIR=$work HISTFILE=$work/hist FZF_DEFAULT_OPTS='--cycle' FZF_TMUX_HEIGHT=30% \
@@ -281,7 +286,7 @@ PATH=$search_path STUB_DIR=$work HISTFILE=$work/hist FZF_DEFAULT_OPTS='--cycle' 
   >"$work/out" 2>/dev/null </dev/null
 ```
 
-Captured output of `fzf-probe.sh` (fzf 0.74.4, macOS arm64, 2026-11-28):
+Captured output of `fzf-probe.sh` (fzf 0.74.4, macOS arm64, 2026-12-06):
 
 ```text
 rank_ff=fuzzyfinder,fuzzy-blurry-finder
@@ -300,14 +305,20 @@ smart_upper_status=1
 nth_hit=bob 25
 nth_miss_status=1
 accept_nth=2
+accept_nth_status=0
 read0=a/b|c|
 env_quoted=one
 env_overridden=one
 env_unterminated_status=2
 env_unterminated_message=$FZF_DEFAULT_OPTS: invalid command line string
+env_unterminated_cli_status=2
+env_unterminated_cli_output=$FZF_DEFAULT_OPTS: invalid command line string
 select1=abc
 exit0_status=1
 ```
+
+`accept_nth=2` needs fzf 0.68.0 or later, and before 0.60.0 `--accept-nth` is an unknown option, so the probe records `accept_nth=` and `accept_nth_status=2` there (Ubuntu 24.04's fzf 0.44.1, CI-host replica).
+Releases from 0.60.0, which added `--accept-nth`, up to 0.67.x ignore it in filter mode and print the whole line, so the same probe prints `accept_nth=b:2` in the matrix images (fzf 0.62.0 on Alpine, 0.60 on Debian); the changelog lists "Fixed `--accept-nth` being ignored in filter mode (#4636)" under 0.68.0, and the lab asserts each side of that boundary.
 
 Captured output of the harness, in its four modes (same build):
 
@@ -327,7 +338,9 @@ In the records, `|` ends a record (the NUL), `>` stands for a tab, and `/` for a
 The history file lists `ls -l` twice, so a correct list has it once, as `3>ls -l`.
 The `history-perl` row is the bug described under Pitfalls: this build keeps the oldest entry's newline and tab, so `ls -l` appears a second time, as `1>ls -l/>`, and is not removed as a duplicate.
 The `awk` path of the same script does not have the bug, which is how the lab proves the perl path, and not the data, is at fault.
+The trailing `>` comes from this build's `s/\n/\n\t/gm`, which indents the continuation lines of multi-line entries; Ubuntu 24.04's fzf 0.44.1 key-bindings script has the same stray record without that substitution, so there it reads `1>ls -l/` (CI-host replica, 2026-12), and the lab picks the expected record by which program the script carries.
 The lab passed (15 of 15) under bash 5.3, dash, native zsh, `zsh --emulate sh`, macOS `/bin/sh` (bash 3.2.57 in POSIX mode), and ksh93u+ 2012 on this host.
+It also passes on the Ubuntu 24.04 CI host (fzf 0.44.1, no `--bash`, the packaged script; CI-host replica, 2026-12-06), and it passed under every shell of the Alpine 3.22 (fzf 0.62.0) and Debian 13 (fzf 0.60) matrix images on 2026-12-05, after one harness fix: Alpine's mksh R59 2020 has `cat` built in, so `command -v cat` printed the bare word `cat` and the tool link for the awk-only `PATH` dangled; the harness now searches `PATH` for a file instead.
 
 ## Pitfalls
 

@@ -114,6 +114,7 @@ C and POSIX define stdout as fully buffered when it is not an interactive device
 The Linux manual says the same in different words: unbuffered streams appear "as soon as written", block-buffered streams save up characters and write them as a block, and line-buffered streams flush at a newline or when input is read from a terminal (setbuf(3)).
 glibc allocates the buffer lazily, marks it line buffered only if the descriptor is a character device that is a terminal, and otherwise sizes it as `BUFSIZ` reduced to `st_blksize` when that is smaller (glibc release/2.40 `libio/filedoalloc.c`, `_IO_file_doallocate`).
 musl's first write to stdout clears line buffering when `ioctl(TIOCGWINSZ)` fails, which is its terminal test (musl `src/stdio/__stdout_write.c`, `__stdout_write`).
+Because musl's stdout starts line buffered, that first write already carries the first complete line, so on Alpine the first stdout line still appears in program order and only the later ones are held back (lab `bufprobe order` and `bufprobe crash`, measured in the Alpine 3.22 matrix image, 2026-12).
 Python's `-u` and `PYTHONUNBUFFERED` make stdout and stderr unbuffered, so interpreters need an explicit switch (Python command line reference).
 
 Three consequences matter to an agent.
@@ -237,6 +238,7 @@ Rows marked "measured here" were run on the macOS host; rows marked "matrix imag
 | BusyBox ash 1.37.0 | yes | 137 (128 plus N) | false | matrix images (Debian and Alpine) |
 
 The lab's scripts are POSIX `sh` and use only `getopts`, `[ -t ]`, `printf` with octal escapes and `$(( ))`.
+They also avoid parameter names that native zsh reserves: `agent-wrap.sh` keeps the command's status in `rc`, because zsh makes `status` a read-only alias of `?` and the assignment `status=$?` aborts the script there (shell matrix, zsh 5.9, 2026-12).
 The one shell-dependent assertion is the `pipefail` test, which feature-detects with `set -o pipefail` and asserts the masked status where it is unsupported.
 
 | Utility behavior | GNU | BSD and macOS | BusyBox | uutils | Source |
@@ -258,12 +260,12 @@ The first excerpt is a simplified excerpt of `agent-wrap.sh`: option parsing and
 
 ```sh
 "$@" >"$out" 2>&1 </dev/null
-status=$?
+rc=$? # not "status": zsh makes status a read-only alias of ?
 
 total=$(awk 'END { print NR }' "$out")
 bytes=$(wc -c <"$out")
 bytes=$((bytes + 0))
-printf 'exit: %d\n' "$status"
+printf 'exit: %d\n' "$rc"
 if [ "$total" -le $((begin + end)) ]; then
   cat "$out"
 else
@@ -271,7 +273,7 @@ else
   printf '... %d lines omitted (%d bytes total); full output: %s\n' "$((total - begin - end))" "$bytes" "$out"
   tail -n "$end" "$out"
 fi
-exit "$status"
+exit "$rc"
 ```
 
 Run on `emit.sh 100 3`, a command that prints 100 lines, warns on stderr, and fails with status 3, with a three-line head and tail (output captured here, `sh` = bash 3.2.57, with the scratch directory shortened):
@@ -327,7 +329,8 @@ taskq: help: run `taskq list` to see the ids
 
 The buffering probe shows why merged streams need care.
 `bufprobe order default 2>&1 | cat` printed `ERR 1`, `ERR 2`, `ERR 3`, `OUT 1`, `OUT 2`, `OUT 3`, and the `line` and `none` modes printed the program order `OUT 1`, `ERR 1`, `OUT 2`, and so on.
-`bufprobe crash default` printed nothing and `bufprobe crash line` printed `before crash`.
+`bufprobe crash default`, which prints `started` and `before crash` and then sends itself `SIGKILL`, printed nothing, and `bufprobe crash line` printed both lines.
+With musl (Alpine 3.22 matrix image) `order default` printed `OUT 1` first and then `ERR 1`, `ERR 2`, `ERR 3`, `OUT 2`, `OUT 3`, and `crash default` printed `started` only, so the lab branches on `bufprobe libc`, the C library the probe was compiled against.
 The full bats run (macOS 27.3 arm64, bats 1.14.0, `sh` = bash 3.2.57) passed 27 of 28 tests on its first run; the failing test exposed a real defect in `taskq.sh` (it cut echoed values to 60 bytes, which truncated the file path in its own error message), the bound was raised to 200 and the changed tests were rerun and passed.
 
 ## Pitfalls

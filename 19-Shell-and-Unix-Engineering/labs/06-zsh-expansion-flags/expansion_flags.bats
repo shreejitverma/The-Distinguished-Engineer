@@ -26,8 +26,24 @@ setup() {
   esac
 }
 
-@test "badflag.sh: a bad flag inside eval fails the eval in zsh, bash, ksh93 and aborts the script elsewhere" {
+@test "badflag.sh: a bad flag inside eval may abort the script depending on shell and mode" {
+  aborts_bash=no
+  if [ "$FAMILY" = bash ]; then
+    run_lab_c 'if [ -o posix ]; then echo posix; else echo default; fi'
+    [ "$status" -eq 0 ]
+    version=$(lab_shell_version)
+    case $output:$version in
+      posix:4.[4-9]* | posix:5.*) aborts_bash=yes ;;
+      *) ;;
+    esac
+  fi
+
   run_lab "$LAB_DIR/badflag.sh"
+  if [ "$aborts_bash" = yes ]; then
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    return
+  fi
   case $FAMILY in
     zsh | zsh-sh | bash)
       [ "$status" -eq 0 ]

@@ -15,6 +15,7 @@ from fastapi.exceptions import FastAPIDeprecationWarning
 from fastapi.responses import JSONResponse, ORJSONResponse  # pyright: ignore[reportDeprecated]
 from fastapi.routing import APIRouter
 
+from api_labs.f11_fastapi_internals_and_patterns import custom_response_classes_bench as bench
 from api_labs.f11_fastapi_internals_and_patterns.custom_response_classes import (
     BenchmarkItemMsgSpec,
     BenchmarkItemPydantic,
@@ -351,3 +352,35 @@ def test_caller_supplied_content_length_suppresses_computed_header() -> None:
     overridden = MsgSpecResponse({"a": 1}, headers={"content-length": "999"})
     assert overridden.headers["content-length"] == "999"
     assert len(overridden.body) != 999
+
+
+@pytest.mark.unit
+def test_benchmark_reports_every_encoder_and_http_route(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(bench, "ITEMS", 4)
+    monkeypatch.setattr(bench, "REPEAT", 3)
+    monkeypatch.setattr(bench, "HTTP_REQUESTS", 3)
+
+    with warnings.catch_warnings():
+        bench.main()
+
+    report = capsys.readouterr().out
+    assert "encoders, 4 items, median of 3 calls" in report
+    assert "median of 3 requests after one warm-up request" in report
+    assert "sys.getsizeof containers" in report
+    assert "distinct objects in dump_python(mode=json) tree:" in report
+    for label in (
+        "msgspec.json.encode(structs)",
+        "TypeAdapter.dump_json(models)",
+        "orjson.dumps(dicts)",
+        "dump_python(mode=json)+orjson",
+        "json.dumps(dicts) default seps",
+        "json.dumps(dicts) compact",
+        "/msgspec-direct",
+        "/pydantic-direct-dump",
+        "/default-dump-json",
+        "/orjson-with-model",
+        "/stdlib-json-dicts",
+    ):
+        assert report.count(label) == 1

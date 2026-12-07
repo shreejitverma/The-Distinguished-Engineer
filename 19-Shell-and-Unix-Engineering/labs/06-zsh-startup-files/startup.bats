@@ -40,6 +40,22 @@ no_zsh_files() {
   esac
 }
 
+# yash_fallback_read: succeed if got lists what interactive yash read through its fallback rc.
+# With no ~/.yashrc, interactive yash loads initialization/default from YASH_LOADPATH, which loads
+# initialization/sample; upstream's sample reads no startup file, but Alpine's 2.58.1 package adds
+# `. ~/.profile` to it (measured in the shell matrix), so the expected log follows the installed file.
+yash_fallback_read() {
+  local loadpath
+  lab_shell_words
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+  loadpath=$("${LAB_SHELL_WORDS[@]}" -c 'printf "%s" "${YASH_LOADPATH-}"' 2>/dev/null) || loadpath=
+  if grep -qs '^[[:space:]]*\. ~/\.profile' "$loadpath/initialization/sample"; then
+    [ "$got" = profile ]
+  else
+    [ -z "$got" ]
+  fi
+}
+
 # zshbin: the path of a zsh binary, found on PATH (a missing zsh fails the test).
 zshbin() {
   command -v zsh
@@ -61,7 +77,8 @@ zshbin() {
     zsh) [ "$got" = "zshenv zshrc" ] ;;
     bash) [ "$got" = bashrc ] ;;
     zsh-sh | bash-posix | dash | busybox | mksh | ksh93) [ "$got" = envfile ] ;;
-    yash | posh) [ -z "$got" ] ;;
+    yash) yash_fallback_read ;;
+    posh) [ -z "$got" ] ;;
     *) false ;;
   esac
 }
@@ -84,7 +101,7 @@ zshbin() {
     zsh-sh) [ "$got" = "profile envfile zlogout" ] ;;
     bash) [ "$got" = bash_profile ] ;;
     bash-posix | dash | busybox | mksh | ksh93) [ "$got" = "profile envfile" ] ;;
-    yash) [ -z "$got" ] ;;
+    yash) yash_fallback_read ;;
     posh) [ "$got" = profile ] ;;
     *) false ;;
   esac
@@ -116,7 +133,9 @@ zshbin() {
   case $family in
     zsh | zsh-sh)
       # Apple's /bin/zsh 5.9 (measured 2026-11-28) reads no .zlogout here; upstream 5.9 source and builds do.
-      if [ "$(uname -s)" = Darwin ] && [ "$(command -v "${LAB_SHELL%% *}")" = /bin/zsh ]; then
+      system=$(uname -s)
+      interpreter=$(command -v "${LAB_SHELL%% *}")
+      if [ "$system" = Darwin ] && [ "$interpreter" = /bin/zsh ]; then
         [ -z "$got" ]
       else
         [ "$got" = zlogout ]
@@ -198,24 +217,26 @@ zshbin() {
 }
 
 @test "ENV is parameter-expanded, not tilde-expanded, before it is read" {
-  ENV='$HOME/envfile'
+  ENV=\$HOME/envfile
   trace -i -c :
   case $family in
     zsh) [ "$got" = "zshenv zshrc" ] ;;
     bash) [ "$got" = bashrc ] ;;
     zsh-sh | bash-posix | dash | busybox | ksh93) [ "$got" = envfile ] ;;
-    yash | posh) [ -z "$got" ] ;;
+    yash) yash_fallback_read ;;
+    posh) [ -z "$got" ] ;;
     mksh) no_zsh_files ;;
     *) false ;;
   esac
-  ENV='~/envfile'
+  ENV=\~/envfile
   trace -i -c :
   case $family in
     zsh-sh | dash | busybox) [ -z "$got" ] ;;
     bash-posix) [ -z "$got" ] || [ "$got" = envfile ] ;; # bash 3.2 as sh expands the tilde, measured
     zsh) [ "$got" = "zshenv zshrc" ] ;;
     bash) [ "$got" = bashrc ] ;;
-    yash | posh) [ -z "$got" ] ;;
+    yash) yash_fallback_read ;;
+    posh) [ -z "$got" ] ;;
     ksh93 | mksh) no_zsh_files ;;
     *) false ;;
   esac
@@ -224,29 +245,33 @@ zshbin() {
 @test "a leading dash in argv[0] makes zsh a login shell, and only zsh honors ARGV0" {
   inner="$BATS_TEST_TMPDIR/inner"
   : >"$inner"
-  run_lab_c 'LOG=$1 ARGV0=-zsh "$0" -c :' "$(zshbin)" "$inner"
-  got=$(tr '\n' ' ' <"$inner")
-  got=${got% }
+  interpreter=$(zshbin)
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
+  run_lab_c 'LOG=$1 ARGV0=-zsh "$0" -c :' "$interpreter" "$inner"
+  startup_log=$(tr '\n' ' ' <"$inner")
+  startup_log=${startup_log% }
   case $family in
-    zsh | zsh-sh) [ "$got" = "zshenv zprofile zlogin" ] ;;
-    bash | bash-posix | dash | busybox | mksh | ksh93 | yash | posh) [ "$got" = zshenv ] ;;
+    zsh | zsh-sh) [ "$startup_log" = "zshenv zprofile zlogin" ] ;;
+    bash | bash-posix | dash | busybox | mksh | ksh93 | yash | posh) [ "$startup_log" = zshenv ] ;;
     *) false ;;
   esac
 }
 
 @test "zsh invoked as sh, ksh, or bash reads .profile, invoked as zsh reads the zsh files" {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
+  interpreter=$(zshbin)
   for name in sh ksh bash zsh; do
-    ln -s "$(zshbin)" "$BATS_TEST_TMPDIR/bin/$name"
+    ln -s "$interpreter" "$BATS_TEST_TMPDIR/bin/$name"
     inner="$BATS_TEST_TMPDIR/inner-$name"
     : >"$inner"
+    # shellcheck disable=SC2016 # expand the variables in the shell under test
     run_lab_c 'LOG=$2 "$1" -l -c :' x "$BATS_TEST_TMPDIR/bin/$name" "$inner"
     [ "$status" -eq 0 ]
-    got=$(tr '\n' ' ' <"$inner")
-    got=${got% }
+    startup_log=$(tr '\n' ' ' <"$inner")
+    startup_log=${startup_log% }
     case $name in
-      sh | ksh | bash) [ "$got" = profile ] ;;
-      zsh) [ "$got" = "zshenv zprofile zlogin" ] ;;
+      sh | ksh | bash) [ "$startup_log" = profile ] ;;
+      zsh) [ "$startup_log" = "zshenv zprofile zlogin" ] ;;
       *) false ;;
     esac
   done
@@ -273,6 +298,7 @@ zshbin() {
   esac
   # shellcheck disable=SC2016 # $LOG is expanded by the shell that reads the file
   printf 'printf "%%s\\n" OLD >>"$LOG"\n' >"$file"
+  # shellcheck disable=SC2016 # expand the variables in the shell under test
   run_lab_c 'zcompile "$1"' x "$file"
   [ "$status" -eq 0 ]
   [ -f "$file.zwc" ]
@@ -317,9 +343,17 @@ zshbin() {
         *) true ;;
       esac
       ;;
-    bash | bash-posix | dash | busybox | mksh | ksh93 | yash | posh)
-      run_lab -o sourcetrace -c :
+    bash | bash-posix | dash | mksh | ksh93 | yash | posh)
+      run_lab -o sourcetrace -c 'echo ran'
       [ "$status" -ne 0 ]
+      [[ $output != *ran* ]]
+      ;;
+    # BusyBox ash 1.37 rejects the option and never runs the command, but exits 0 (measured in both images).
+    busybox)
+      run_lab -o sourcetrace -c 'echo ran'
+      [ "$status" -eq 0 ]
+      [[ $output == *"illegal option -o sourcetrace"* ]]
+      [[ $output != *ran* ]]
       ;;
     *) false ;;
   esac

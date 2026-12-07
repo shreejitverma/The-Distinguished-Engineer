@@ -33,9 +33,15 @@ die() {
 }
 
 # cg_norm WORDS...: the words sorted, unique and space separated, with no trailing space.
+# Each stage runs on its own so its status is not masked; sort -u leaves at most one empty
+# line, always first, so trimming one space at each end removes it and the trailing separator.
 cg_norm() {
   # shellcheck disable=SC2020 # both blank and tab map to newline on purpose
-  printf '%s\n' "$*" | tr -s ' \t' '\n\n' | sed '/^$/d' | sort -u | tr '\n' ' ' | sed 's/ $//'
+  cn_text=$(printf '%s\n' "$*" | tr -s ' \t' '\n\n')
+  cn_text=$(printf '%s\n' "$cn_text" | sort -u)
+  cn_text=$(printf '%s\n' "$cn_text" | tr '\n' ' ')
+  cn_text=${cn_text# }
+  printf '%s\n' "${cn_text% }"
 }
 
 # cg_words FILE: the normalized words of a file, empty when the file does not exist.
@@ -209,6 +215,11 @@ mode_pid_parse() {
     0*) pp_base=8 ;;
     *) ;;
   esac
+  # Accumulate negatively so INT_MIN fits even in mksh's signed 32-bit arithmetic.
+  pp_limit=-2147483647
+  [ "$pp_neg" = yes ] && pp_limit=-2147483648
+  pp_cutoff=$((pp_limit / pp_base))
+  pp_last=$((-(pp_limit % pp_base)))
   pp_n=0
   pp_digits=0
   pp_big=no
@@ -228,8 +239,11 @@ mode_pid_parse() {
     [ "$pp_d" -lt "$pp_base" ] || break
     pp_digits=$((pp_digits + 1))
     if [ "$pp_big" = no ]; then
-      pp_n=$((pp_n * pp_base + pp_d))
-      [ "$pp_n" -le 4294967296 ] || pp_big=yes
+      if [ "$pp_n" -lt "$pp_cutoff" ] || { [ "$pp_n" -eq "$pp_cutoff" ] && [ "$pp_d" -gt "$pp_last" ]; }; then
+        pp_big=yes
+      else
+        pp_n=$((pp_n * pp_base - pp_d))
+      fi
     fi
     pp_s=$pp_rest
   done
@@ -237,9 +251,7 @@ mode_pid_parse() {
     printf 'EINVAL\n'
     return 0
   fi
-  pp_limit=2147483647
-  [ "$pp_neg" = yes ] && pp_limit=2147483648
-  if [ "$pp_big" = yes ] || [ "$pp_n" -gt "$pp_limit" ]; then
+  if [ "$pp_big" = yes ]; then
     printf 'ERANGE\n'
     return 0
   fi
@@ -248,7 +260,7 @@ mode_pid_parse() {
     printf 'EINVAL\n'
     return 0
   fi
-  printf 'pid=%s\n' "$pp_n"
+  printf 'pid=%s\n' "$((-pp_n))"
 }
 
 mode_bandwidth() {
@@ -269,20 +281,15 @@ mode_bandwidth() {
     *) [ "${#bw_quota}" -le 15 ] || die "too many digits: $bw_quota" ;;
   esac
   # kernel/sched/core.c tg_set_bandwidth: min 1 ms, period max 1 s, quota and burst below MAX_BW (2^44 - 1 usec)
-  bw_maxrt=17592186044415
-  if [ "$bw_quota" != max ] && [ "$bw_quota" -lt 1000 ]; then
-    printf 'EINVAL quota-below-1ms\n'
-  elif [ "$bw_period" -lt 1000 ]; then
-    printf 'EINVAL period-below-1ms\n'
-  elif [ "$bw_period" -gt 1000000 ]; then
-    printf 'EINVAL period-above-1s\n'
-  elif [ "$bw_quota" != max ] && [ "$bw_quota" -gt "$bw_maxrt" ]; then
-    printf 'EINVAL quota-above-max-bw\n'
-  elif [ "$bw_quota" != max ] && [ "$bw_burst" -gt "$bw_quota" ]; then
-    printf 'EINVAL burst-above-quota\n'
-  else
-    printf 'ok\n'
-  fi
+  # The validated 15-digit inputs fit exactly in awk's numeric representation.
+  awk -v quota="$bw_quota" -v period="$bw_period" -v burst="$bw_burst" 'BEGIN {
+    if (quota != "max" && quota + 0 < 1000) print "EINVAL quota-below-1ms"
+    else if (period + 0 < 1000) print "EINVAL period-below-1ms"
+    else if (period + 0 > 1000000) print "EINVAL period-above-1s"
+    else if (quota != "max" && quota + 0 > 17592186044415) print "EINVAL quota-above-max-bw"
+    else if (quota != "max" && burst + 0 > quota + 0) print "EINVAL burst-above-quota"
+    else print "ok"
+  }'
 }
 
 mode_reserved_name() {
@@ -304,7 +311,8 @@ mode_check_tree() {
   [ -d "$1" ] || die "not a directory: $1"
   ct_root=$(cg_trim "$1")
   ct_bad=0
-  ct_dirs=$(find "$1" -type d | sort)
+  ct_dirs=$(find "$1" -type d)
+  ct_dirs=$(printf '%s\n' "$ct_dirs" | sort)
   # the loop reads a here-document, not a pipe, so ct_bad survives it
   while IFS= read -r ct_dir; do
     [ "$ct_dir" = "$1" ] && continue

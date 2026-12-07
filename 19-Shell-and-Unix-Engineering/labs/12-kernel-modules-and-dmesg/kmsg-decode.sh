@@ -64,6 +64,12 @@ while IFS= read -r line; do
   show=1
   mark=
   [ "$flags" = c ] && mark=' (fragment)'
-  printf '%s.%s [%5d.%06d] %s%s\n' "$(facility_name "$facility")" "$(level_name "$level")" \
-    "$((usec / 1000000))" "$((usec % 1000000))" "$text" "$mark"
+  # Split usec into seconds and microseconds as a string: mksh arithmetic is 32-bit, so
+  # $((usec / 1000000)) wraps once a machine has been up for about 36 minutes.
+  while [ "${#usec}" -lt 7 ]; do usec=0$usec; done
+  sec=${usec%??????}
+  frac=${usec#"$sec"}
+  sec=${sec#"${sec%%[!0]*}"}
+  printf '%s.%s [%5s.%s] %s%s\n' "$(facility_name "$facility")" "$(level_name "$level")" \
+    "${sec:-0}" "$frac" "$text" "$mark"
 done

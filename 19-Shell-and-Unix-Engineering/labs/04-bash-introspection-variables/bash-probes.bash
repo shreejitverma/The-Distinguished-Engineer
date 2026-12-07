@@ -164,14 +164,22 @@ probe_command() {
   "$BASH" -c 'trap '\''echo "EXIT trap: $BASH_COMMAND"'\'' EXIT; true last'
 }
 
-# unset: dynamic variables ignore assignment until unset; the stack arrays refuse unset.
+# unset: dynamic variables ignore assignment until unset (bash 5.0+), BASHPID is readonly in
+# bash 4.0 to 4.4 (an assignment ends the shell with status 1), and the stack arrays refuse unset.
+# Each step runs in a subshell, so a step that is fatal in one version cannot hide the next.
 probe_unset() {
-  local before st
-  BASHPID=5
-  if [ "$BASHPID" = 5 ]; then before=stored; else before=ignored; fi
-  unset BASHPID
-  BASHPID=5
-  echo "BASHPID=5 before unset: $before; after unset: $BASHPID"
+  local out st
+  out=$( (BASHPID=5 && if [ "$BASHPID" = 5 ]; then echo stored; else echo ignored; fi) 2>/dev/null) || out="fatal, status $?"
+  echo "BASHPID=5: $out"
+  out=$( (
+    command unset BASHPID 2>/dev/null || {
+      echo "unset refused"
+      exit 0
+    }
+    BASHPID=5
+    echo "after unset: $BASHPID"
+  ) 2>/dev/null) || out="fatal, status $?"
+  echo "$out"
   st=0
   # In POSIX mode a failed special builtin exits the shell.
   (unset BASH_SOURCE) 2>/dev/null || st=$?

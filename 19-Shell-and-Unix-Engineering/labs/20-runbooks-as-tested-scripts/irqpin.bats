@@ -388,3 +388,13 @@ irq 41: 1,3 -> 0,2,5-7
 irqs=3
 RESULT mode=check drift=2 changed=0 status=drift" ]
 }
+
+@test "check reports a clean system when there are no numbered IRQs" {
+  mv "$RB_PROC/irq" "$RB_PROC/irq-fixture"
+  mkdir "$RB_PROC/irq"
+  run_lab "$IRQPIN" check
+  [ "$status" -eq 0 ]
+  [ "$output" = "isolated=2-3 housekeeping=0-1
+irqs=0
+RESULT mode=check drift=0 changed=0 status=clean" ]
+}

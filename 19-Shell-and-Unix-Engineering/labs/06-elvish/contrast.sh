@@ -44,6 +44,7 @@ probe_errexit() {
     false
     echo reached-in-if
   }
+  # shellcheck disable=SC2310 # the probe demonstrates that errexit is suppressed in an if condition
   if f; then :; fi
   echo after-if
   g() {

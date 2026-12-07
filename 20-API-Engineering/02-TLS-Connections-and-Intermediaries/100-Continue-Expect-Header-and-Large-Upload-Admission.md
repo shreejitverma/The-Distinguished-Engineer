@@ -241,6 +241,7 @@ import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+import anyio.to_thread
 import h11
 from hypercorn.app_wrappers import ASGIWrapper
 from hypercorn.asyncio.task_group import TaskGroup
@@ -270,6 +271,8 @@ Header = tuple[bytes, bytes]
 CONTINUE = 100
 CLOSE: Header = (b"connection", b"close")
 _SETTLE_ROUNDS = 50
+_THREAD_POLL_S = 0.001  # how often _settle re-checks a busy worker thread
+_SETTLE_LIMIT_S = 30.0  # a hang guard only: a settled exchange never comes near it
 
 
 @dataclass(frozen=True, slots=True)
@@ -558,8 +561,22 @@ class _RecordingTransport(asyncio.Transport):
 
 
 async def _settle() -> None:
-    for _ in range(_SETTLE_ROUNDS):
-        await asyncio.sleep(0)
+    """Run the loop until the exchange is quiescent: no ready callbacks and no busy worker thread.
+
+    Loop turns alone are not enough: FastAPI runs a sync `def` dependency through
+    `anyio.to_thread.run_sync`, and a worker thread takes as long as the OS lets it, so a fixed
+    number of `sleep(0)` rounds raced it (on a loaded Linux host the 401 had not been written yet).
+    A thread borrows a token from anyio's default limiter for its whole run, so the loop keeps
+    turning until no token is borrowed and a final full set of rounds has passed.
+    """
+    limiter = anyio.to_thread.current_default_thread_limiter()
+    async with asyncio.timeout(_SETTLE_LIMIT_S):
+        while True:
+            for _ in range(_SETTLE_ROUNDS):
+                await asyncio.sleep(0)
+            if limiter.borrowed_tokens == 0:
+                return
+            await asyncio.sleep(_THREAD_POLL_S)
 
 
 async def drive_uvicorn(

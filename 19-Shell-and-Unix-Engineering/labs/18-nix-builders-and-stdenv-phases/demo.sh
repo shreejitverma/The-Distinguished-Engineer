@@ -5,7 +5,7 @@
 set -eu
 here=${0%/*}
 out=${out:-$PWD/out}
-# shellcheck source=minigeneric.sh
+# shellcheck source=SCRIPTDIR/minigeneric.sh
 . "$here/minigeneric.sh"
 eval "${DEMO_PRELUDE-}"
 if [ "${DEMO_PRINT_PHASES-}" = 1 ]; then

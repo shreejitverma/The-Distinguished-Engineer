@@ -199,6 +199,7 @@ With the timestamp off and the builtin formatter, two runs are byte-identical, w
 ## Worked example
 
 The lab compiles one OpenAPI 3.1.2 document (`Currency`, `Money`, `LineItem`, `CardPayment`, `WirePayment`, a discriminated `Payment`, and `Order`) under several profiles, imports the source in-process, runs `mypy --strict`, and compares Pydantic's verdicts with `jsonschema 4.26.0`'s `Draft202012Validator`.
+`mypy` runs in a separate process because its entry point changes the interpreter's recursion limit and garbage-collection thresholds.
 See the [implementation](../labs/src/api_labs/f08_openapi_json_schema_and_contracts/schema_first_codegen.py) and the [test](../labs/tests/f08_openapi_json_schema_and_contracts/test_generating_pydantic_v2_models_from_openapi_with_datamodel_code_generator.py).
 
 The generator call pins every output-stability knob and toggles only the type-shaping ones:

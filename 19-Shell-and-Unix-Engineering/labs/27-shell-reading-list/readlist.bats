@@ -54,27 +54,29 @@ stems_list() {
 
 # awk_wrappers: write one single-word wrapper script per awk installed here and print its path.
 awk_wrappers() {
-  local n=0 a w
+  local n=0 a w awks
+  awks=$(lab_awks) || return
+  [ -n "$awks" ] || return 1
   while IFS= read -r a; do
     n=$((n + 1))
     w="$BATS_TEST_TMPDIR/awk-$n"
     printf '#!/bin/sh\nexec %s "$@"\n' "$a" >"$w"
     chmod +x "$w"
     printf '%s\n' "$w"
-  done < <(lab_awks)
+  done <<<"$awks"
 }
 
 # snapshot: run every mode once under the shell under test and collect status and output in SNAP.
 snapshot() {
   SNAP=""
   run_lab "$READLIST" lint "$BAD"
-  SNAP="$SNAP[$status]$output"
+  SNAP="${SNAP}[$status]$output"
   run_lab "$READLIST" order "$SMALL"
-  SNAP="$SNAP[$status]$output"
+  SNAP="${SNAP}[$status]$output"
   run_lab "$READLIST" hours "$SMALL"
-  SNAP="$SNAP[$status]$output"
+  SNAP="${SNAP}[$status]$output"
   run_lab "$READLIST" stems "$STEMS" "$VAULT"
-  SNAP="$SNAP[$status]$output"
+  SNAP="${SNAP}[$status]$output"
 }
 
 @test "the shipped reading list lints clean and the row count is independent of awk" {
@@ -228,22 +230,20 @@ snapshot() {
   baseline=$SNAP
   [ -n "$baseline" ]
   count=0
+  wrappers=$(awk_wrappers)
   while IFS= read -r wrapper; do
     count=$((count + 1))
-    export READLIST_AWK="$wrapper"
-    snapshot
+    READLIST_AWK="$wrapper" snapshot
     [ "$SNAP" = "$baseline" ]
-  done < <(awk_wrappers)
-  unset READLIST_AWK
+  done <<<"$wrappers"
   [ "$count" -ge 1 ]
 }
 
 @test "a missing awk is a failure, never an empty success" {
-  export READLIST_AWK="$BATS_TEST_TMPDIR/no-such-awk"
-  run_lab "$READLIST" lint "$LIST"
+  READLIST_AWK="$BATS_TEST_TMPDIR/no-such-awk" run_lab "$READLIST" lint "$LIST"
   [ "$status" -ne 0 ]
   [[ $output != *"ok:"* ]]
-  run_lab "$READLIST" hours "$LIST"
+  READLIST_AWK="$BATS_TEST_TMPDIR/no-such-awk" run_lab "$READLIST" hours "$LIST"
   [ "$status" -ne 0 ]
   [[ $output != *"total:"* ]]
 }
@@ -261,10 +261,11 @@ snapshot() {
 
 @test "awk with a tab field separator keeps the empty field the shell read dropped" {
   count=0
+  wrappers=$(awk_wrappers)
   while IFS= read -r wrapper; do
     count=$((count + 1))
     fields=$(printf 'a\t\tc\n' | "$wrapper" -F '\t' '{ print NF }')
     [ "$fields" = 3 ]
-  done < <(awk_wrappers)
+  done <<<"$wrappers"
   [ "$count" -ge 1 ]
 }

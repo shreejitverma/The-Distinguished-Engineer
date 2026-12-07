@@ -75,7 +75,7 @@ Part of [Files, Filesystems, and Permissions](README.md) in [Shell and Unix Engi
 
 - Mechanism: seeking past end-of-file and writing, or growing a file with `ftruncate`, leaves a gap that `read` returns as zeros; the filesystem may record that gap as a hole with no blocks, and `lseek` with `SEEK_DATA` and `SEEK_HOLE` (POSIX.1-2024) reports where the holes are.
 - Rule: judge disk use by allocation (`du`, `st_blocks`) and logical content by size (`ls -l`, `wc -c`), and pick copy and archive tools that preserve holes (`cp`, `tar --sparse`, `rsync --sparse`, `dd conv=sparse`) whenever a file is sparse.
-- Trap: `cat file >copy`, BusyBox `cp`, and a plain `tar` write every zero of every hole, so copying a 1 PiB sparse file with 0 bytes allocated (made in the lab) can fill any disk.
+- Trap: `cat file >copy` (except GNU `cat` 9.0 and later, which hands the copy to `copy_file_range`), BusyBox `cp`, and a plain `tar` write every zero of every hole, so copying a 1 PiB sparse file with 0 bytes allocated (made in the lab) can fill any disk.
 - Portability fact: no shell syntax can seek, so `dd seek=` (which calls `ftruncate`) is the only POSIX way to make a hole from a script; `truncate`, `fallocate`, and hole punching are all outside POSIX and differ between Linux, macOS, FreeBSD, and BusyBox.
 - When not to use it: never make correctness depend on a hole existing (the filesystem may store zeros instead, and APFS zero-fills gaps under 16 MiB, measured in the lab), and do not leave a file sparse when running out of space later, in the middle of a write, is unacceptable; preallocate it with `posix_fallocate` instead.
 
@@ -118,6 +118,7 @@ Four operations create holes: an extending write after a seek, an extending `ftr
 All four change only the extent map (and `st_size` for the first two); `st_blocks` follows the map, which is why size and allocation drift apart.
 Observers split into two camps: anything that calls `read` sees an ordinary run of zero bytes and cannot tell a hole from stored zeros, while anything that calls `lseek` with `SEEK_DATA` and `SEEK_HOLE` (or the older Linux `FIEMAP` ioctl) sees the map itself.
 A copy made through `read` therefore turns every hole into allocated zeros, and only a copy made through the map can reproduce the holes cheaply.
+GNU `cat` 9.0 and later is the exception that looks like a `read` copy but is not: between two regular files it calls `copy_file_range(2)` (coreutils 9.0 NEWS), so the kernel and filesystem decide, and on the overlay filesystem of the matrix images the copy keeps every hole while `cat f | cat >copy` is dense (measured in the lab).
 
 ## How it works
 
@@ -272,7 +273,7 @@ Utility and kernel behavior:
 | `dd conv=sparse` | yes, GNU extension | yes (lab) | yes | no (lab asserts failure) | not listed |
 | `truncate -s` | yes | yes, no `-d` | yes, plus `-d -o -l` | yes, `-c -s` only | no such utility |
 | `cp` keeps holes by default | yes, via `SEEK_HOLE` (lab asserts) | yes, `fcopyfile` `COPYFILE_DATA_SPARSE` (lab) | yes on the generic kernel path (not run): `cp` calls `copy_file_range` (`bin/cp/utils.c`), and `vn_generic_copy_file_range` skips input holes with `FIOSEEKDATA`/`FIOSEEKHOLE` (`sys/kern/vfs_vnops.c`); a filesystem's own `VOP_COPY_FILE_RANGE` may differ | no, dense (lab asserts) | unspecified |
-| `cat >` copy | dense (lab asserts) | dense (lab) | dense | dense | dense by definition of `read` |
+| `cat >` copy | GNU `cat` 9.0+: whatever `copy_file_range` does on that filesystem (sparse on the matrix images; lab asserts it matches a direct `copy_file_range`); older GNU `cat`: dense | dense (lab) | dense | dense (lab asserts) | dense by definition of `read` |
 | `SEEK_DATA` / `SEEK_HOLE` values | 3 / 4 | 4 / 3 | 3 / 4 | (Linux) 3 / 4 | names only |
 | Punch a hole | `fallocate` `PUNCH_HOLE`, unaligned edges zeroed | `F_PUNCHHOLE`, aligned only, `EINVAL` otherwise (lab) | `fspacectl` 14.0+ | (Linux) `fallocate` | none |
 | `_PC_MIN_HOLE_SIZE` | not defined (lab) | 4096 on APFS (lab) | defined (21) | not defined | not listed |
@@ -491,6 +492,7 @@ If you need sparse semantics independent of the filesystem, use a format that en
 > > [!success]- Answer
 > > `disk.img` is sparse: its apparent size is far larger than its 2 GB allocation.
 > > `cat` reads the holes as zeros and the redirection writes every zero, so the backup is fully allocated at the apparent size.
+> > GNU `cat` 9.0 and later uses `copy_file_range` instead, which keeps holes only where the filesystem's implementation does, so the same job can be sparse on one host and dense on another.
 > > Use `cp` (GNU `cp` detects the sparse source and recreates holes with `SEEK_HOLE`), `rsync --sparse`, or `tar --sparse`, or run `fallocate -d` on the copy.
 > > Also snapshot the image first, because it may be written during the copy.
 > >

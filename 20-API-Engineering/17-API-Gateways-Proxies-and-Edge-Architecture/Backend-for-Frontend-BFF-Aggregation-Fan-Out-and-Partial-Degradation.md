@@ -290,8 +290,9 @@ async def _run_one(name, call, policy, attempts, data, outcomes) -> None:
 
 async def fan_out(calls, policies, *, total_deadline_s) -> Aggregate:
     ...
+    budget = anyio.move_on_after(total_deadline_s)
     try:
-        with anyio.move_on_after(total_deadline_s) as budget:
+        with budget:
             async with anyio.create_task_group() as tg:
                 for name, call in calls.items():
                     tg.start_soon(

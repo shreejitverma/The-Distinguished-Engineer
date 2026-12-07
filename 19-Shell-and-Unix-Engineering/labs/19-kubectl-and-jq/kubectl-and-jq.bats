@@ -150,13 +150,23 @@ lab_has_pipefail() {
 }
 
 @test "jq keeps a large integer literal that arithmetic then rounds to a double" {
-  run_lab_c 'jq -n have_decnum'
+  # have_decnum is a compile error on Debian's jq 1.7 (the function is absent) even though
+  # that build still prints the full literal. Branch on the literal, which is the behavior.
+  run_lab_c 'jq -n "12345678901234567890123"'
   [ "$status" -eq 0 ]
-  decnum=$output
+  literal=$output
+  # Where have_decnum exists (jq 1.8.2 on Alpine and macOS), it must agree with the literal.
+  run_lab_c 'jq -n have_decnum 2>/dev/null'
+  case $status:$output in
+    0:true) [ "$literal" = 12345678901234567890123 ] ;;
+    0:false) [ "$literal" = 12345678901234568000000 ] ;;
+    3:) ;; # compile error: the builtin is absent (Debian jq 1.7)
+    *) false ;;
+  esac
   run_lab "$LAB/jq-status.sh" '{"id":12345678901234567890123}' -c .id
-  case $decnum in
-    true) [ "$output" = "$(printf '12345678901234567890123\nstatus=0')" ] ;;
-    false) [ "$output" = "$(printf '12345678901234568000000\nstatus=0')" ] ;;
+  case $literal in
+    12345678901234567890123) [ "$output" = "$(printf '12345678901234567890123\nstatus=0')" ] ;;
+    12345678901234568000000) [ "$output" = "$(printf '12345678901234568000000\nstatus=0')" ] ;;
     *) false ;;
   esac
   run_lab "$LAB/jq-status.sh" '{"id":12345678901234567890123}' -c '.id + 0'

@@ -13,6 +13,7 @@ case $1 in
     echo "taint-decode: not a number: $1" >&2
     exit 2
     ;;
+  *) ;;
 esac
 v=$1
 letters=PFSRMBUDAWCIOELKXTNJ

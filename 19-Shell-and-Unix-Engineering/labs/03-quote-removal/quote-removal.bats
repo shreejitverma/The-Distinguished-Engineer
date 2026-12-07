@@ -248,17 +248,27 @@ no_expansion_splitting() {
 @test "dollar-single-quotes are a quoting form only where the shell supports them" {
   run_lab "$PROBE" dollar-single
   [ "$status" -eq 0 ]
-  case $(lab_shell_family) in
-    dash | posh) [ "$output" = '1:<$abc>' ] ;; # a literal dollar sign, then a single-quoted word
-    bash | zsh | zsh-sh | yash | busybox | mksh | ksh93) [ "$output" = "1:<abc>" ] ;;
+  local family
+  family=$(lab_shell_family)
+  if [ "$family" = dash ]; then
+    family=$(lab_dash_lineage) || return 1
+  fi
+  case $family in
+    upstream-old | debian-patch | posh) [ "$output" = '1:<$abc>' ] ;; # a literal dollar sign, then a single-quoted word
+    bash | zsh | zsh-sh | yash | busybox | mksh | ksh93 | upstream-new) [ "$output" = "1:<abc>" ] ;;
     *) false ;;
   esac
 }
 
 @test "an escaped single quote inside dollar-single-quotes is removed where supported and unterminated elsewhere" {
   run_lab "$PROBE" dollar-single-escape
-  case $(lab_shell_family) in
-    dash)
+  local family
+  family=$(lab_shell_family)
+  if [ "$family" = dash ]; then
+    family=$(lab_dash_lineage) || return 1
+  fi
+  case $family in
+    upstream-old | debian-patch)
       [ "$status" -eq 2 ]
       [ "$output" = "$PROBE: 1: eval: Syntax error: Unterminated quoted string" ]
       ;;
@@ -266,7 +276,7 @@ no_expansion_splitting() {
       [ "$status" -eq 1 ]
       [ "$output" = "$PROBE: no closing quote" ]
       ;;
-    bash | zsh | zsh-sh | yash | busybox | mksh | ksh93)
+    bash | zsh | zsh-sh | yash | busybox | mksh | ksh93 | upstream-new)
       [ "$status" -eq 0 ]
       [ "$output" = "1:<a'b>" ]
       ;;

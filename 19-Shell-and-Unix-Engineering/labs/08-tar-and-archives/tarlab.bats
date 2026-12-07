@@ -19,6 +19,41 @@ flavor() {
   printf '%s\n' "$output"
 }
 
+# jailed_gnu_tar: succeed when the GNU tar on PATH jails extraction via openat2 (upstream 1.36+,
+# or the system dpkg tar package on Ubuntu with the CVE-2025-45582 backport in 1.35+dfsg-3ubuntu0.2).
+jailed_gnu_tar() {
+  local tar_path tar_real ver major minor pkg log=/usr/share/doc/tar/changelog.Debian.gz text
+  tar_path=$(command -v tar) || return 1
+  tar_real=$(readlink -f "$tar_path" 2>/dev/null) || tar_real=$tar_path
+  ver=$("$tar_path" --version 2>/dev/null) || return 1
+  ver=${ver%%$'\n'*}
+  ver=${ver##* }
+  if [[ $ver =~ ^([0-9]+)\.([0-9]+) ]]; then
+    major=${BASH_REMATCH[1]}
+    minor=${BASH_REMATCH[2]}
+    if [ "$major" -gt 1 ] || { [ "$major" -eq 1 ] && [ "$minor" -ge 36 ]; }; then
+      return 0
+    fi
+  fi
+  case $tar_real in
+    /bin/tar | /usr/bin/tar) ;;
+    *) return 1 ;;
+  esac
+  if command -v dpkg-query >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # ${Version} is the dpkg-query format field
+    pkg=$(dpkg-query -W -f='${Version}' tar 2>/dev/null) || pkg=
+    case $pkg in
+      *ubuntu*)
+        dpkg --compare-versions "$pkg" ge "1.35+dfsg-3ubuntu0.2" && return 0
+        ;;
+      *) ;;
+    esac
+  fi
+  [ -r "$log" ] || return 1
+  text=$(gzip -dc "$log") || return 1
+  [[ $text == *"CVE-2025-45582"* ]]
+}
+
 @test "the probe recognizes the tar on PATH" {
   run_lab "$PROBE" flavor
   [ "$status" -eq 0 ]
@@ -45,7 +80,7 @@ flavor() {
   run_lab "$PROBE" longname
   [ "$status" -eq 0 ]
   case $impl in
-    bsd) [ "$output" = 'type=x name=PaxHeader/aaa prefix_len=0 magic=ustar\00000 size=160 chksum=ok roundtrip=yes' ] ;;
+    bsd) [ "$output" = 'type=x name=PaxHeader/aaa prefix_len=0 magic=ustar\00000 size=130 chksum=ok roundtrip=yes' ] ;;
     gnu | busybox) [ "$output" = 'type=L name=././@LongLink prefix_len=0 magic=ustar\040\040\000 size=121 chksum=ok roundtrip=yes' ] ;;
     *) false ;;
   esac
@@ -96,12 +131,19 @@ flavor() {
   esac
 }
 
-@test "two archives into one directory: GNU and BusyBox write through the planted symlink, bsdtar refuses" {
+@test "two archives into one directory: GNU and BusyBox write through the planted symlink, bsdtar and Ubuntu's patched GNU tar refuse" {
   impl=$(flavor)
   run_lab "$PROBE" symlink-two
   [ "$status" -eq 0 ]
   case $impl in
-    gnu | busybox) [ "$output" = "rc_a=0 rc_b=0 escaped=yes esc=symlink" ] ;;
+    gnu)
+      if jailed_gnu_tar; then
+        [ "$output" = "rc_a=0 rc_b=2 escaped=no esc=symlink" ]
+      else
+        [ "$output" = "rc_a=0 rc_b=0 escaped=yes esc=symlink" ]
+      fi
+      ;;
+    busybox) [ "$output" = "rc_a=0 rc_b=0 escaped=yes esc=symlink" ] ;;
     bsd) [ "$output" = "rc_a=0 rc_b=1 escaped=no esc=symlink" ] ;;
     *) false ;;
   esac

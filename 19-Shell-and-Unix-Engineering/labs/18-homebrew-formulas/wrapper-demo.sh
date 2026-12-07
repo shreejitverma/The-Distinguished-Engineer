@@ -42,7 +42,7 @@ rm -f "$work/ran"
 gen() {
   kind=$1
   shift
-  "$here/wrapper.sh" "$kind" "$work/target" "$@" >"$work/wrapper" || exit 2
+  "$here/wrapper.sh" "$kind" "$work/target" ${1+"$@"} >"$work/wrapper" || exit 2
   chmod +x "$work/wrapper"
 }
 

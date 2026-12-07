@@ -14,15 +14,15 @@ import asyncio
 import io
 import json
 from enum import Enum
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 import h2.config
 import h2.connection
 import h2.events
 from fastapi import FastAPI, Header
-from gunicorn.config import Config as GunicornConfig
-from gunicorn.http import wsgi
-from gunicorn.http.parser import RequestParser
+from gunicorn.config import Config as GunicornConfig  # type: ignore[import-untyped]  # No stubs.
+from gunicorn.http import wsgi  # type: ignore[import-untyped]  # No Gunicorn stubs.
+from gunicorn.http.parser import RequestParser  # type: ignore[import-untyped]  # No Gunicorn stubs.
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -33,6 +33,7 @@ from uvicorn.server import ServerState
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from socket import socket
 
     from starlette.requests import Request
     from starlette.types import ASGIApp, Receive, Scope, Send
@@ -182,7 +183,7 @@ async def serve_once(
         _loop=asyncio.get_running_loop(),
     )
     transport = _MockTransport()
-    protocol.connection_made(transport)  # type: ignore[arg-type]
+    protocol.connection_made(transport)
     protocol.data_received(raw_request)
     await asyncio.wait_for(done.wait(), timeout=5)
     protocol.connection_lost(None)
@@ -246,7 +247,10 @@ def gunicorn_environ(raw_request: bytes, header_map: HeaderMap) -> dict[str, str
     config = GunicornConfig()
     config.set("header_map", header_map)
     request = next(iter(RequestParser(config, io.BytesIO(raw_request), CLIENT_ADDR)))
-    _, environ = wsgi.create(request, io.BytesIO(), CLIENT_ADDR, SERVER_ADDR, config)
+    # This probe reads only the environ; the WSGI response never uses its socket.
+    _, environ = wsgi.create(
+        request, cast("socket", io.BytesIO()), CLIENT_ADDR, SERVER_ADDR, config
+    )
     return {k: v for k, v in environ.items() if k.startswith("HTTP_")}
 
 

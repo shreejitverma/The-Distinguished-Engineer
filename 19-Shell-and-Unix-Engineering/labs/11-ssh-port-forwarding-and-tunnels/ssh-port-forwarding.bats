@@ -20,6 +20,24 @@ new_lab() {
   [ "$output" = "init=ok" ]
 }
 
+# run_shown ARG...: run_lab, then print its output, which bats shows only for a failed test, so a
+# failed probe of a remote forward reports sshlab's explanation (probe status, stderr, sshd binds).
+run_shown() {
+  run_lab "$@"
+  printf '%s\n' "$output"
+}
+
+# ssh_at_least MAJOR MINOR: the ssh client on PATH is OpenSSH MAJOR.MINOR or later (`ssh -V` prints "OpenSSH_10.0p2 ...").
+ssh_at_least() {
+  local v major minor
+  v=$(ssh -V 2>&1)
+  v=${v#OpenSSH_}
+  major=${v%%.*}
+  minor=${v#*.}
+  minor=${minor%%[!0-9]*}
+  [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
+}
+
 # has_line TEXT: $output has a line equal to TEXT. Returns non-zero (failing the test) if not.
 has_line() {
   printf '%s\n' "$output" | grep -Fxq -e "$1"
@@ -57,11 +75,13 @@ absent() {
   esac
 }
 
-@test "the probe refuses a dead port with status 2" {
+@test "the probe refuses a dead port with status 2 and says why on stderr" {
   # shellcheck disable=SC2016 # the expansions belong to the shell under test
-  run_lab_c 'p=$("$FWDPROBE" free); "$FWDPROBE" ask 127.0.0.1 "$p" x; echo "rc=$?"'
+  run_lab_c 'p=$("$FWDPROBE" free); "$FWDPROBE" ask 127.0.0.1 "$p" x 2>&1 >/dev/null; echo "rc=$? port=$p"'
   [ "$status" -eq 0 ]
-  [ "$output" = "rc=2" ]
+  port=${output##*port=}
+  [ "$output" = "fwdprobe: connect 127.0.0.1 port $port: Connection refused
+rc=2 port=$port" ]
 }
 
 @test "-L carries bytes to the target and sshd confirms a direct-tcpip channel" {
@@ -111,7 +131,7 @@ absent() {
 
 @test "-R with port 0 allocates a server port, bound to loopback when GatewayPorts is no" {
   new_lab 'GatewayPorts no'
-  run_lab "$LAB" remote "$d"
+  run_shown "$LAB" remote "$d"
   [ "$status" -eq 0 ]
   has_line 'forward=echo:hello'
   has_line 'overridden=no'
@@ -121,14 +141,14 @@ absent() {
   absent 0.0.0.0 "$listen"
   # a wildcard request is silently ignored by GatewayPorts no
   new_lab 'GatewayPorts no'
-  run_lab "$LAB" remote "$d" '*'
+  run_shown "$LAB" remote "$d" '*'
   [ "$status" -eq 0 ]
   has_line 'forward=echo:hello'
   field serverlisten
   listen=$value
   absent 0.0.0.0 "$listen"
   new_lab 'GatewayPorts no'
-  run_lab "$LAB" remote "$d" 127.0.0.1
+  run_shown "$LAB" remote "$d" 127.0.0.1
   [ "$status" -eq 0 ]
   field serverlisten
   [ "$value" = 127.0.0.1 ]
@@ -136,19 +156,19 @@ absent() {
 
 @test "GatewayPorts yes forces the wildcard even for an explicit 127.0.0.1 and says so" {
   new_lab 'GatewayPorts yes'
-  run_lab "$LAB" remote "$d"
+  run_shown "$LAB" remote "$d"
   [ "$status" -eq 0 ]
   field serverlisten
   member 0.0.0.0 "$value"
   has_line 'overridden=yes'
   new_lab 'GatewayPorts yes'
-  run_lab "$LAB" remote "$d" 127.0.0.1
+  run_shown "$LAB" remote "$d" 127.0.0.1
   [ "$status" -eq 0 ]
   field serverlisten
   member 0.0.0.0 "$value"
   has_line 'overridden=yes'
   new_lab 'GatewayPorts yes'
-  run_lab "$LAB" remote "$d" '*'
+  run_shown "$LAB" remote "$d" '*'
   [ "$status" -eq 0 ]
   field serverlisten
   member 0.0.0.0 "$value"
@@ -157,17 +177,17 @@ absent() {
 
 @test "GatewayPorts clientspecified honors the client's address" {
   new_lab 'GatewayPorts clientspecified'
-  run_lab "$LAB" remote "$d"
+  run_shown "$LAB" remote "$d"
   [ "$status" -eq 0 ]
   field serverlisten
   absent 0.0.0.0 "$value"
   new_lab 'GatewayPorts clientspecified'
-  run_lab "$LAB" remote "$d" 127.0.0.1
+  run_shown "$LAB" remote "$d" 127.0.0.1
   [ "$status" -eq 0 ]
   field serverlisten
   [ "$value" = 127.0.0.1 ]
   new_lab 'GatewayPorts clientspecified'
-  run_lab "$LAB" remote "$d" '*'
+  run_shown "$LAB" remote "$d" '*'
   [ "$status" -eq 0 ]
   field serverlisten
   member 0.0.0.0 "$value"
@@ -235,10 +255,16 @@ absent() {
   [ "$status" -eq 0 ]
   field target-port-hex
   hex=$value
+  # The SOCKS5 reply's BND.PORT is the destination port from OpenSSH 10.3 (the SOCKS parser rewrite); earlier
+  # releases always send port 0, which RFC 1928 clients ignore for CONNECT anyway
+  bnd=0000
+  if ssh_at_least 10 3; then
+    bnd=$hex
+  fi
   expected="target-port-hex=$hex
 socks5-domain:
 method=0500
-reply=0500000100000000$hex
+reply=0500000100000000$bnd
 echo:hello
 socks4a:
 reply=005a000000000000
@@ -255,7 +281,7 @@ closed"
 
 @test "-R with no destination makes the server side a SOCKS proxy that exits from the client" {
   new_lab
-  run_lab "$LAB" rdynamic "$d"
+  run_shown "$LAB" rdynamic "$d"
   [ "$status" -eq 0 ]
   hex=$(printf '%s\n' "$output" | sed -n 's/^reply=0500000100000000//p')
   [ "${#hex}" -eq 4 ]
@@ -353,13 +379,13 @@ killed-message=no' ]
 
 @test "TCPKeepAlive all is accepted by new ssh and rejected by old ssh" {
   run_lab_c 'ssh -G -F /dev/null -o TCPKeepAlive=all example.invalid'
-  if [ "$status" -eq 0 ]; then
+  # OpenSSH 10.6 added "all" (keepalives on forwarding sockets too, bz3921); older clients know only yes and no
+  if ssh_at_least 10 6; then
+    [ "$status" -eq 0 ]
     has_line 'tcpkeepalive all'
   else
     [ "$status" -eq 255 ]
-    case $output in
-      *[Tt][Cc][Pp][Kk]eep[Aa]live*) ;;
-      *) false ;;
-    esac
+    # ssh ends the message with CR LF, so compare without the carriage return
+    [ "${output%$'\r'}" = 'command-line line 0: unsupported option "all".' ]
   fi
 }

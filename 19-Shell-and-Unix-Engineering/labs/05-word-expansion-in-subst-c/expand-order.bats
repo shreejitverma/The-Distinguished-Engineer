@@ -7,6 +7,16 @@ setup() {
   PROBE="$BATS_TEST_DIRNAME/expand-order.sh"
 }
 
+# starts_utf8: succeed when the shell under test starts in a UTF-8 locale (it counts the two bytes
+# of \303\251 as one character); musl's default locale is UTF-8 when no locale variable is set.
+starts_utf8() {
+  local n
+  lab_shell_words
+  # shellcheck disable=SC2016 # the expansion belongs to the shell under test
+  n=$("${LAB_SHELL_WORDS[@]}" -c 'v=$(printf "\303\251"); echo "${#v}"')
+  [ "$n" = 1 ]
+}
+
 # expect_output EXPECTED: compare the captured output with a multi-line expected string.
 expect_output() {
   if [ "$output" != "$1" ]; then
@@ -66,12 +76,18 @@ expect_output() {
 @test "star and at differ in quotes, join with the first IFS character, and split without it" {
   run_lab "$PROBE" at-star
   [ "$status" -eq 0 ]
-  expect_output '1: <a:b:c>
+  # posh 0.14.1 joins "$@" and unquoted $* with a space when IFS is null, instead of keeping three fields.
+  case $(lab_shell_family) in
+    posh) null_at='1: <a b c>
+1: <a b c>' ;;
+    *) null_at='3: <a> <b> <c>
+3: <a> <b> <c>' ;;
+  esac
+  expect_output "1: <a:b:c>
 3: <a> <b> <c>
 3: <a> <b> <c>
 1: <abc>
-3: <a> <b> <c>
-3: <a> <b> <c>
+$null_at
 1: <a b c>
 3: <a> <b> <c>
 3: <x1> <2> <3y>
@@ -79,7 +95,7 @@ expect_output() {
 0:
 1: <xy>
 1: <>
-1: <>'
+1: <>"
 }
 
 @test "two adjacent double-quoted at with no positional parameters" {
@@ -87,7 +103,13 @@ expect_output() {
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     bash | zsh | zsh-sh | ksh93) [ "$output" = "0:" ] ;;
-    dash) [ "$output" = "1: <>" ] ;;
+    dash)
+      case $(lab_dash_lineage) in
+        upstream-new) [ "$output" = "1: <>" ] ;;
+        upstream-old | debian-patch) [ "$output" = "0:" ] ;;
+        *) false ;;
+      esac
+      ;;
     mksh | yash | posh | busybox) [ "$output" = "0:" ] || [ "$output" = "1: <>" ] ;;
     *) false ;;
   esac
@@ -125,10 +147,16 @@ expect_output() {
 2: <a> <b>' ;;
       esac
       ;;
-    zsh | zsh-sh | dash | busybox | posh | mksh | ksh93 | yash)
+    zsh | zsh-sh | dash | busybox | mksh | ksh93 | yash)
       expect_output '1: <a:b>
 1: <a:b>
 2: <a> <b>'
+      ;;
+    posh)
+      # posh 0.14.1 does not join the literal a with the empty field before the leading : of $v, so a$v gives 3.
+      expect_output '1: <a:b>
+1: <a:b>
+3: <a> <> <b>'
       ;;
     *) false ;;
   esac
@@ -175,11 +203,12 @@ matched'
   esac
 }
 
-@test "brace expansion is not applied to an expansion result, except in ksh93u+" {
+@test "brace expansion is not applied to an expansion result, except in ksh93u+ and mksh" {
   run_lab "$PROBE" brace-result
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
-    bash | zsh | zsh-sh | dash | busybox | posh | mksh | yash) expect_output '1: <{a,b}>' ;;
+    bash | zsh | zsh-sh | dash | busybox | posh | yash) expect_output '1: <{a,b}>' ;;
+    mksh) expect_output '2: <a> <b>' ;; # R59 2020/10/31 (Alpine) and R59 2025/04/26 (Debian)
     ksh93)
       case $(lab_shell_version) in
         *93u+m*) [ "$output" = '1: <{a,b}>' ] || [ "$output" = '2: <a> <b>' ] ;;
@@ -190,10 +219,20 @@ matched'
   esac
 }
 
-@test "every byte survives an unquoted expansion with IFS null" {
+@test "every byte survives an unquoted expansion with IFS null, except in yash started in a UTF-8 locale" {
+  local family high i
+  family=$(lab_shell_family)
   run_lab "$PROBE" ctl-sweep
   [ "$status" -eq 0 ]
-  expect_output 'bad bytes: none'
+  # yash decodes text in the locale it started in and ignores the probe's later LC_ALL=C, so under a
+  # UTF-8 locale a byte above 127 is an invalid sequence that ends the value (measured: 2.58.1, Alpine).
+  if [ "$family" = yash ] && starts_utf8; then
+    high=
+    for ((i = 128; i <= 255; i++)); do high="$high $i"; done
+    expect_output "bad bytes:$high"
+  else
+    expect_output 'bad bytes: none'
+  fi
 }
 
 @test "every byte can serve as IFS, except where the shell reserves it" {
@@ -208,8 +247,24 @@ matched'
         *) [ "$low" = " none" ] && [ "$high" = " none" ] ;;
       esac
       ;;
-    dash) [ "$low" = " none" ] && [ "$high" = " all" ] ;;
-    zsh | zsh-sh | ksh93) [ "$low" = " none" ] && [ "$high" = " none" ] ;;
+    dash)
+      # dash 0.5.13 (multibyte rewrite) never splits on a lone byte above 127, even under LC_ALL=C.
+      case $(lab_dash_lineage) in
+        upstream-new) [ "$low" = " none" ] && [ "$high" = " all" ] ;;
+        upstream-old | debian-patch) [ "$low" = " none" ] && [ "$high" = " none" ] ;;
+        *) false ;;
+      esac
+      ;;
+    zsh | zsh-sh)
+      # Measured: zsh 5.9 on glibc (Debian 13) cannot use any byte above 127 as IFS under LC_ALL=C,
+      # while on musl (Alpine) and macOS it can; getconf names the C library.
+      if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
+        [ "$low" = " none" ] && [ "$high" = " all" ]
+      else
+        [ "$low" = " none" ] && [ "$high" = " none" ]
+      fi
+      ;;
+    ksh93) [ "$low" = " none" ] && [ "$high" = " none" ] ;;
     busybox | posh | mksh | yash) [ "$low" = " none" ] ;;
     *) false ;;
   esac

@@ -37,10 +37,9 @@ case $mode in
     ;;
   count-pipe)
     # The loop is the last stage of a pipeline: whether n survives depends on the shell.
-    # shellcheck disable=SC2002 # the pipeline is the point
-    # shellcheck disable=SC2030 # n is set inside the pipeline stage on purpose
     # Counters start at 0: posh 0.14.1 aborts on $((n + 1)) when n is unset.
     n=0
+    # shellcheck disable=SC2002,SC2030 # piping into the loop demonstrates whether it updates the parent counter
     cat "$file" | while IFS= read -r _; do
       n=$((n + 1))
     done

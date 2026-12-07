@@ -299,7 +299,7 @@ HTTP_TO_GRPC: Final = {
 }
 """doc/http-grpc-status-mapping.md; used only when the response carries no ``grpc-status``."""
 
-RST_TO_GRPC: Final = {
+RST_TO_GRPC: Final[dict[int, Code]] = {
     h2.errors.ErrorCodes.REFUSED_STREAM: Code.UNAVAILABLE,
     h2.errors.ErrorCodes.CANCEL: Code.CANCELLED,
     h2.errors.ErrorCodes.ENHANCE_YOUR_CALM: Code.RESOURCE_EXHAUSTED,

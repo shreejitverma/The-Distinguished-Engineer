@@ -53,15 +53,15 @@ while IFS= read -r file; do
   esac
   checked=$((checked + 1))
   findings=$(shellcheck -f gcc "$file" 2>&1)
-  status=$?
-  case $status in
+  rc=$? # not "status": that name is read-only in native zsh
+  case $rc in
     0) printf 'ok %s\n' "$file" ;;
     1)
       failed=$((failed + 1))
       printf 'fail %s\n%s\n' "$file" "$findings"
       ;;
     *)
-      printf 'lint-shell.sh: shellcheck exited %d on %s\n' "$status" "$file" >&2
+      printf 'lint-shell.sh: shellcheck exited %d on %s\n' "$rc" "$file" >&2
       exit 2
       ;;
   esac

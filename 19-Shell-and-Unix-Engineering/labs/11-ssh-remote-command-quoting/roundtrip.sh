@@ -6,7 +6,7 @@
 set -u
 dir=$1
 here=$(cd "$(dirname "$0")" && pwd)
-# shellcheck source=sq.sh
+# shellcheck source=SCRIPTDIR/sq.sh
 . "$here/sq.sh"
 fakessh=$here/fakessh.sh
 printarg=$here/printarg.sh
@@ -19,7 +19,7 @@ try() {
   name=$1
   value=$2
   printf '%s' "$value" >"$dir/expected"
-  cmd="$(sq_quote "$printarg") $(sq_quote "$value")"
+  cmd=$(sq_cmd "$printarg" "$value") || return 1
   "$fakessh" host "$cmd" >"$dir/quoted" 2>/dev/null </dev/null
   qstatus=$?
   "$fakessh" host "$printarg" "$value" >"$dir/naive" 2>/dev/null </dev/null

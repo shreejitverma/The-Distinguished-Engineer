@@ -5,5 +5,6 @@ case $0 in
   */*) here=${0%/*} ;;
   *) here=. ;;
 esac
+# shellcheck source=SCRIPTDIR/path_helper_lib.sh
 . "$here/path_helper_lib.sh"
 path_helper_main "$@"

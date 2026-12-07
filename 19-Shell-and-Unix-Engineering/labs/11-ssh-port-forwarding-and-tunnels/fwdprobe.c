@@ -5,15 +5,18 @@
  *   fwdprobe serve [COUNT]                  listen on 127.0.0.1:0, print the port, answer COUNT lines
  *   fwdprobe free                           print a 127.0.0.1 port that nothing listens on
  *   fwdprobe ask HOST PORT MSG              send MSG and a newline, print the reply line or EOF
+ *   (HOST is a numeric IPv4 or IPv6 address in every client mode)
  *   fwdprobe socks5 HOST PORT DEST DPORT MSG    SOCKS5 CONNECT with a domain name, then MSG
  *   fwdprobe socks4a HOST PORT DEST DPORT MSG   SOCKS4A CONNECT, then MSG
  *   fwdprobe askunix PATH MSG               like ask, over a Unix domain socket
  *   fwdprobe socks5cmd HOST PORT CMD        SOCKS5 request with command byte CMD (2 BIND, 3 UDP)
  *
- * Exit status: 0 reply received, 2 connect failed, 3 EOF before a reply, 1 usage or I/O error.
+ * Exit status: 0 reply received, 2 connect failed, 3 EOF before a reply, 4 no reply within
+ * BOUND_SECONDS, 1 usage or I/O error. A failed connect and an expired bound are also explained on stderr.
  */
 #include <arpa/inet.h>
 #include <errno.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <stdio.h>
@@ -24,6 +27,8 @@
 #include <unistd.h>
 
 #define BOUND_SECONDS 20
+#define TEXT(x) #x
+#define SECONDS_TEXT(x) TEXT(x)
 
 static int
 listen_loopback(unsigned *port)
@@ -46,22 +51,30 @@ listen_loopback(unsigned *port)
 	return fd;
 }
 
+/* HOST is a numeric IPv4 or IPv6 address, so the probe connects to exactly the family it is given. */
 static int
 connect_to(const char *host, const char *port)
 {
-	struct sockaddr_in sa;
-	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	struct addrinfo hints, *ai;
+	int fd, err;
 
-	if (fd < 0)
-		return -1;
-	memset(&sa, 0, sizeof(sa));
-	sa.sin_family = AF_INET;
-	sa.sin_port = htons((unsigned short)atoi(port));
-	if (inet_pton(AF_INET, host, &sa.sin_addr) != 1 ||
-	    connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
-		close(fd);
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_STREAM;
+	hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
+	err = getaddrinfo(host, port, &hints, &ai);
+	if (err != 0) {
+		fprintf(stderr, "fwdprobe: address %s port %s: %s\n", host, port, gai_strerror(err));
 		return -1;
 	}
+	fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+	if (fd < 0 || connect(fd, ai->ai_addr, ai->ai_addrlen) < 0) {
+		fprintf(stderr, "fwdprobe: connect %s port %s: %s\n", host, port, strerror(errno));
+		if (fd >= 0)
+			close(fd);
+		fd = -1;
+	}
+	freeaddrinfo(ai);
 	return fd;
 }
 
@@ -286,6 +299,19 @@ do_socks5cmd(const char *host, const char *port, const char *cmd)
 	return 0;
 }
 
+/* A client mode that outlives its bound says so and exits 4, rather than dying silently. */
+static void
+on_alarm(int sig)
+{
+	static const char msg[] = "fwdprobe: no reply within " SECONDS_TEXT(BOUND_SECONDS) " seconds\n";
+	ssize_t w;
+
+	(void)sig;
+	w = write(STDERR_FILENO, msg, sizeof(msg) - 1);
+	(void)w;
+	_exit(4);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -293,8 +319,10 @@ main(int argc, char **argv)
 
 	alarm(BOUND_SECONDS);
 	signal(SIGPIPE, SIG_IGN);
+	/* serve keeps the default action: a target that outlives its bound just ends */
 	if (argc >= 2 && strcmp(argv[1], "serve") == 0)
 		return do_serve(argc >= 3 ? atoi(argv[2]) : 1);
+	signal(SIGALRM, on_alarm);
 	if (argc == 2 && strcmp(argv[1], "free") == 0) {
 		unsigned port;
 

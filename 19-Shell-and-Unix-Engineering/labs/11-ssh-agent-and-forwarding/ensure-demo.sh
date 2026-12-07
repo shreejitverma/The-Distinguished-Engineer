@@ -5,7 +5,7 @@
 # DIR holds the sockets and pid files; the caller creates it and removes it.
 
 here=$(cd "$(dirname "$0")" && pwd -P)
-# shellcheck source=agent-env.sh
+# shellcheck source=SCRIPTDIR/agent-env.sh
 . "$here/agent-env.sh"
 
 mode=${1:?usage: ensure-demo.sh MODE DIR}

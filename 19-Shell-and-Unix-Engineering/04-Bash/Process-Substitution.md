@@ -361,9 +361,12 @@ On macOS `closed` prints `open=EBADF`; `fdprobe` is the lab's C program that rep
 > Symptom: `syntax error near unexpected token` on macOS and Debian; on Alpine BusyBox ash silently accepts it, so the script passes CI and fails on a developer's Mac.
 > Fix: `#!/usr/bin/env bash` and a version check, or no process substitution in `sh` scripts.
 
-> [!warning] bash 3.2 sources nothing
+> [!warning] Bash 3.2 can source an empty or incomplete script
 > Trigger: `. <(generate-config)` or `source <(kubectl completion bash)` under macOS `/bin/bash` 3.2.
-> Symptom: status 0 and nothing defined (lab `source`), because bash 3.2's `_evalfile` reads `st_size` bytes and a pipe's size is 0 (bash-3.2 builtins/evalfile.c); bash 4.0 fixed the `.` builtin, which had failed "to read and execute commands from non-regular files such as devices or named pipes" (bash CHANGES, bash-4.0-alpha item i), and bash 5.3 reads non-regular files with `zmapfd`.
+> Symptom: Bash 3.2's `_evalfile` reads the byte count reported by `fstat` when it opens the pipe (bash-3.2 builtins/evalfile.c).
+> On macOS that count depends on how much the writer has queued, so the bare substitution can run the command or return success without executing it.
+> The lab waits until the complete command is queued and then measures `sourced` followed by `rc=0` on macOS and just `rc=0` on Linux, where the reported pipe size is zero.
+> Bash 4.0 fixed reading non-regular files with the `.` builtin (bash CHANGES, bash-4.0-alpha item i), and Bash 5.3 uses `zmapfd` for those files.
 > Fix: `eval "$(generate-config)"` with the usual care about `eval`, or require bash 4.
 
 > [!warning] A producer nobody reads hangs or dies

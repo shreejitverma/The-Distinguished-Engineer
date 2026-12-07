@@ -218,7 +218,7 @@ For an async dialect no I/O is possible from a finalizer, so the connection is d
 | MySQL idle disconnect | "eight hours" by default | `create_engine` `pool_recycle` docstring (sqlalchemy 2.1.8) |
 | Windows `time.time()` accuracy | about 16 ms | comment in `_ConnectionRecord.get_connection` |
 | Lab runtime | 17 tests in `1.33s` (one run, 2026-11-15) | `uv run --frozen pytest ... -q`, CPython 3.14.6, macOS 27.3 arm64 (Apple M3 Pro) |
-| Lab async timeout | `pool_timeout=0.2` with at least 10 ticks of a 10 ms ticker during the wait | lab assertion; exact tick counts were not recorded |
+| Lab async timeout | `pool_timeout=0.2`; a 10 ms ticker armed before the wait ticks at least once before the timeout fires, and a wait that blocked the loop would allow zero ticks | lab assertion; a count such as 10 ticks is not asserted, because a CPU-throttled 4-CPU container managed only 2 to 9 in 200 ms |
 
 The arithmetic that matters across processes (`workers x pods x (pool_size + max_overflow) <= max_connections - reserved`) belongs to [[Sizing-Connection-Pools-Across-Workers-Pods-and-PgBouncer-Transaction-Mode]].
 

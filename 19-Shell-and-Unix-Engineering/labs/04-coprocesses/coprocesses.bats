@@ -37,6 +37,23 @@ coproc_kind() {
   fi
 }
 
+# libc_kind: the C library the reply helper links against: glibc, musl, darwin, or unknown.
+libc_kind() {
+  local v os
+  v=$(ldd --version 2>&1) || true
+  os=$(uname -s)
+  case $v in
+    *musl*) echo musl ;;
+    *GLIBC* | *"GNU libc"*) echo glibc ;;
+    *)
+      case $os in
+        Darwin) echo darwin ;;
+        *) echo unknown ;;
+      esac
+      ;;
+  esac
+}
+
 # assert_bash_syntax_rejected: the bash-only probe did not run; bash 3.2 reports a syntax error.
 assert_bash_syntax_rejected() {
   local kind
@@ -270,10 +287,24 @@ assert_bash_syntax_rejected() {
 }
 
 @test "a fully buffered filter holds its answer until end of file, so a request-response loop stalls" {
-  run_lab "$FIFO" "$REPLY_BIN" full q
+  libc=$(libc_kind)
+  run_lab "$FIFO" "$REPLY_BIN" full q r
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "q -> timeout" ]
-  [ "${lines[1]}" = "after_eof=ack q" ]
-  [ "${lines[2]}" = "status=0" ]
-  [ "${#lines[@]}" -eq 3 ]
+  case $libc in
+    glibc | darwin)
+      [ "${lines[0]}" = "q -> timeout" ]
+      [ "${lines[1]}" = "r -> timeout" ]
+      [ "${lines[2]}" = "after_eof=ack q,ack r" ]
+      ;;
+    # musl starts stdout line buffered and only switches to full buffering at its first write, when it
+    # finds no terminal (src/stdio/__stdout_write.c), so the first answer escapes and the second stalls.
+    musl)
+      [ "${lines[0]}" = "q -> ack q" ]
+      [ "${lines[1]}" = "r -> timeout" ]
+      [ "${lines[2]}" = "after_eof=ack r" ]
+      ;;
+    *) false ;;
+  esac
+  [ "${lines[3]}" = "status=0" ]
+  [ "${#lines[@]}" -eq 4 ]
 }

@@ -6,6 +6,7 @@
 setup() {
   load ../lib/lab
   load helpers
+  need_openssh ssh
   KEXINIT=$BATS_TEST_DIRNAME/kexinit.sh
   build_fakesrv
   SRV_PID=

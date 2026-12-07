@@ -36,27 +36,35 @@ leak_case() {
   : >"$log"
   if [ "$1" = leak ]; then
     {
-      /bin/sh -c '/bin/sleep 1; echo bg-exit >>"$1"' sh "$log" &
+      (
+        exec 3>&1
+        echo bg-exit >>"$log"
+        exec 3>&-
+      ) &
       echo hi
     } | {
       cat >/dev/null
       echo eof-seen >>"$log"
     }
   else
+    mkfifo "$w/release" "$w/done" || return 1
+    # The job execs a fresh sh with stdout on /dev/null: a shell can keep a close-on-exec copy
+    # of the pipe in its own subshell (mksh R59 saves it at fd 14), so only an exec drops it.
+    # shellcheck disable=SC2016 # the inner sh expands its own positional parameters
+    job='IFS= read -r release <"$1" && [ "$release" = release ] && echo bg-exit >>"$2" &&
+      printf "%s\n" done >"$3"'
     {
-      /bin/sh -c '/bin/sleep 1; echo bg-exit >>"$1"' sh "$log" >/dev/null &
+      (exec /bin/sh -c "$job" sh "$w/release" "$log" "$w/done" >/dev/null) &
       echo hi
     } | {
       cat >/dev/null
       echo eof-seen >>"$log"
+      printf '%s\n' release >"$w/release"
+      IFS= read -r ack <"$w/done" && [ "$ack" = 'done' ]
     }
   fi
-  tries=0
-  while [ "$(wc -l <"$log" | tr -d ' ')" -lt 2 ] && [ "$tries" -lt 50 ]; do
-    /bin/sleep 0.1
-    tries=$((tries + 1))
-  done
-  printf '%s_order=%s\n' "$1" "$(commas "$log")"
+  order=$(commas "$log") || return 1
+  printf '%s_order=%s\n' "$1" "$order"
 }
 
 case $mode in

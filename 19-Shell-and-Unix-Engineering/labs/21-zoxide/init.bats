@@ -11,10 +11,16 @@ setup() {
   zo_setup
   PROBE=$LAB_DIR/init_probe.sh
   FAMILY=$(lab_shell_family)
+  # bash run as sh is in POSIX mode, where bash 3.2 rejects the bash template's process
+  # substitution, and an sh startup file would use the POSIX template anyway.
+  lab_shell_words
+  if [ "$FAMILY" = bash ] && [ "${LAB_SHELL_WORDS[0]##*/}" = sh ]; then
+    FAMILY=bash-sh
+  fi
   case $FAMILY in
     bash) INIT=(bash) ;;
     zsh) INIT=(zsh) ;;
-    zsh-sh | dash | busybox | posh | mksh | ksh93 | yash) INIT=(posix --hook prompt) ;;
+    bash-sh | zsh-sh | dash | busybox | posh | mksh | ksh93 | yash) INIT=(posix --hook prompt) ;;
     *) false ;;
   esac
 }
@@ -80,12 +86,20 @@ setup() {
   [ "$output" = "alpha_listed=yes" ]
 }
 
-@test "bash skips the hook while its history is off, which is how every script runs; no other family checks" {
+@test "bash skips the hook while its history is off (zoxide 0.10.0 and later), which is how every script runs; no other family checks" {
   run_lab "$PROBE" hook_nohistory "${INIT[@]}"
   [ "$status" -eq 0 ]
   case $FAMILY in
-    bash) [ "$output" = "alpha_listed=no" ] ;;
-    zsh | zsh-sh | dash | busybox | posh | mksh | ksh93 | yash) [ "$output" = "alpha_listed=yes" ] ;;
+    bash)
+      # The [[ -o history ]] check arrived in 0.10.0 (changelog: "Bash: don't add to the database
+      # when history is disabled"); 0.9.x, as packaged by Alpine 3.22 and Debian 13, adds regardless.
+      if zo_at_least 0.10.0; then
+        [ "$output" = "alpha_listed=no" ]
+      else
+        [ "$output" = "alpha_listed=yes" ]
+      fi
+      ;;
+    zsh | zsh-sh | bash-sh | dash | busybox | posh | mksh | ksh93 | yash) [ "$output" = "alpha_listed=yes" ] ;;
     *) false ;;
   esac
 }
@@ -95,7 +109,7 @@ setup() {
   [ "$status" -eq 0 ]
   case $FAMILY in
     zsh) [ "$output" = "alpha_listed=yes" ] ;;
-    bash | zsh-sh | dash | busybox | posh | mksh | ksh93 | yash) [ "$output" = "alpha_listed=no" ] ;;
+    bash | zsh-sh | bash-sh | dash | busybox | posh | mksh | ksh93 | yash) [ "$output" = "alpha_listed=no" ] ;;
     *) false ;;
   esac
 }
@@ -105,7 +119,7 @@ setup() {
   [ "$status" -eq 0 ]
   case $FAMILY in
     bash) [ "$output" = "after=7" ] ;;
-    zsh | zsh-sh | dash | busybox | posh | mksh | ksh93 | yash) [ "$output" = "after=0" ] ;;
+    zsh | zsh-sh | bash-sh | dash | busybox | posh | mksh | ksh93 | yash) [ "$output" = "after=0" ] ;;
     *) false ;;
   esac
 }
@@ -123,7 +137,7 @@ setup() {
       esac
       ;;
     mksh) [ "$output" = "hook_registrations=2" ] ;;
-    bash | zsh | zsh-sh | dash | busybox | posh | yash) [ "$output" = "hook_registrations=1" ] ;;
+    bash | zsh | zsh-sh | bash-sh | dash | busybox | posh | yash) [ "$output" = "hook_registrations=1" ] ;;
     *) false ;;
   esac
 }
@@ -132,8 +146,12 @@ setup() {
   run_lab "$PROBE" direct posix --hook prompt
   [ "$status" -eq 0 ]
   case $FAMILY in
-    zsh) [ "$output" = "rc=0 pwd=" ] || [ "$output" = "rc=127 pwd=" ] || [ "$output" = "rc=1 pwd=" ] ;;
-    bash | zsh-sh | dash | busybox | posh | mksh | ksh93 | yash) [ "$output" = "rc=0 pwd=/alpha" ] ;;
+    zsh)
+      # The last line is the probe's report; zsh may print "command not found: cd" before it.
+      last=${lines[${#lines[@]} - 1]}
+      [ "$last" = "rc=0 pwd=" ] || [ "$last" = "rc=127 pwd=" ] || [ "$last" = "rc=1 pwd=" ]
+      ;;
+    bash | zsh-sh | bash-sh | dash | busybox | posh | mksh | ksh93 | yash) [ "$output" = "rc=0 pwd=/alpha" ] ;;
     *) false ;;
   esac
 }
@@ -145,7 +163,8 @@ setup() {
 }
 
 @test "zsh and bash register different hooks for --hook pwd and --hook prompt" {
-  run_lab_c 'zoxide init zsh | grep -c "^chpwd_functions+=(__zoxide_hook)"; zoxide init zsh --hook prompt | grep -c "^precmd_functions+=(__zoxide_hook)"; zoxide init zsh --hook none | grep -c "functions+=(__zoxide_hook)"'
+  # The registration line is indented inside a guard in zoxide 0.9.3 and at column 1 in 0.10.0.
+  run_lab_c 'zoxide init zsh | grep -c "^[[:space:]]*chpwd_functions+=(__zoxide_hook)"; zoxide init zsh --hook prompt | grep -c "^[[:space:]]*precmd_functions+=(__zoxide_hook)"; zoxide init zsh --hook none | grep -c "functions+=(__zoxide_hook)"'
   [ "$output" = "1
 1
 0" ]

@@ -84,6 +84,7 @@ Unknown directives only log a warning and the unit still loads; a directive or s
 A template unit has `@` before the suffix (`backup@.service`); the string between `@` and the suffix is the instance, available as `%i` (escaped form) and `%I` (unescaped form), and `%p`, `%n`, `%N`, `%t`, `%S`, `%%` and the rest of the specifier table are replaced when the unit is loaded (`systemd.unit(5)` "Specifiers").
 Escaping maps any byte except NUL into the unit-name alphabet: `/` becomes `-`, every byte that is not an ASCII alphanumeric or `:`, `_`, `.` becomes a C-style `\xNN` escape, and a leading `.` is escaped too; for paths a leading, trailing or duplicate `/` is dropped first, and `/` alone is `-` (`systemd.unit(5)` "String Escaping for Inclusion in Unit Names", `systemd-escape(1)`).
 `unit-escape.sh` in the lab models exactly that algorithm and is checked against the examples printed in those two pages, plus a round trip of every byte value from 1 to 255.
+The test starts the shell under `LC_ALL=C` so yash preserves those bytes when decoding its arguments.
 
 ### Ordering is separate from requirement
 

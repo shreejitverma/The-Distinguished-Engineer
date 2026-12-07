@@ -94,6 +94,7 @@ If `IFS` is unset it behaves as space, tab and newline; if it is set and empty, 
 Whitespace `IFS` characters collapse; every non-whitespace `IFS` character is a terminator, so `a:b:` is two fields and `:` alone is one empty field, and a trailing terminator does not start a new field.
 Only bytes that came from an unquoted expansion are examined; literal bytes in the word are never split.
 The lab measures the one famous exception: `zsh --emulate sh` returns an extra empty field for a trailing non-whitespace delimiter (`a:b:` gives three fields, `:a::b:` gives five), where POSIX and every other shell the lab ran give two and four.
+posh 0.14.1 errs the other way for a value made only of delimiters: with `IFS=:` the value `:` gives no field at all and `::` gives one, where POSIX gives one and two (measured in the shell matrix, 2026-12-02; the lab asserts the `:` case).
 Zsh also never splits an arithmetic result, even in `sh` emulation, and neither does posh 0.14.1, while the specification does (lab test "arithmetic results are field split like any other unquoted expansion"; posh measured in the shell matrix, as of 2026-11).
 
 ### 4. Pathname expansion (POSIX.1-2024 XCU 2.6.6, 2.14.3)

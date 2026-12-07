@@ -1,0 +1,5 @@
+in:2
+out:1
+same-cwd
+3 1
+exit=0

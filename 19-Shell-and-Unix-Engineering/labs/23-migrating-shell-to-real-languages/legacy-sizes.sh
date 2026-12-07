@@ -5,6 +5,7 @@
 dir=$1
 # shellcheck disable=SC2045 # the fixture iterates over ls output on purpose: that is the legacy bug
 for f in $(LC_ALL=C ls "$dir"); do
+  # shellcheck disable=SC2312 # ignoring the status of wc is the other legacy bug the fixture keeps
   size=$(wc -c <"$dir/$f" | tr -d ' ')
   echo "$size $f"
 done

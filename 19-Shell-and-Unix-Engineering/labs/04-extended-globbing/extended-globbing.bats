@@ -296,8 +296,14 @@ $plain" ] ;;
 @test "bash reads extglob when it parses, so shopt on the same line is too late" {
   case $(lab_shell_family) in
     bash)
+      version=$(bash_version_number)
       run_lab_c 'shopt -s extglob; case a in @(a|b)) echo yes ;; esac'
-      [ "$status" -eq 2 ]
+      if [ "$version" -eq 404 ]; then
+        # bash 4.4 exits 1 rather than 2 for a syntax error inside -c
+        [ "$status" -eq 1 ]
+      else
+        [ "$status" -eq 2 ]
+      fi
       [[ $output == *"syntax error near unexpected token"* ]]
       run_lab_c 'shopt -s extglob
 case a in @(a|b)) echo yes ;; esac'

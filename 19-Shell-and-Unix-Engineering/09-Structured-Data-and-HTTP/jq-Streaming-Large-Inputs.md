@@ -232,7 +232,7 @@ Every test has passed at least once under each of bash 5.3.15, zsh, and dash on 
 | zsh native | Same assertions pass; do not write a stderr-to-pipe redirect followed by `>/dev/null` before a pipe, because `MULTIOS` then duplicates stdout into the pipe | lab passes under zsh here; by hand, 2026-11-27: `echo hi 2>&1 >/dev/null \| cat` printed `hi` under zsh, and nothing under `setopt nomultios`, `emulate sh`, or bash; zshmisc(1), "Redirection", MULTIOS: a pipe is an implicit redirection, so `date >foo \| cat` writes to both |
 | zsh with `--emulate sh` | The lab was not run under it; the `MULTIOS` probe above printed nothing under `emulate sh` | by hand, 2026-11-27 |
 | dash | Same assertions pass; Debian's dash 0.5.12-12 (through its patch `0021-jobs-Implement-pipefail-option.patch`) and Homebrew's dash 0.5.13.5 both accept `set -o pipefail` and report 1 for `false \| true`, but a dash build without it rejects the option, so probe with `set -o pipefail 2>/dev/null` or check `jq` status separately | lab passes under dash here; `pipefail` checked by hand in the Debian image and on the host, 2026-11-27; Debian dash patch list; see also [[SIGPIPE-and-EPIPE]] |
-| ksh93 | Pipeline stages use sockets in 1.0.10, so a cut-off producer can see `ECONNRESET` instead of `EPIPE`; a killed stage reports 256 + N | measured in the shell matrix; this lab does not assert it |
+| ksh93 | Pipeline stages use sockets in 1.0.10, so a cut-off producer can see `ECONNRESET` instead of `EPIPE`; a killed stage reports 256 + N | measured in the shell matrix: awk printed `write failure (Connection reset by peer)` in one Debian run of the `first(inputs)` test (2026-12-06), so the lab discards the producer's stderr and asserts the cut-off through the marker file |
 | mksh, posh, BusyBox ash | The lab was not run under them | not run for this lab |
 | yash | A stage killed by `SIGPIPE` reports 384 + N, so a `pipefail` status is 397, not 141 | measured in the shell matrix; this lab does not assert it |
 | GNU, BSD and macOS, BusyBox, uutils utilities | The lab uses `awk`, `head -c`, `tr`, `od -An -tx1`, `wc -c`, `cmp`, `grep -c`; run only with macOS utilities here | not run on other platforms |
@@ -308,6 +308,7 @@ file                       jq -c '.[]'      jq -n --stream reduce
 ```
 
 The streaming column stays flat as the input grows more than twentyfold; the parsed column grows with it.
+The automated RSS test uses `jq length` and `jq --stream empty` to compare parser memory without serializing each record or reducing each event.
 Expected lab output for the whole file is `1..27` followed by 27 `ok` lines (bats TAP format).
 
 ## Pitfalls

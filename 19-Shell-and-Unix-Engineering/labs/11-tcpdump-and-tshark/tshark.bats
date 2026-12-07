@@ -1,15 +1,23 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016,SC2312 # the single-quoted code belongs to the shell under test; the substitutions feed exact comparisons
 # tshark reading the same savefile: display filters, field extraction, stream follow, conversation
-# statistics, and the two-pass rule. tshark must be installed: a missing tool fails these tests.
+# statistics, and the two-pass rule.
+
+setup_file() {
+  load ../lib/lab
+  command -v tshark >/dev/null 2>&1 || {
+    echo "tshark is not installed" >&2
+    return 1
+  }
+  run_lab "$BATS_TEST_DIRNAME/mkpcap.sh" "$BATS_FILE_TMPDIR/t.pcap"
+  [ "$status" -eq 0 ]
+}
 
 setup() {
   load ../lib/lab
   LAB=$BATS_TEST_DIRNAME
-  PCAP=$BATS_TEST_TMPDIR/t.pcap
+  PCAP=$BATS_FILE_TMPDIR/t.pcap
   export TZ=UTC0
-  run_lab "$LAB/mkpcap.sh" "$PCAP"
-  [ "$status" -eq 0 ]
 }
 
 @test "a display filter sees IPv6 and 802.1Q SYNs that tcp[tcpflags] cannot" {
@@ -43,7 +51,7 @@ setup() {
 }
 
 @test "a capture-filter expression is not a display filter and tshark exits non-zero" {
-  run_lab_c 'tshark -n -r "$1" -Y "tcp port 80" 2>&1 >/dev/null' sh "$PCAP"
+  run_lab "$LAB/tsfields.sh" "$PCAP" 'tcp port 80' frame.number
   [ "$status" -ne 0 ]
   [[ $output == *"unexpected"* ]]
 }

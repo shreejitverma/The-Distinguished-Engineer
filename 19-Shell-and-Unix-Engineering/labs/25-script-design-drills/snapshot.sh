@@ -91,19 +91,21 @@ cleanup() {
   have_lock=0
 }
 
-# fatal SIGNAL: clean up, restore the default action, and die by the same signal so that the
-# caller sees a death by signal, not an exit status that merely looks like one.
+# fatal SIGNAL STATUS: clean up, restore the default action, and die by the same signal so that
+# the caller sees a death by signal, not an exit status that merely looks like one. The exit with
+# 128 + N is the fallback when self-kill does not terminate immediately (PID 1, or top-level zsh;
+# when zsh unwinds a function on HUP, its restored zhandler intercepts SIGHUP and exits 1).
 fatal() {
   cleanup
   trap - EXIT
   trap - "$1"
   kill -s "$1" "$$"
-  exit 1
+  exit "$2"
 }
 
 trap cleanup EXIT
-trap 'fatal HUP' HUP
-trap 'fatal TERM' TERM
+trap 'fatal HUP 129' HUP
+trap 'fatal TERM 143' TERM
 
 while getopts ':hnk:i:' opt; do
   case $opt in
@@ -115,7 +117,13 @@ while getopts ':hnk:i:' opt; do
     k) keep=$OPTARG ;;
     i) id=$OPTARG ;;
     :) usage_error "option -$OPTARG needs an argument" ;;
-    '?') usage_error "unknown option -$OPTARG" ;;
+    '?')
+      # posh 0.14.1 returns '?' instead of ':' when an option in ":hnk:i:" lacks its argument.
+      case ${OPTARG-} in
+        k | i) usage_error "option -$OPTARG needs an argument" ;;
+        *) usage_error "unknown option -${OPTARG-?}" ;;
+      esac
+      ;;
     *) usage_error "unhandled getopts result $opt" ;;
   esac
 done

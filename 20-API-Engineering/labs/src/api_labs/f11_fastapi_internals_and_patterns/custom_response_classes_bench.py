@@ -42,7 +42,7 @@ REPEAT = 41
 HTTP_REQUESTS = 41
 
 
-def _median_ms(fn: Callable[[], bytes], repeat: int = REPEAT) -> float:
+def _median_ms(fn: Callable[[], bytes], repeat: int) -> float:
     fn()  # warm caches and pydantic-core's expected_json_size hint
     samples: list[float] = []
     for _ in range(repeat):
@@ -105,7 +105,7 @@ def bench_encoders() -> None:
     print(f"encoders, {ITEMS} items, median of {REPEAT} calls")
     for name, fn in paths:
         size = len(fn())
-        ms = _median_ms(fn)
+        ms = _median_ms(fn, REPEAT)
         print(f"  {name:32s} {ms:8.2f} ms  peak {_peak_kib(fn):9.1f} KiB  {size} bytes")
     tree = adapter.dump_python(p_data, mode="json")
     print(f"  distinct objects in dump_python(mode=json) tree: {_distinct_objects(tree)}")

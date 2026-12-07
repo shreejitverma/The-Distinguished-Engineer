@@ -107,6 +107,7 @@ The `forwarded-tcpip` direction is stricter: implementations "MUST reject these 
 4. Each socket becomes a channel of type `SSH_CHANNEL_PORT_LISTENER` with the TCP window and packet defaults.
 5. The function returns success if at least one address bound; a `::1` that is taken next to a free `127.0.0.1` therefore does not fail the forward.
    The debug-1 line `Local forwarding listening on ADDR port N.` is printed for each address before its `bind`, so it names attempted addresses; the lab reads it only in runs where the forward then carried data.
+   It is also no readiness signal: the matrix images log `::1` first, and a probe sent to `127.0.0.1` as soon as that first line appeared was sometimes refused, so the lab waits for `Entering interactive session`, which `client_loop` logs only after `ssh_session2` has run `ssh_init_forwarding` `(ssh.c, ssh_session2; clientloop.c, client_loop)`.
 6. When the listener becomes readable, `channel_post_port_listener` calls `accept`, sets `TCP_NODELAY`, optionally sets `SO_KEEPALIVE`, creates a channel in state `SSH_CHANNEL_OPENING`, and `port_open_helper` sends `SSH_MSG_CHANNEL_OPEN` `direct-tcpip` whose originator fields come from `getpeername` of the accepted socket `(channels.c, channel_post_port_listener, port_open_helper)`.
 7. On the server, `server_input_channel_open` dispatches to `server_request_direct_tcpip`, which refuses unless `AllowTcpForwarding` permits local forwarding, the key's `port-forwarding` flag is on, and `DisableForwarding` is off `(serverloop.c, server_request_direct_tcpip)`.
 8. `channel_connect_to_port` then matches the destination against the user permissions (`permitopen`) and the administrator permissions (`PermitOpen`), and both must allow it `(channels.c, channel_connect_to_port)`.
@@ -148,6 +149,11 @@ The string `0.0.0.0` is special only for a compatibility flag `SSH_OLD_FORWARD_A
 3. The server refuses the request if remote forwarding is disallowed, the key forbids it, `DisableForwarding` is set, or the request has port 0 with want-reply false `(serverloop.c, server_input_global_request)`.
 4. Otherwise `channel_setup_remote_fwd_listener` first applies `PermitListen` and the key's `permitlisten`, then binds as above.
 5. With port 0, the server allocates one port and reuses it for every address family, and replies `SSH_MSG_REQUEST_SUCCESS` with that port as a `uint32` (RFC 4254 7.1).
+   The kernel picks the number on the first address that binds (`::1` for loopback here, on macOS and in the matrix images), and sshd then binds that same number on the other family `(channels.c, channel_setup_fwd_listener_tcpip)`.
+   The number is guaranteed free only on the first family: if any socket already holds it on `127.0.0.1`, that bind fails, sshd only logs `bind [127.0.0.1]:PORT: Address in use`, and the client is still told the port.
+   On Linux a `::1` allocation ignores IPv4 use (with 2000 IPv4 loopback ports held, 259 of 2000 `::1` allocations were taken on `127.0.0.1`), and even a `TIME_WAIT` on `127.0.0.1:PORT` blocks sshd's `SO_REUSEADDR` bind; macOS avoided the IPv4 ports in 500 of 500 allocations.
+   The lab hit this without any load: 2 of about 200 probes of `127.0.0.1` were refused, with nothing listening on the port and sshd's log showing the failed bind; each target the lab starts closes first and so leaves such a `TIME_WAIT` on its own port.
+   The lab therefore probes the address sshd allocated on, read from the last `Local forwarding listening on ADDR port 0.` line before `Allocated listen port` in sshd's log.
 6. The client prints `Allocated port N for remote forward to HOST:PORT` at INFO level and patches its own permission entry with the allocated port so the later `forwarded-tcpip` opens match.
 7. On each remote connection the server sends `forwarded-tcpip` carrying the address that was connected, the port, and the originator; the client looks up its recorded forward and connects to the destination.
 
@@ -167,6 +173,7 @@ What the decoders accept is narrow, and the lab asserts each limit:
 - `BIND` and `UDP ASSOCIATE` close the connection without a reply (lab: `closed` for commands 2 and 3).
 - The reply is queued in the channel output buffer and is sent only after the server confirms the channel open, so the client's SOCKS library sees the success reply only after the remote `connect()` succeeded; a refused destination produces no SOCKS reply at all, just EOF (lab: `method=0500` then `EOF`).
 - The success reply reports bound address `0.0.0.0` and a bound port equal to the requested destination port (lab: `reply=0500000100000000c402` for destination port `0xc402`).
+  That port echo is new in OpenSSH 10.3, whose rewritten SOCKS parser puts `dest_port` in the reply; 10.2 and older set it to 0 with the comment `/* ignored */` (`channels.c` at V_10_2_P1), so the 10.0p2 client in the matrix images replies `05000001000000000000`, and the lab asserts each by the client version.
 
 Two consequences follow.
 A SOCKS client cannot distinguish "refused", "unreachable", and "denied by `PermitOpen`", because OpenSSH never emits a SOCKS error code.
@@ -254,21 +261,24 @@ That is why `shutdown(SHUT_WR)` on the application side reaches the target as an
 ## Portability
 
 Two things vary: the shell that drives a tunnel from a script, and the SSH implementation at each end.
-The lab drives everything from a POSIX `sh` script under `LAB_SHELL`; this draft ran it only under the macOS host `sh` (bash 3.2.57 in POSIX mode), and the integrator's matrix decides the rest.
-Cells that cite the matrix state a fact measured there for another lab and relevant to the driver; none of them was re-run for this note.
+The lab drives everything from a POSIX `sh` script under `LAB_SHELL`.
+On 2026-12-05 all 24 tests passed under every shell of the Alpine 3.22 and Debian 13 matrix images (OpenSSH 10.0p2) and under the macOS host shells.
+Cells marked "shell matrix fact" state a fact measured there for another lab and relevant to the driver.
 
 | Shell | What matters for a script that manages a tunnel | Evidence |
 | --- | --- | --- |
 | POSIX sh and macOS `/bin/sh` (bash 3.2 in POSIX mode) | `ssh -N ... &`, poll the log for readiness, `kill`, `wait` returns 0; all 24 lab tests pass | lab, macOS host, 2026-11-29 |
-| macOS bash 3.2 | can print a `Terminated` job notice when a script kills its own background job; wrap cleanup in `{ ...; } 2>/dev/null` | shell matrix fact |
+| macOS bash 3.2 | can print a `Terminated` job notice when a script kills its own background job; wrap cleanup in `{ ...; } 2>/dev/null`; once failed `echo` with `write error: Interrupted system call` when the `ssh` master it had just told to exit died during the write, so the driver reaps its children before printing | shell matrix fact; host matrix run, 2026-12-05 |
 | current bash | a bare `wait` forgets every job, so a later `wait PID` gives 127; wait on named PIDs | shell matrix fact |
-| zsh native | does not split an unquoted `$SSH_OPTS` string; `--emulate sh` does; pass options as separate quoted words | shell matrix fact |
+| zsh native | does not split an unquoted `$SSH_OPTS` string; `--emulate sh` does; pass options as separate quoted words; `status` is a read-only special parameter (the same value as `$?`), so the driver keeps `ssh`'s wait status in `rc` (the first version used `status` and failed under zsh with `read-only variable: status`) | shell matrix fact; lab run under zsh 5.9.2 on macOS, 2026-12-05 |
 | dash | the driver avoids `$'...'`, which dash 0.5.12 lacks; no other divergence recorded against this driver | shell matrix fact, reading `sshlab.sh` |
 | ksh93 | a signal-killed child gives status 256 + N, but `ssh -N` handles `SIGTERM` itself and exits 0 | shell matrix fact, `(clientloop.c, client_loop)` |
 | mksh | catches `SIGTERM`, so a `kill` between `fork` and `execve` is swallowed; poll the log until `ssh` is running before killing | shell matrix fact |
 | yash | a signal-killed child gives 384 + N; same `ssh -N` caveat as ksh93 | shell matrix fact |
 | posh | `set -u` aborts on an empty `"$@"`, so pass `${1+"$@"}`; leaves `SIGINT` at default in asynchronous lists where other shells ignore it; no `sleep` builtin | shell matrix fact |
-| BusyBox ash | the driver uses `sleep 0.1`, which is not POSIX; BusyBox 1.37.0 `sleep 0.1` exits 0 in the Alpine matrix image; the matrix images have no `ssh` or `sshd`, so the lab itself has not run there | `sleep` checked in the Alpine image, 2026-11-28; the lab was not run under BusyBox ash |
+| BusyBox ash | the driver uses `sleep 0.1`, which is not POSIX; BusyBox 1.37.0 `sleep 0.1` exits 0 in the Alpine matrix image | `sleep` checked in the Alpine image, 2026-11-28; lab run in the shell matrix, 2026-12-05 |
+| every shell | a background job's `>file` truncates only once the job is scheduled, so a driver that polls a log or port file reused from the previous run can read stale lines; `start_ssh` and `start_target` now empty the file before the fork (seen as intermittent wrong `listen=` and refused targets in the Alpine image) | shell matrix, 2026-12-05 |
+| yash | a background command with a redirection that does not exec leaves a forked shell waiting for it, so `$!` names that shell; killing it orphaned the target, which kept the caller's stderr open and hung the run, so `start_target` starts the probe as `{ exec ...; } >file &` | lab run under yash in the Alpine image, 2026-12-05 |
 
 | Implementation or platform | Forwarding behavior | Evidence |
 | --- | --- | --- |
@@ -277,6 +287,8 @@ Cells that cite the matrix state a fact measured there for another lab and relev
 | OpenSSH 7.6 and later | `-R PORT` as a client-side SOCKS proxy, needs no server support | release notes 7.6 |
 | OpenSSH 7.8 and later | `PermitListen` and `permitlisten=` | release notes 7.8 |
 | OpenSSH 9.2 and later | `~C` command line off by default | release notes 9.2 |
+| OpenSSH before 10.3 | the `-D` SOCKS5 success reply carries port 0, not the destination port | `channels.c` at V_10_2_P1; lab, 10.0p2 in the matrix images |
+| OpenSSH before 10.6 | `ssh -G -o TCPKeepAlive=all` exits 255 with `command-line line 0: unsupported option "all".` | lab, 10.0p2 in the matrix images |
 | OpenSSH 10.6 and later | `TCPKeepAlive all` reaches forwarded sockets; the LZ77 compression coder is disabled, so `Compression` is less effective | release notes 10.6; the lab's `ssh -G -o TCPKeepAlive=all` test branches on support |
 | Dropbear server | `-j` disables local forwarding (including unix stream forwards), `-k` disables remote forwarding, `-a` lets remote hosts connect to forwarded ports; `authorized_keys` supports `no-port-forwarding`, `restrict`, `permitopen=`, `permitlisten=` (port only) | `(dropbear.8)` |
 | Dropbear client | `-L`, `-R`, and `-B` (netcat-alike) are documented; no `-D` appears in `dbclient.1` | `(dbclient.1)` |
@@ -300,9 +312,9 @@ run_ssh() {
     -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no \
     -o BatchMode=yes "$@" lab-host
 }
-# local forward: start ssh in the background, wait for the listener, probe, report
+# local forward: start ssh in the background, wait until every listener is set up, probe, report
 start_ssh "$dir" -N -L "${bind:+$bind:}$port:127.0.0.1:$T"
-wait_for "$dir/ssh.log" 'Local forwarding listening' 20
+wait_for "$dir/ssh.log" 'Entering interactive session' 20
 reply=$("$probe" ask 127.0.0.1 "$port" hello) || true
 ```
 
@@ -448,6 +460,7 @@ The lab needs `sshd`, `ssh-keygen`, and a C compiler on the machine, and fails l
   Use `ChannelTimeout` to close idle forwards.
 - Host keys still matter: the lab uses `StrictHostKeyChecking=no` and `UserKnownHostsFile=/dev/null` only because it talks to a throwaway local `sshd`; a production script must pin host keys, because a man-in-the-middle on a forward sees plaintext inside the tunnel.
 - Pick ports without a race: the lab picks a free port and then binds it, which can lose a race, so production code should ask the kernel (`-R 0`, a Unix socket, or a port-0 listener it controls) and read the result.
+  With `-R 0` and no bind address the port is reserved only on the first loopback family, so bind the forward to one family (`-R 127.0.0.1:0:...`) when clients will connect to `127.0.0.1`.
 - Supervise, do not trust: wrap the tunnel in a supervisor that restarts with backoff, bound every wait, and tear down with `ssh -O exit` on a control socket so no orphaned `ssh` remains (the lab kills only the PIDs it started and asserts the exit status).
 - Compression off, `Tunnel` off, and agent forwarding off are the safe defaults; none of them is needed for a plain port forward.
 

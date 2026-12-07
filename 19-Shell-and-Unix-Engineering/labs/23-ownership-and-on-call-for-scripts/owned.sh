@@ -123,16 +123,15 @@ clean() {
 # set_name DEFAULT: use the explicit name or the script basename as a state key.
 set_name() {
   NAME=${NAME:-$1}
-  sn_safe=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-
   case $NAME in
-    *[!"$sn_safe"]*)
+    *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*)
       sn_rest=$NAME
       NAME=
       while [ -n "$sn_rest" ]; do
         sn_char=${sn_rest%"${sn_rest#?}"}
         sn_rest=${sn_rest#?}
         case $sn_char in
-          ["$sn_safe"]) NAME=$NAME$sn_char ;;
+          [abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]) NAME=$NAME$sn_char ;;
           *) NAME=${NAME}_ ;;
         esac
       done
@@ -299,11 +298,12 @@ lint_file() {
     return
   fi
   read_header "$lf_file"
-  lf_problems=$HDR_PROBLEMS
-  while [ -n "$lf_problems" ]; do
-    finding "$lf_file" "${lf_problems%%"$NL"*}"
-    lf_problems=${lf_problems#*"$NL"}
-  done
+  while IFS= read -r lf_problem; do
+    [ -n "$lf_problem" ] || continue
+    finding "$lf_file" "$lf_problem"
+  done <<EOF
+$HDR_PROBLEMS
+EOF
   if [ -z "$HDR" ]; then
     finding "$lf_file" "no-header: no '# key: value' lines directly after the shebang"
     return
@@ -516,7 +516,9 @@ cmd_run() {
   shift
   [ -r "$REGISTRY" ] || fatal "registry not readable: $REGISTRY"
   [ -d "$STATE" ] || fatal "state directory missing: $STATE"
-  reg_lookup _fallback && active_routes || fatal "registry has no usable active _fallback row, so an unowned failure could not be routed"
+  if ! reg_lookup _fallback || ! active_routes; then
+    fatal "registry has no usable active _fallback row, so an unowned failure could not be routed"
+  fi
   FALLBACK_PAGE=$R_PAGE
   set_name "${script##*/}"
   get_now

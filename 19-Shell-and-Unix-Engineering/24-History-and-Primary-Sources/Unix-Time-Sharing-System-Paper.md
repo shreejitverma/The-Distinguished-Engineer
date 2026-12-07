@@ -256,12 +256,15 @@ Legend: "measured" means I ran the check on the macOS host on 2026-11-29 (aarch6
 | bash 5.3 | `/dev/null` at top level (measured on 5.3.15 and 5.3.20); not for an `&` command inside a compound command that has an input pipe, by design: `execute_in_subshell` sets `stdin_redir` and `execute_connection` then skips `CMD_STDIN_REDIR` (measured on 5.3.20; bash-5.3 execute_cmd.c) | ignored (matrix) | yes (measured) | 143 (128 + N) |
 | zsh 5.9.2 native | inherits the script's stdin (measured) | ignored (matrix) | yes (measured) | 143 |
 | zsh `--emulate sh` | inherits (measured) | ignored (lab asserts) | yes (measured) | 143 |
-| dash 0.5.13.5 (Debian matrix: 0.5.12) | `/dev/null` (measured; `forkchild`) | ignored (`forkchild` calls `ignoresig`) | yes (measured) | 143 |
+| dash 0.5.13.5 (Debian matrix: 0.5.12) | `/dev/null` (measured; `forkchild`) | ignored (`forkchild` calls `ignoresig`) | yes on 0.5.13.5 (measured); no on packaged 0.5.12 (Debian 13, Alpine 3.22), which reads a seekable script ahead, so `cat` gets end of file and the shell runs the remaining lines itself (matrix, 2026-12) | 143 |
 | ksh93 (macOS 93u+ 2012; Debian 93u+m 1.0.10) | `/dev/null` (measured on 93u+ 2012; 93u+m lab asserts) | ignored (matrix) | yes (measured on 93u+) | 271, which is 256 + 15 (matrix) |
-| mksh (R59) | `/dev/null` (lab asserts) | R59 2025/04/26 ignored; R59 2020/10/31 default (matrix) | lab asserts | 143 |
-| yash 2.58.1 | `/dev/null` (lab asserts) | ignored (matrix) | lab asserts | 399, which is 384 + 15 (matrix) |
-| posh 0.14.1 | `/dev/null` (lab asserts) | default, not ignored (matrix) | lab asserts | 143 (matrix) |
-| BusyBox ash 1.37.0 | `/dev/null` (lab asserts) | ignored (matrix) | lab asserts | 143 (128 + N, as in most shells) |
+| mksh (R59) | `/dev/null` (lab asserts) | R59 2025/04/26 ignored; R59 2020/10/31 default (matrix) | yes (matrix, 2026-12) | 143 |
+| yash 2.58.1 | `/dev/null` (lab asserts) | ignored (matrix) | yes (matrix, 2026-12) | 399, which is 384 + 15 (matrix) |
+| posh 0.14.1 | `/dev/null` (lab asserts) | default, not ignored (matrix) | yes (matrix, 2026-12) | 143 (matrix) |
+| BusyBox ash 1.37.0 | `/dev/null` (lab asserts) | ignored (matrix) | no: it reads a seekable script ahead, as packaged dash 0.5.12 does (matrix, 2026-12) | 143 (128 + N, as in most shells) |
+
+The lab feeds these scripts as `sh <file`, with no `-s`, because posh 0.14.1 rejects `-s` with `posh: -s: unknown option` (matrix, 2026-12); without operands every shell here reads commands from standard input.
+The read-ahead shells are identified independently of the test output: BusyBox ash by `BB_ASH_VERSION`, and dash 0.5.12 by the package that owns the binary, because dash has no version variable; [[Thompson-and-PWB-Shells]] measures the same split with a child's `lseek`.
 
 Everything else the lab asserts is shell-independent kernel or C behavior, run through `run_lab_c` so the shell under test only starts the probe.
 
@@ -426,6 +429,7 @@ sigdisp       int=default quit=default (foreground)
 > [!warning] A command that reads standard input eats the script
 > Trigger: a script fed on standard input (for example `curl ... | sh`, see [[Piped-Installers]]) runs a command that reads standard input, such as `cat`, `ssh` or `read`.
 > Symptom: the command consumes the following lines of the script, which then never run; in the lab `/bin/cat` followed by `hello` and `echo after` prints both lines and the shell sees end of file.
+> A shell that reads a seekable script ahead (packaged dash 0.5.12, BusyBox ash 1.37.0) instead leaves `cat` at end of file and runs the lines itself, so `hello: not found` and `after` appear; from a pipe, as in `curl ... | sh`, no shell can seek back, so only a shell that reads one byte at a time meets the POSIX rule there (XCU sh, STDIN).
 > Cause: POSIX makes the shell leave the file pointer "directly after the command it has read" (POSIX.1-2024 XCU sh, STDIN), and paper section 6.5's children inherit the shell's descriptors.
 > Fix: give such commands their own input, `ssh -n` or `</dev/null`, or run the script from a file.
 
@@ -520,6 +524,7 @@ The reading list order in this folder matters here: the next note, [[McIlroy-and
 > > The shell reads and starts `/bin/cat`; `cat` inherits the shell's standard input, positioned right after that line, and copies the remaining lines to the output until end of file.
 > > The shell then finds end of file and exits, so `echo after` never runs as a command.
 > > POSIX requires this positioning (XCU sh, STDIN).
+> > Packaged dash 0.5.12 and BusyBox ash 1.37.0 break it for a seekable file: they read the file ahead, so `cat` copies nothing and the shell runs `hello` (not found) and `/bin/echo after` itself (lab test 24).
 > >
 > > Follow-up: What changes if the same text is run as a file, `sh script`?
 

@@ -1,0 +1,7 @@
+in f: x 2
+3
+in f: 1 3
+g sees 3
+h:inner
+outer
+exit=0

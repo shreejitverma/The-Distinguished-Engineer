@@ -255,22 +255,22 @@ path_has() {
 path_prepend() {
   path__valid "$1" || return 1
   path__build remove "$1" drop none
-  if [ "$path__n" -eq 0 ]; then
-    PATH=$1
-  else
-    PATH=$1:$path__out
-  fi
+  case $path__n in
+    0) PATH=$1 ;;
+    *) PATH=$1:$path__out ;;
+  esac
 }
 ```
 
-The first test runs this in the shell under test and asserts three lines:
+The library uses `case` instead of `[` because yash 2.58.1 finds its `[`, `test`, `echo`, and `printf` builtins only while `PATH` holds a file of that name, so with `PATH=/a:/b:/c` every `[` failed with ``no such command `['`` (measured in the Alpine shell matrix image); the `path_helper` model runs `test` through `command -p` instead.
+The first test runs this in the shell under test and asserts three lines (`command -p printf` because posh 0.14.1 and mksh R59 have no `printf` builtin and yash needs one on `PATH`, so with `PATH=/a:/b:/c` a plain `printf` is not found there; the `path_helper` model prints the same way, measured in the shell matrix images):
 
 ```sh
 . ./pathlib.sh
 PATH=/a:/b:/c
-path_prepend /c; printf "%s\n" "$PATH"
-path_prepend /d; printf "%s\n" "$PATH"
-path_prepend /d; printf "%s\n" "$PATH"
+path_prepend /c; command -p printf "%s\n" "$PATH"
+path_prepend /d; command -p printf "%s\n" "$PATH"
+path_prepend /d; command -p printf "%s\n" "$PATH"
 ```
 
 ```text
@@ -407,7 +407,7 @@ The lab's `path_audit.sh` does exactly this before it runs `find`, so a hostile 
 
 The `eval` in the profile is itself a small injection surface, and it is worth being exact about it.
 The program's output is shell code assembled from root-owned files and from an inherited environment variable.
-The files are trusted only as far as `/etc/paths.d` is root-controlled; a line containing a backquote runs as the user at login (lab test 16 shows `INJECTED` appearing in `PATH` instead of the literal text).
+The files are trusted only as far as `/etc/paths.d` is root-controlled; a line containing a backquote runs as the user at login (lab test 16 writes ``/opt/inj/`command -p echo INJECTED` `` and shows `/opt/inj/INJECTED` in `PATH` instead of the literal text; `command -p` because yash would not find `echo` on the test's `PATH`).
 The inherited `PATH` is copied through unescaped, so if a login shell is ever started with an attacker-chosen `PATH`, the quote and dollar characters in it are interpreted by the profile's `eval`; the inheritance chain for a normal login does not give an attacker that control, but a forwarded or injected environment would (for example one that a daemon passes through).
 Neither case is a flaw in the idea of `path_helper`, but both are reasons to keep `/etc/paths.d` locked down, to avoid special characters in directory names, and to treat any code that `eval`s tool output as code you own.
 The lab keeps the escaping behavior byte-compatible with the real tool precisely so that the tests document the gap rather than paper over it.

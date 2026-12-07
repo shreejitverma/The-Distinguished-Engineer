@@ -12,7 +12,10 @@ src=$1 n=$2
 draw() {
   # shellcheck disable=SC3028 # RANDOM is not POSIX; the point is to see what each shell does
   case $src in
-    urandom) od -An -N4 -tu4 /dev/urandom | tr -d ' \n' ;;
+    urandom)
+      v=$(od -An -N4 -tu4 /dev/urandom) || return 1
+      printf '%s' "${v#"${v%%[! ]*}"}" # od pads the number with blanks
+      ;;
     awk) awk 'BEGIN { srand(); printf "%d", rand() * 4294967296 }' ;;
     random) printf '%s' "${RANDOM-unset}" ;;
     *) return 2 ;;
@@ -28,7 +31,7 @@ case $src in
     ;;
 esac
 dir=$(mktemp -d "${TMPDIR:-/tmp}/herd.XXXXXX") || exit 1
-trap 'rm -f "$dir"/w.*; rmdir "$dir"' EXIT
+trap 'rm -f "$dir"/w.* "$dir/all"; rmdir "$dir"' EXIT
 
 i=1
 while [ "$i" -le "$n" ]; do
@@ -41,5 +44,6 @@ if grep -q unset "$dir"/w.*; then
   echo "RANDOM is unset"
   exit 3
 fi
-distinct=$(cat "$dir"/w.* | sort -u | wc -l)
+sort -u "$dir"/w.* >"$dir/all"
+distinct=$(wc -l <"$dir/all")
 printf 'distinct=%d of %d\n' "$distinct" "$n"

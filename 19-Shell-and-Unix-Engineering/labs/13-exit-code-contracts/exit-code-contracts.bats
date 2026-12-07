@@ -138,7 +138,13 @@ xargs_flavor() {
 @test "a syntax error exits with a code the shell chooses, not the script" {
   run_lab_c 'if'
   case $(lab_shell_family) in
-    bash | dash | busybox | yash) [ "$status" -eq 2 ] ;;
+    bash)
+      case $(lab_shell_version) in
+        4.4.*) [ "$status" -eq 1 ] ;; # measured with bash 4.4.23; 3.2, 5.1, 5.2, and 5.3 exit 2
+        *) [ "$status" -eq 2 ] ;;
+      esac
+      ;;
+    dash | busybox | yash) [ "$status" -eq 2 ] ;;
     zsh | zsh-sh | mksh | posh) [ "$status" -eq 1 ] ;;
     ksh93) [ "$status" -eq 3 ] ;;
     *) false ;;
@@ -161,8 +167,8 @@ xargs_flavor() {
   observe run "${LAB_SHELL_WORDS[@]}" "$PASS" status /bin/sh -c 'kill -TERM $$'
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
-    bash | dash | zsh | zsh-sh | mksh | posh | busybox) [ "$output" = "exited 143" ] ;;
-    yash) [ "$output" = "signaled 15" ] ;; # exit 399 = 384 + 15 makes yash kill itself
+    # yash 2.58.1 holds 399 = 384 + 15 in $?, and exit passes it to _Exit, which keeps the low 8 bits
+    bash | dash | zsh | zsh-sh | mksh | posh | busybox | yash) [ "$output" = "exited 143" ] ;;
     ksh93)
       case $(lab_shell_version) in
         *93u+m*) [ "$output" = "exited 15" ] ;; # exit masks 271 to 271 & 0377
@@ -180,8 +186,8 @@ xargs_flavor() {
   observe run "${LAB_SHELL_WORDS[@]}" "$PASS" last /bin/sh -c 'kill -TERM $$'
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
-    bash | dash | zsh | zsh-sh | mksh | posh | busybox) [ "$output" = "exited 143" ] ;;
-    yash | ksh93) [ "$output" = "signaled 15" ] ;;
+    bash | dash | zsh | zsh-sh | mksh | posh | busybox | yash) [ "$output" = "exited 143" ] ;;
+    ksh93) [ "$output" = "signaled 15" ] ;;
     *) false ;;
   esac
 }

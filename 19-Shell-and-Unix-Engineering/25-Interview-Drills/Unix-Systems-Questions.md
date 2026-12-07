@@ -356,11 +356,11 @@ path_after_rename=new-contents
 reader_after_in_place_truncate=<>
 ```
 
-The leaked write end, mode `pipe-eof` (simplified excerpt of `leak_case`; the two cases differ only by the redirection on the background job):
+The leaked write end, mode `pipe-eof` (the case where the background job inherits the write end):
 
 ```sh
 {
-  /bin/sh -c '/bin/sleep 1; echo bg-exit >>"$1"' sh "$log" &
+  (echo bg-exit >>"$log") &
   echo hi
 } | {
   cat >/dev/null
@@ -372,6 +372,10 @@ The leaked write end, mode `pipe-eof` (simplified excerpt of `leak_case`; the tw
 leak_order=bg-exit,eof-seen,
 close_order=eof-seen,bg-exit,
 ```
+
+In the close case the background job is `(exec /bin/sh -c JOB ... >/dev/null) &`: it waits for a FIFO release, and the reader sends the release only after it sees EOF, then waits for the job's acknowledgement, so the order is fixed without a sleep.
+The `exec` matters: redirecting stdout inside the subshell is not enough everywhere, because mksh R59 keeps a close-on-exec copy of the pipe's write end at fd 14 in its background subshell, and with that copy open the reader never sees EOF (the probe hung until killed; `/proc/PID/fd` showed the copy, measured in the Alpine matrix image, 2026-12-06).
+Only an `exec` of a new program drops close-on-exec descriptors, so the lab execs a fresh `sh` for the job; the same trap catches any script that expects a backgrounded shell function or subshell to release a pipe.
 
 Zombie, copy-on-write and fork offsets, from `sys_probe`:
 

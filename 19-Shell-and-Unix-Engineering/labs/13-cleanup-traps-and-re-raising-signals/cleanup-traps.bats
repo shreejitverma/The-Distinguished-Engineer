@@ -245,13 +245,21 @@ assert_cleaned_once() {
 @test "an outer loop keeps going after a child exits 130 on SIGINT only in wait-and-cooperative-exit shells" {
   lab_shell_words
   observe -g -G -k INT -r "$W/ready" -- "$LOOP" 2 "${LAB_SHELL_WORDS[@]}" "$PROBE" int-child exit "$W/ready"
-  case $(lab_shell_family) in
+  family=$(lab_shell_family)
+  # ksh93u+ 2012 is a WCE shell; ksh93u+m 1.0.10 dies with the interrupt instead (Debian shell matrix).
+  if [ "$family" = ksh93 ]; then
+    case $(lab_shell_version) in
+      *93u+m*) family=ksh93u+m ;;
+      *) ;;
+    esac
+  fi
+  case $family in
     bash | ksh93)
       expect_count '^iteration 2$' 1
       expect_count '^loop-finished$' 1
       expect_last "exited 0"
       ;;
-    dash | zsh | zsh-sh | mksh | yash | posh | busybox)
+    ksh93u+m | dash | zsh | zsh-sh | mksh | yash | posh | busybox)
       expect_count '^iteration 2$' 0
       expect_last "signaled INT"
       ;;

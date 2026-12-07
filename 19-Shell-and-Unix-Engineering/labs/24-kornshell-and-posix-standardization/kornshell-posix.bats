@@ -340,11 +340,37 @@ noclobber-override=ok'
   esac
 }
 
-@test "command in front of a special built-in keeps the shell alive when it fails (POSIX.1-2024 2.8.1, note 1)" {
+@test "command in front of a special built-in keeps the shell alive when it fails (POSIX.1-2024 2.8.1, note 1), except in bash 3.2 POSIX mode and posh" {
   run_lab_c 'command . /nonexistent-lab-file-for-dot 2>/dev/null; echo survived'
+  got_status=$status
+  got_output=$output
   case $FAMILY in
-    # measured on the macOS host for bash, zsh, zsh-sh, dash and ksh93; Issue 8 requires it of the rest, older releases may exit
-    bash | zsh | zsh-sh | dash | ksh93 | mksh | yash | busybox | posh) [ "$output" = survived ] ;;
+    bash)
+      case $VERSION in
+        3.2*)
+          if run_lab_c '[ -o posix ]' && [ "$status" -eq 0 ]; then
+            [ "$got_status" -ne 0 ]
+            [ -z "$got_output" ]
+          else
+            [ "$got_status" -eq 0 ]
+            [ "$got_output" = survived ]
+          fi
+          ;;
+        *)
+          [ "$got_status" -eq 0 ]
+          [ "$got_output" = survived ]
+          ;;
+      esac
+      ;;
+    posh)
+      # posh 0.14.1 does not implement the `command` exemption for special built-in errors.
+      [ "$got_status" -ne 0 ]
+      [ -z "$got_output" ]
+      ;;
+    zsh | zsh-sh | dash | ksh93 | mksh | yash | busybox)
+      [ "$got_status" -eq 0 ]
+      [ "$got_output" = survived ]
+      ;;
     *) false ;;
   esac
 }

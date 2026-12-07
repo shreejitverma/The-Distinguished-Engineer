@@ -150,6 +150,7 @@ Each of these puts data where no tokenizer reads it.
    POSIX defines it: `command_name` is "assigned to special parameter 0" and "the positional parameters (`$1`, `$2`, and so on) in sequence from the remaining argument operands" (POSIX.1-2024 `sh`, `-c`).
    The classic bug is forgetting `NAME`, which makes the first data argument `$0` (lab test "the first operand after the script is `$0`").
 2. Script on stdin, data in `argv`: `sh -s -- ARG...` with the script piped in (the lab's `hop.sh script` mode).
+   posh 0.14.1 rejects `-s` outright, so this channel needs a POSIX `sh` on the receiving side (lab, Debian image).
    There is no size limit from `ARG_MAX` on the script, and the data never meets a parser.
 3. An environment variable plus a reference: pass the literal text `"$DATA"` through the reparse, with `DATA` set in the environment.
    The reference is simple text that every shell reads the same way, and the value is never tokenized (lab test "environment").
@@ -211,7 +212,7 @@ Measured means I ran it on this machine (macOS 27.3 arm64, 2026-11) with the she
 | `printf %q` of `a` newline `b` | none | `$'a\nb'` (measured) | `$'a\nb'` (measured) | `a$'\n'b` (measured) | n/a | `$'a\nb'` (measured) | GNU coreutils 9.7 `/usr/bin/printf`: `'a'$'\n''b'` (measured, Debian image); others not run |
 | `${v@Q}` | bash-5.3 subst.c transform `Q`; introduced in bash-4.4 (bash-5.3 NEWS, bash-4.4 section, item o: "a new `${parameter@spec}` family of operators") | `bad substitution` (measured) | `'it'\''s a'` (measured) | `bad substitution` (measured) | not run | `bad substitution` (measured) | not run |
 | Reads `$'...'` | defined in POSIX.1-2024 XCU 2.2.4 | yes (measured) | yes (measured) | yes (measured) | 0.5.12 no (literal `$`), measured by the shell matrix; 0.5.13.5 yes (measured on macOS) | yes (measured) | posh 0.14.1 no, BusyBox 1.37 partial, yash and mksh yes (shell matrix) |
-| `'\''` round trip, `-c` operand `$0`, `-s --` operands | required: XCU 2.2.2 and `sh` | lab passes (run as `/bin/sh`, 23 of 23 tests, 2026-11) | lab | lab | lab | lab | lab |
+| `'\''` round trip, `-c` operand `$0`, `-s --` operands | required: XCU 2.2.2 and `sh` | lab passes (run as `/bin/sh`, 23 of 23 tests, 2026-11) | lab | lab | lab | lab | lab, except posh 0.14.1, which has no `-s` option (`-s: unknown option`, exit 1) and reads a script from stdin only with no operands (Debian image, 2026-12) |
 
 | Utility fact | Result | Source |
 |---|---|---|

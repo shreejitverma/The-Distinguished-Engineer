@@ -50,8 +50,8 @@ setup() {
 
 @test "command -p finds ls with a useless PATH; only bash then remembers it for a bare ls" {
   run_lab_c 'PATH=/nonexistent-dir
-    if command -p ls -d / >/dev/null 2>&1; then echo p=ok; else echo p=fail; fi
-    if ls -d / >/dev/null 2>&1; then echo after=ok; else echo after=fail; fi'
+    if command -p ls -d / >/dev/null 2>&1; then command -p echo p=ok; else command -p echo p=fail; fi
+    if ls -d / >/dev/null 2>&1; then command -p echo after=ok; else command -p echo after=fail; fi'
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
     bash) [ "$output" = "$(printf 'p=ok\nafter=ok')" ] ;; # execute_disk_command hashes command -p results
@@ -112,11 +112,15 @@ setup() {
 
 @test "a leading zero makes a PID octal in POSIX arithmetic, decimal in native zsh, ksh93 and mksh" {
   # shellcheck disable=SC2016 # the expansion belongs to the shell under test
-  run_lab_c 'n=0042; echo $((n))'
+  run_lab_c 'n=0042; echo "$((n)) $((n + 0))"'
   [ "$status" -eq 0 ]
   case $(lab_shell_family) in
-    bash | dash | busybox | zsh-sh | posh | yash) [ "$output" = 34 ] ;;
-    zsh | ksh93 | mksh) [ "$output" = 42 ] ;;
+    bash | dash | busybox | zsh-sh | posh) [ "$output" = "34 34" ] ;;
+    yash)
+      # In non-POSIX mode yash leaves a bare $((n)) unparsed ("0042"), while $((n + 0)) parses octal 34.
+      [ "$output" = "0042 34" ]
+      ;;
+    zsh | ksh93 | mksh) [ "$output" = "42 42" ] ;;
     *) false ;;
   esac
 }

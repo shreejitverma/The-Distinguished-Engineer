@@ -8,6 +8,7 @@
  *   session                  print leader=0|1 ctty=yes|no
  *   stdio                    print fd0=... fd1=... fd2=...
  *   ids                      print pid=N ppid=N pgid=N sid=N
+ *   hold PIDFILE             record readiness, then wait for a signal
  *   leader CMD...            become a process group leader, then exec CMD
  *   newsession CMD...        what setsid(1) does: fork only if leading a
  *                            process group, call setsid(), exec CMD
@@ -121,6 +122,23 @@ static int mode_ids(void) {
   printf("pid=%ld ppid=%ld pgid=%ld sid=%ld\n", (long)getpid(),
          (long)getppid(), (long)getpgrp(), (long)getsid(0));
   return 0;
+}
+
+static int mode_hold(const char *path) {
+  FILE *pidfile = fopen(path, "wx");
+  if (pidfile == NULL) {
+    perror(path);
+    return 1;
+  }
+  if (fprintf(pidfile, "%ld\n", (long)getpid()) < 0 || fclose(pidfile) == EOF) {
+    perror(path);
+    return 1;
+  }
+  /* A backstop for an orphan if the test runner itself is killed. */
+  alarm(60);
+  for (;;) {
+    pause();
+  }
 }
 
 static int mode_leader(char **cmd) {
@@ -290,7 +308,7 @@ static int run_on_pty(const char *mark, double seconds, char **cmd) {
 }
 
 static int usage(void) {
-  fprintf(stderr, "usage: hup_probe hup|session|stdio|ids|leader CMD|"
+  fprintf(stderr, "usage: hup_probe hup|session|stdio|ids|hold PIDFILE|leader CMD|"
                   "newsession CMD|pty SECONDS CMD|"
                   "pty-hangup MARK SECONDS CMD\n");
   return 2;
@@ -312,6 +330,9 @@ int main(int argc, char **argv) {
   }
   if (strcmp(mode, "ids") == 0) {
     return mode_ids();
+  }
+  if (strcmp(mode, "hold") == 0 && argc == 3) {
+    return mode_hold(argv[2]);
   }
   if (strcmp(mode, "leader") == 0 && argc >= 3) {
     return mode_leader(argv + 2);

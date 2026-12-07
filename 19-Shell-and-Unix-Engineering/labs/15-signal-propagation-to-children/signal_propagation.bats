@@ -62,6 +62,7 @@ info() {
         printf '%s\n' "${field#*=}"
         return 0
         ;;
+      *) ;;
     esac
   done
   return 1
@@ -95,8 +96,8 @@ gone() {
   state=$(pstate "$1")
   case $state in
     "" | Z*) return 0 ;;
+    *) return 1 ;;
   esac
-  return 1
 }
 
 # alive PID: true when the process exists and is not a zombie.
@@ -105,11 +106,11 @@ alive() {
   state=$(pstate "$1")
   case $state in
     "" | Z*) return 1 ;;
+    *) return 0 ;;
   esac
-  return 0
 }
 
-@test "naive: a TERM that kills the shell leaves its background child running" {
+@test "naive: a TERM that kills the shell leaves its background child running, except in mksh" {
   launch naive
   ready c
   shellpid=$(cat "$dir/shell.pid")
@@ -117,7 +118,11 @@ alive() {
   childpid=$(info c pid)
   kill -TERM "$shellpid"
   lab_poll 10 gone "$shellpid"
-  alive "$childpid"
+  case $(lab_shell_family) in
+    # mksh catches TERM and, as it dies, sends it on to its process group, which here holds the child.
+    mksh) lab_poll 10 gone "$childpid" ;;
+    *) alive "$childpid" ;;
+  esac
 }
 
 @test "forward: a TERM trap that forwards the signal takes the child down with the shell" {
@@ -336,14 +341,16 @@ alive() {
       [ "$childppid" = "$shellpid" ]
       ;;
     dash)
-      # dash reports no version and the two releases differ (eval.c): 0.5.12 forks the last command
-      # (measured in the shell matrix) and 0.5.13 and later exec it in place. Either way the probe
-      # is exactly the shell's own process or its direct child, never anything else.
-      if [ "$childpid" = "$shellpid" ]; then
-        :
-      else
-        [ "$childppid" = "$shellpid" ]
-      fi
+      case $(lab_dash_lineage) in
+        debian-patch)
+          [ "$childpid" != "$shellpid" ]
+          [ "$childppid" = "$shellpid" ]
+          ;;
+        upstream-old | upstream-new)
+          [ "$childpid" = "$shellpid" ]
+          ;;
+        *) false ;;
+      esac
       ;;
     *) false ;;
   esac
@@ -392,6 +399,27 @@ alive() {
   [ "$status" -eq 2 ]
   case $output in
     *usage*) ;;
+    *) false ;;
+  esac
+}
+
+@test "forktrap: in zsh a trap that runs an external command lets wait resume until the child exits" {
+  launch forktrap
+  ready c
+  shellpid=$(cat "$dir/shell.pid")
+  kill -TERM "$shellpid"
+  lab_poll 10 test -s "$dir/trap.state"
+  state=$(cat "$dir/trap.state")
+  [ "$state" = alive ]
+  lab_poll 10 test -s "$dir/wait.status"
+  wstatus=$(cat "$dir/wait.status")
+  case $(lab_shell_family) in
+    # The trap's own child exits with SIGCHLD, zsh's wait loop then sees that as its last signal
+    # and goes back to waiting, so wait reports hold's own exit 0 after its 3 second alarm.
+    zsh | zsh-sh) [ "$wstatus" -eq 0 ] ;;
+    ksh93) [ "$wstatus" -eq 1 ] ;;
+    yash) [ "$wstatus" -eq 399 ] ;;
+    bash | dash | busybox | mksh | posh) [ "$wstatus" -eq 143 ] ;;
     *) false ;;
   esac
 }

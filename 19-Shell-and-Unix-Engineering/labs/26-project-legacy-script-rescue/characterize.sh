@@ -26,15 +26,16 @@ mkdir "$sandbox/tmp" || exit 70
 TMPDIR=$sandbox/tmp
 export TMPDIR
 
-status=0
+# status is read-only in native zsh (an alias of ?), so the exit code lives in rc.
+rc=0
 # shellcheck disable=SC2086 # CHAR_SHELL is a command plus arguments, split on spaces like LAB_SHELL
-(cd "$sandbox" && ${CHAR_SHELL:-sh} "$script" "$sandbox/src" "$sandbox/out") >"$base/stdout.$$" 2>"$base/stderr.$$" || status=$?
+(cd "$sandbox" && ${CHAR_SHELL:-sh} "$script" "$sandbox/src" "$sandbox/out") >"$base/stdout.$$" 2>"$base/stderr.$$" || rc=$?
 
 normalize() {
   sed -e "s|$sandbox|<SANDBOX>|g" -e 's|stage\.[A-Za-z0-9]*|stage.<ID>|g'
 }
 
-printf 'status: %s\n' "$status"
+printf 'status: %s\n' "$rc"
 if [ -s "$base/stderr.$$" ]; then
   printf 'stderr: non-empty\n'
 else
@@ -45,11 +46,13 @@ normalize <"$base/stdout.$$"
 printf 'tree:\n'
 (cd "$sandbox" && find src out tmp | sort) | normalize
 printf 'files:\n'
-(cd "$sandbox" && find out -type f | sort) | while IFS= read -r path; do
-  printf '== %s\n' "$path"
-  cat "$sandbox/$path"
+# path is the array tied to PATH in native zsh, so the relative name lives in rel.
+# The last stage of a pipeline runs in the current shell there, and assigning path would hide cat and rm.
+(cd "$sandbox" && find out -type f | sort) | while IFS= read -r rel; do
+  printf '== %s\n' "$rel"
+  cat "$sandbox/$rel"
   # Command substitution strips one trailing newline, so a non-empty result means the file does not end in one.
-  last=$(tail -c 1 "$sandbox/$path")
+  last=$(tail -c 1 "$sandbox/$rel")
   if [ -n "$last" ]; then
     printf '\n\\ No newline at end of file\n'
   fi

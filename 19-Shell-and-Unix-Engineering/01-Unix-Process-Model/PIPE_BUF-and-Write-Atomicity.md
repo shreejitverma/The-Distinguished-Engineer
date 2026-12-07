@@ -320,7 +320,9 @@ $ ./pipe_buf_tool.sh getconf-pipe-buf .
 
 When two shell writers submit 200 records of 500 bytes (<= 512 bytes) each while the reader holds off for a second, the pipe fills, both writers block, and every later write contends for space; all 400 lines still arrive intact with zero corruption under every shell in the matrix.
 That shell test has no in-harness positive control: 8192-byte shell records tore in every hand run, but as rarely as 1 of 400 records under macOS dash, too close to zero to assert.
-The C probe carries the positive control instead: `probe concurrent <PIPE_BUF> 300` (512 on macOS, 4096 on Linux) must report zero torn records, and `probe concurrent 8192 300` submits 8192-byte records (> 512 bytes on macOS and > 4096 bytes on Linux) through the same detector, which the kernel interleaves across buffer boundaries (one macOS run shown; 40 runs on macOS ranged 91 to 155 torn records, 30 runs on each Linux image ranged 158 to 272):
+The C probe `probe concurrent <PIPE_BUF> 300` (512 on macOS, 4096 on Linux) must report zero torn records.
+With 8192-byte records, every delimiter still arrives, and the number of torn records depends on how the kernel schedules the writers.
+One macOS run gave the following counts.
 
 ```text
 $ ./probe concurrent 512 300
@@ -330,11 +332,14 @@ $ ./probe concurrent 8192 300
 total=600 corrupted=125
 ```
 
-The `nonblock-atomic` probe shows the non-blocking quadrants deterministically: it leaves a pipe with free space below `PIPE_BUF` but above zero, then a `PIPE_BUF`-byte write must fail whole while a `PIPE_BUF + 1`-byte write on the same pipe takes part of the room (macOS output shown; Linux prints `errno=11 big_ret=1`):
+The `nonblock-atomic` probe leaves a pipe with free space below `PIPE_BUF`, then a `PIPE_BUF`-byte write must fail whole while a `PIPE_BUF + 1`-byte write takes part of the room.
+A second process writes its own record before the first writer resumes.
+The reader asserts that the second record arrived between the two pieces of the first record.
+The macOS run produced this output.
 
 ```text
 $ ./probe nonblock-atomic 512
-atomic_ret=-1 errno=35 big_ret=511
+atomic_ret=-1 errno=35 big_ret=511 torn=1
 ```
 
 ## Pitfalls

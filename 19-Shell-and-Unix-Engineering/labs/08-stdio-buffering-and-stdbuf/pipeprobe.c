@@ -7,8 +7,10 @@
  * feed  writes "hello\n" with write(2), then keeps its end of the pipe open
  *       until watch has finished its early look (it blocks opening CTL for
  *       reading), so STAGE sees one line but no end of file.
- * watch polls its stdin for MS milliseconds and counts the bytes that arrived
- *       ("early"), then opens CTL for writing, which releases feed; feed exits,
+ * watch polls its stdin for up to MS milliseconds and counts the bytes that
+ *       arrived ("early"), stopping early once a newline is in; a stage may
+ *       write one line in more than one write(2), so one read is not enough.
+ *       Then it opens CTL for writing, which releases feed; feed exits,
  *       STAGE sees end of file, and watch reads to end of file ("total").
  *
  * Output: "early=N total=M". A stage that buffers prints early=0 total=6;
@@ -21,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int feed(const char *ctl)
@@ -51,19 +54,50 @@ static int watch(const char *ctl, int ms)
   long early = 0;
   long total;
   struct pollfd p;
+  struct timespec start;
+  struct timespec now;
   ssize_t n;
+  int left;
   int fd;
 
   alarm(30);
-  p.fd = STDIN_FILENO;
-  p.events = POLLIN;
-  p.revents = 0;
-  if (poll(&p, 1, ms) > 0) {
-    n = read(STDIN_FILENO, buf, sizeof buf);
+  if (clock_gettime(CLOCK_MONOTONIC, &start) < 0) {
+    return 1;
+  }
+  while (memchr(buf, '\n', (size_t)early) == NULL && early < (long)sizeof buf) {
+    if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
+      return 1;
+    }
+    left = ms - (int)((now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000);
+    if (left <= 0) {
+      break;
+    }
+    p.fd = STDIN_FILENO;
+    p.events = POLLIN;
+    p.revents = 0;
+    {
+      int pr = poll(&p, 1, left);
+      if (pr < 0 && errno == EINTR) {
+        continue;
+      }
+      if (pr < 0) {
+        return 1;
+      }
+      if (pr == 0) {
+        break;
+      }
+    }
+    n = read(STDIN_FILENO, buf + early, sizeof buf - (size_t)early);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
     if (n < 0) {
       return 1;
     }
-    early = (long)n;
+    if (n == 0) {
+      break;
+    }
+    early += (long)n;
   }
   fd = open(ctl, O_WRONLY);
   if (fd < 0) {

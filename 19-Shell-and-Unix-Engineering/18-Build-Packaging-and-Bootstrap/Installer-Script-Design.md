@@ -93,7 +93,7 @@ The author's defence is structural, and the shipped installers use two shapes (a
 | nvm `install.sh` | one `{ ... }` group from line 3 to the last line | a brace group is a single compound command, so an incomplete one is a syntax error before anything runs |
 | rustup `rustup-init.sh` | functions, then `case ... main "$@" \|\| exit 1 ;; esac` on the last lines | the functions are definitions; only the final `case` runs anything |
 | uv `install.sh` | functions, then `download_binary_and_run_installer "$@" \|\| exit 1` on the last line | same as rustup |
-| the lab's `install-one.sh` | functions, then `main ${1+"$@"}` | same; the lab cuts the file at each of its 156 line boundaries and none publishes (lab test) |
+| the lab's `install-one.sh` | functions, then `main ${1+"$@"}` | same; the lab cuts the file at each of its 159 line boundaries and none publishes (lab test) |
 
 The delivery mechanics, the byte-level sweep, and the server-side attacks are in [[Piped-Installers]]; this note keeps the author's side: put arguments before the final call, because a cut inside the last line can turn `main "$@"` into `main`, which still runs, with no arguments.
 
@@ -161,6 +161,7 @@ Two implementation rules follow, and both are in the lab:
 - Fail closed.
   uv's `verify_checksum` prints `skipping sha256 checksum verification (it requires the 'sha256sum' command)` and returns 0 when `sha256sum` is absent, so on a host without it the install proceeds unverified (uv `install.sh`, lines 2123 to 2128, as fetched; stock macOS has `/sbin/sha256sum`, measured here on macOS 27.3, so the case is a minimal Linux image rather than a Mac).
   The lab's `sha256_of` tries `sha256sum`, then `shasum -a 256`, then `openssl dgst -sha256`, and returns 127 when none exists; the caller turns that into exit 4 before any state is created.
+  The lab proves exit 4 with a `PATH` that links every command except those three, not with an empty `PATH`: yash 2.58.1 runs a regular built-in such as `[` or `printf` only when a `PATH` search finds a command of that name, so with an empty `PATH` it printed ``no such command `['`` and the installer never reached its check (measured in the matrix, Alpine image, 2026-12-03).
 
 The three tools format their answers differently, measured here with `printf abc`: `sha256sum` and `shasum -a 256` print `HEX  -`, and `openssl dgst -sha256` prints `SHA2-256(stdin)= HEX` (OpenSSL 4.1.0 on this host); OpenSSL 1.1.1 prints `(stdin)= HEX`, because its `do_fp` gets no digest name for standard input (`apps/dgst.c` on the `OpenSSL_1_1_1-stable` branch), and macOS `/usr/bin/openssl`, LibreSSL 3.3.6, prints the bare `HEX` (measured here).
 The lab therefore reads the first word for the first two and the last word for `openssl`, which is the whole line when LibreSSL prints only the digest, and it hashes through standard input so the file name never appears in the output.
@@ -229,6 +230,8 @@ arm_traps() {
 There is exactly one `EXIT` action per shell: "The action of trap shall override a previous action" (`(POSIX.1-2024 XCU 2.15 trap)`), so a library function that sets its own `EXIT` trap silently deletes the caller's cleanup.
 Homebrew's answer, visible in its source, is to set each later `EXIT` trap inside a `( ... )` subshell, where it applies only to that subshell because "when a subshell is entered, traps that are not being ignored shall be set to the default actions" (the `clt_placeholder` and `paths_file` blocks; the lab test shows `child-after-parent`).
 Native zsh differs: an `EXIT` trap set inside a function runs when the function returns unless the `POSIX_TRAPS` option is set, which `emulate sh` and `emulate ksh` set (zsh manual, Options, `POSIX_TRAPS`; measured here on zsh 5.9.2: `B-A` natively, `-B` under `--emulate sh`).
+Because `install-one.sh` arms its traps inside `arm_traps`, native zsh ran `cleanup` as soon as `arm_traps` returned and the install exited 0 having done nothing, so the script starts with `[ -n "${ZSH_VERSION-}" ]` and `emulate -R sh`, after which the lab passes under native zsh too (measured here on zsh 5.9.2 and in the Alpine matrix image, 2026-12-03).
+`profile-block.sh` names its saved awk status `awk_status`, not `status`, because native zsh keeps `status` as a read-only alias of `$?` and the assignment failed with `read-only variable: status` (measured in the Alpine matrix image, zsh 5.9).
 
 ### 8. Integrate: editing the user's startup files
 
@@ -291,7 +294,7 @@ The installer script has to be both dpkg and the maintainer script, with none of
 | Quantity | Value | Source and date |
 |---|---|---|
 | Exit codes of the lab installer | 0 done, 1 failure, 2 usage, 3 mismatch, 4 no hasher, 5 lock held, 129/130/143 for HUP/INT/TERM | `install-one.sh` and its tests, produced by the lab |
-| Line boundaries at which a truncated copy of `install-one.sh` is run | 156 cuts, 0 publish | lab test, dash 0.5.13.5 (Homebrew) on macOS, 2026-11-28 |
+| Line boundaries at which a truncated copy of `install-one.sh` is run | 159 cuts, 0 publish | lab test, dash 0.5.13.6 (Homebrew) on macOS, 2026-12-03 |
 | SHA-256 of `abc` and of the empty input | `ba7816bf...0015ad` and `e3b0c442...b855` | lab test (the published FIPS 180 vectors) |
 | `rustup-init.sh` | 30102 bytes, 933 lines, 0 `trap` lines | `wc` and `grep` on the fetched file, 2026-11-28 |
 | uv `install.sh` (0.13.10) | 71308 bytes, 2191 lines, 18 embedded SHA-256 values, 0 `trap` lines | same |
@@ -334,7 +337,7 @@ The lab asserts the cells marked "lab"; the full suite was run only under dash o
 ## Worked example
 
 The lab is [lab](../labs/18-installer-script-design/): `install-one.sh`, `profile-block.sh`, `detect-target.sh`, `confirm-install.sh`, and five `.bats` files.
-The core of `install-one.sh` is the verify-then-publish function (verbatim from the lab file, lines 87 to 121):
+The core of `install-one.sh` is the verify-then-publish function (verbatim from the lab file, lines 90 to 124):
 
 ```sh
 do_install() {
@@ -374,7 +377,7 @@ do_install() {
 }
 ```
 
-and the digest function that fails closed (verbatim, lines 26 to 39):
+and the digest function that fails closed (verbatim, lines 29 to 42):
 
 ```sh
 sha256_of() {

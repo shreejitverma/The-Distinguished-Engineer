@@ -106,9 +106,10 @@ The lab reproduces this with an in-process L4 proxy that hands each accepted con
 | Setup | Connections the proxy accepted | Per-backend RPCs (30 total) |
 | --- | --- | --- |
 | 1 channel, `round_robin` selected, via the proxy | 1 | `b0`: 30 |
-| 3 channels, 10 RPCs each, via the proxy | 3 (assigned `0, 1, 2`) | `b0`, `b1`, `b2`: 10 each |
+| 3 channels, 10 RPCs each, via the proxy, each with its own subchannel pool | 3 (assigned `0, 1, 2`) | `b0`, `b1`, `b2`: 10 each |
 
 Both rows are assertions in the lab test (`test_l4_proxy_pins_one_channel_to_one_backend_whatever_the_policy`, `test_l4_proxy_balances_connections_so_many_clients_spread_but_each_stays_pinned`), run on CPython 3.14.6, macOS arm64, `grpcio 1.85.1`.
+The three channels set `grpc.use_local_subchannel_pool` so that each behaves like a separate client process; without it a channel can adopt the connection the previous channel left in the shared pool, and the proxy then sees fewer than three connections (section 4 explains the pool).
 With many clients the connection-level spread averages out; with few clients, or one fat client such as a gateway, it does not, and the busiest backend carries a multiple of the mean (a client pinned to one of three backends is at `3.0x`, asserted by `imbalance` in the lab).
 
 ### 2. The client channel pipeline
@@ -185,6 +186,8 @@ Behavior in grpc-core 1.85.1:
   The `pick_first` config has one field, `shuffleAddressList` (boolean, default false), which shuffles the list once per update (`pick_first.cc`, `PickFirstConfig`; gRFC A62).
   It exists because "`pick_first` ... is often used for L4 load balancing by randomizing the order of the addresses used by each client".
   In the lab, 24 fresh channels without shuffling all land on `b0`, and 24 with `{"pick_first": {"shuffleAddressList": true}}` land on at least two backends (`test_pick_first_shuffle_address_list_spreads_clients_across_backends`; the failure probability of that assertion is below `3^-23` per run for a uniform shuffle).
+  Each of those channels sets `grpc.use_local_subchannel_pool`, so it models one client process.
+  Without it the channels share the global subchannel pool, and `pick_first` selects a subchannel that is already `READY` when its list is built, so an unshuffled channel created right after a shuffled one that reached `b1` adopts that live connection and starts on `b1`; the lab saw `{"b0": 22, "b1": 2}` that way on Linux and `{"b0": 21, "b1": 2, "b2": 1}` on macOS, and 0 of 240 with a local pool.
   A weighted variant that reads `GRPC_ARG_ADDRESS_WEIGHT` is gated at runtime on `IsExperimentEnvVarEnabled("GRPC_EXPERIMENTAL_PF_WEIGHTED_SHUFFLING")` (`pick_first.cc`, `PfWeightedShufflingEnabled`; gRFC A113, status In Review as of 2026-11), so it is disabled by default in `grpcio 1.85.1` unless `GRPC_EXPERIMENTAL_PF_WEIGHTED_SHUFFLING` is enabled in the environment.
 
 `pick_first` is the correct choice for a single backend, for L4-balanced fleets where each client holds one connection, and for leaf-level connection management under other policies.
@@ -202,7 +205,9 @@ It tracks how many children are in each state and applies a first-match rule (`r
 The picker is a shared atomic counter: `Pick` does `fetch_add(1, relaxed) % pickers_.size()`, and the starting index is random per picker, "For discussion on why we generate a random starting index for the picker", the source points to `grpc/grpc-go` issue `2580` (`round_robin.cc`, `Picker::Picker` and `Picker::Pick`).
 The reason in outline: without a random start every freshly created channel would send its first RPC to the first address, concentrating load from many clients on one backend.
 Every state change builds a new picker, with a new random start, so counts are exactly even only while the `READY` set is stable; the lab warms the channel until all three backends have answered, which proves all three were `READY` at once, and then asserts exactly `10/10/10` over 30 serial RPCs (`test_round_robin_spreads_rpcs_evenly_once_every_subchannel_is_ready`).
-`round_robin` with a stopped backend drops it from the `READY` set and keeps cycling the rest: after stopping `b1` the lab waits for a window of six calls that contains only `b0` or `b2`, then asserts `10/10` (`test_round_robin_drops_a_stopped_backend_and_keeps_balancing_the_rest`); calls that race the connection teardown can see `UNAVAILABLE`, which the lab's `survive_call` helper treats as a retry signal.
+`round_robin` with a stopped backend drops it from the `READY` set and keeps cycling the rest: after stopping `b1` the lab waits until channelz reports `b1`'s subchannel in `TRANSIENT_FAILURE` and for a window of six calls that contains only `b0` or `b2`, then asserts `10/10` (`test_round_robin_drops_a_stopped_backend_and_keeps_balancing_the_rest`); calls that race the connection teardown can see `UNAVAILABLE`, which the lab's `survive_call` helper treats as a retry signal.
+The dead backend's reconnect attempts are state changes too: with the default backoff (1 s, then 1.6 s, ...) each failed attempt rebuilds the picker with a new random start, and on a loaded macOS host a rebuild in the middle of the 20 calls turned `10/10` into `9/11` (1 of 15 stress runs).
+The lab therefore sets `grpc.initial_reconnect_backoff_ms` and `grpc.max_reconnect_backoff_ms` to 60 s (`QUIET_RECONNECT`), so the stop causes one `IDLE`, `CONNECTING`, `TRANSIENT_FAILURE` sequence and then no further picker for the rest of the test.
 
 Address updates are staged: a new endpoint list is built as `latest_pending_endpoint_list_` and swapped in when (a) the current list has no `READY` child, or (b) the pending list has a `READY` child and every endpoint has reported an initial state, or (c) every pending child is `TRANSIENT_FAILURE`; an empty list is promoted immediately and reports `TRANSIENT_FAILURE` with `empty address list` (`round_robin.cc`, `UpdateLocked`).
 This is why a DNS change does not drop traffic: the old list keeps serving until the new one has something `READY`.
@@ -255,8 +260,9 @@ The pieces, as implemented in grpc-core 1.85.1:
 Static connections never rebalance.
 gRFC A9 defines server-side `MAX_CONNECTION_AGE` (default infinite), applies a `+/-10%` per-connection jitter, and closes by sending a `GOAWAY` with `NO_ERROR` and debug data `max_age`, then draining for `MAX_CONNECTION_AGE_GRACE`; its stated purpose includes "a L4 LB which allows spreading load more quickly" (gRFC A9; channel arguments `grpc.max_connection_age_ms` and `grpc.max_connection_age_grace_ms`, `channel_arg_names.h`; see also [[gRPC-Keepalive-Flow-Control-and-Max-Message-Size-Tuning]]).
 After the `GOAWAY` the subchannel leaves `READY`; `pick_first` goes `IDLE` or reconnects, and a `round_robin` child reconnects at once; behind an L4 balancer the new connection is a new balancing decision.
-The lab shows both sides: with `grpc.max_connection_age_ms=300` on three backends behind the proxy, a single client sees at least two distinct backends and the proxy accepts at least two connections; with no age limit, 20 RPCs use exactly one connection (`test_max_connection_age_makes_an_l4_balanced_client_move_between_backends`).
+The lab shows both sides: with `grpc.max_connection_age_ms=300` and `grpc.max_connection_age_grace_ms=10000` on three backends behind the proxy, a single client sees at least two distinct backends and the proxy accepts at least two connections; with no age limit, 20 RPCs use exactly one connection (`test_max_connection_age_makes_an_l4_balanced_client_move_between_backends`).
 Choose the age to bound reconnect churn: each recycle is a TCP and TLS handshake plus a brief window of in-flight RPCs draining.
+Choose the grace to outlast the slowest in-flight RPC: when it expires the server closes the connection and fails whatever is still running with `UNAVAILABLE` and the message `max connection age` (`legacy_channel_idle_filter.cc`, `CloseChannel("max connection age")`); with a 100 ms grace the lab's own sub-millisecond calls failed that way on a loaded host.
 
 ## Numbers and limits
 

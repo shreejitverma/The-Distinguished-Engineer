@@ -117,6 +117,7 @@ shim() {
 
 @test "awk paragraph mode: every awk but mawk also splits fields on newline" {
   count=0
+  awks=$(lab_awks)
   while IFS= read -r cmd; do
     read -r -a words <<<"$cmd"
     run_lab "$PROBE" awk_paragraph "${words[@]}"
@@ -127,7 +128,7 @@ shim() {
       *) false ;;
     esac
     count=$((count + 1))
-  done < <(lab_awks)
+  done <<<"$awks"
   [ "$count" -ge 1 ]
 }
 

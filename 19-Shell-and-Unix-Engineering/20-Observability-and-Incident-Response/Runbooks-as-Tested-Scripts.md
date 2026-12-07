@@ -35,7 +35,7 @@ sources:
 Part of [Observability and Incident Response](README.md) in [Shell and Unix Engineering](../README.md).
 
 Primary sources were fetched on 2026-11-28 and 2026-11-29; kernel documentation is Linux master as fetched, so a path or flag name is a pointer and not a stable interface (as of 2026-11).
-Lab status: the lab ran once, on macOS 27.3 under `/bin/sh` (bash 3.2.57 in POSIX mode), where 46 of 46 tests passed (the same 46 of 46 on an independent re-run the same day); the Linux, BusyBox, mksh, yash, posh and ksh93u+m columns below rest on cited sources and on the shell matrix, not on a run here.
+The Bats suite runs the runbooks under each available shell and asserts the observable behavior of the fixtures.
 No Linux host was available: every `/sys` and `/proc` file the lab reads is a fixture the tests build in a temporary directory, so the lab proves the runbook's logic and not the kernel's behavior.
 
 ## TL;DR
@@ -76,7 +76,7 @@ The destination is the lab's shape: the same steps, now executable, with a read-
 
 "Tested" here has four layers, from cheap to expensive.
 - Static: the file parses (`sh -n`, which POSIX defines as `set -n`, "read commands but does not execute them" (POSIX.1-2024 XCU 2.15, `set`)), passes ShellCheck, is executable, and carries an owner and a last-tested date; the lab's `rbaudit.sh` checks all of that without executing anything.
-- Unit: the logic runs against fixture directories and stub programs; this is where the lab's 46 tests live.
+- Unit: the logic runs against fixture directories and stub programs in 47 tests.
 - Canary: `check` runs on real hosts on a schedule, read only, and reports drift; this is the only layer that sees the real kernel.
 - Rehearsal: a game day runs `apply` in a staging cell with a human watching; nothing in a repository replaces it.
 
@@ -119,14 +119,14 @@ A stub can record its arguments, which proves that `check` and `plan` never reac
 `plan` prints the identical lines and exits 0 whenever the preconditions hold, so a human or a pipeline can read the plan without a non-zero status looking like a failure.
 `apply` is the only writer; it needs `--yes` unless there is nothing to do, so a pasted command cannot change anything by accident, and a plan with no drift succeeds without it.
 `rollback` restores the journal.
-Every run that reaches the `end` function finishes with one machine-readable line, `RESULT mode=M drift=N changed=N status=S`, printed by the same function that sets the exit status, so the line and the status cannot disagree; a run cut short by a signal prints the interruption line and no `RESULT` line, and a test asserts that.
+Every run that reaches the `finish` function finishes with one machine-readable line, `RESULT mode=M drift=N changed=N status=S`, printed by the same function that sets the exit status, so the line and the status cannot disagree; a run cut short by a signal prints the interruption line and no `RESULT` line, and a test asserts that.
 Exit codes are small and documented in the script header: 0 ok, 1 drift, 2 usage, 3 precondition, 4 write or verify failure, 5 blast radius, 6 lock, with 129, 130 and 143 for HUP, INT and TERM.
 They stay clear of 124 to 127 and 137, which `timeout(1)` and the shell use (`timeout` documents 124 for a timeout, 125, 126, 127 and 137; POSIX gives 126 and 127 for "found but not executable" and "not found", POSIX.1-2024 XCU 2.8.2).
 
 ### One observation, three modes
 The observe section reads the two CPU lists, refuses to continue on a bad or empty precondition (exit 3), then walks `RB_PROC/irq/[0-9]*` and builds the plan as a newline-separated variable; all three modes run this section, and only `apply` goes on to consume the variable.
 The plan is held in a variable and consumed through a here-document, not a pipe, because each command of a multi-command pipeline is in a subshell environment unless the implementation extends that, so a loop fed by a pipe can lose its counters (POSIX.1-2024 XCU 2.13, Shell Execution Environment).
-Excerpt of the lab (`irqpin.sh` lines 165 to 181, byte-identical):
+Excerpt of the lab (`irqpin.sh`, byte-identical):
 
 ```sh
 plan=
@@ -158,13 +158,13 @@ The winner writes its pid into `lock/pid`; a loser reads it and asks `kill -0 PI
 A live holder gives exit 6 with `lock-held`; a dead holder gives exit 6 with `lock-stale` and an instruction to a human, because a runbook that steals a lock automatically converts a crashed run's half-finished state into a second concurrent run.
 `flock(1)` is the better lock where it exists, because its lock belongs to an open file description and "is released either by an explicit LOCK_UN operation on any of these duplicate file descriptors, or when all such file descriptors have been closed" (`flock(2)`, man7.org), so it does not outlive a crashed holder unless a surviving child still holds a duplicate of the descriptor; it is not in the macOS base system (`command -v flock` found nothing under `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, measured on macOS 27.3), and its man page warns that some filesystems, NFS and CIFS among them, have limited `flock` support.
 The lab's runbook is shared between Linux and macOS laptops, so it takes the directory lock; the sibling [[Locking-and-Stale-Locks]] covers the trade-off in depth.
-Excerpt (`irqpin.sh` lines 85 to 102, byte-identical):
+Excerpt (`irqpin.sh`, byte-identical):
 
 ```sh
 acquire() {
   mkdir -p "$RB_STATE" || {
     err "cannot create $RB_STATE"
-    end 4 state-dir
+    finish 4 state-dir
   }
   if mkdir "$RB_STATE/lock" 2>/dev/null; then
     locked=1
@@ -174,10 +174,10 @@ acquire() {
   holder=$(cat "$RB_STATE/lock/pid" 2>/dev/null) || holder=
   if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
     err "lock held by pid $holder"
-    end 6 lock-held
+    finish 6 lock-held
   fi
   err "stale lock (holder ${holder:-unknown} is gone); inspect it, then rmdir $RB_STATE/lock"
-  end 6 lock-stale
+  finish 6 lock-stale
 }
 ```
 
@@ -185,8 +185,10 @@ acquire() {
 The lock is released by `cleanup`, which is registered on `EXIT` and, through the traps for `TERM`, `INT` and `HUP`, reached on signals.
 POSIX says the `EXIT` condition "shall occur when the shell terminates normally (exits), and may occur when the shell terminates abnormally as a result of delivery of a signal (other than SIGKILL) whose trap action is the default" (XCU 2.15, `trap`).
 "May" is the operative word: a shell is allowed to die on `SIGTERM` without running its `EXIT` trap, so the script traps each signal and turns it into an `exit`, which runs the `EXIT` trap normally.
+Mksh R59 can report status 0 when the signal handler calls `exit 143` and the `EXIT` trap only calls `cleanup`.
+The trap passes its incoming status to cleanup, which exits with that value.
 `SIGKILL` cannot be trapped, which is why the stale-lock path exists at all.
-Excerpt (`irqpin.sh` lines 33 to 44, byte-identical):
+Excerpt (`irqpin.sh`, byte-identical):
 
 ```sh
 # shellcheck disable=SC2329 # invoked by the EXIT trap
@@ -196,8 +198,10 @@ cleanup() {
     rmdir "$RB_STATE/lock"
     locked=0
   fi
+  # Preserve the incoming status explicitly, including after a signal trap in mksh.
+  exit "$1"
 }
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 trap 'echo "irqpin: interrupted by TERM"; exit 143' TERM
 trap 'echo "irqpin: interrupted by INT"; exit 130' INT
 trap 'echo "irqpin: interrupted by HUP"; exit 129' HUP
@@ -218,32 +222,32 @@ Re-raising the signal after cleanup so that the parent sees the true cause is th
 `set -e` is off, on purpose.
 POSIX lists what `-e` ignores: the compound list after `while`, `until`, `if` or `elif`, a pipeline beginning with `!`, and "any command of an AND-OR list other than the last"; it also says that if the status of a compound command other than a subshell command came from a failure that `-e` was ignoring, `-e` does not apply to the compound command; and the failure of a command inside command substitution or a non-last pipeline stage "shall not cause the shell to exit".
 A runbook is full of `if`, `||` and `$(...)`, so under `-e` the script's safety would depend on which syntactic position each failing command happens to be in, and a later edit that wraps a call in an `if` silently turns the check off.
-The lab spells every failure out as `|| end CODE STATUS`, so each error path has a status name that a test can assert; [[errexit-Semantics-and-Exceptions]] and [[Unofficial-Strict-Mode-Critique]] go through the exceptions.
+The lab spells every failure out as `|| finish CODE STATUS`, so each error path has a status name that a test can assert; [[errexit-Semantics-and-Exceptions]] and [[Unofficial-Strict-Mode-Critique]] go through the exceptions.
 
 ### Journal first, then write, then read back
-Excerpt of the act section (`irqpin.sh` lines 207 to 226, byte-identical):
+Excerpt of the act section (`irqpin.sh`, byte-identical):
 
 ```sh
 while read -r irq old new; do
   [ -n "$irq" ] || continue
   # Write-ahead journal: the undo record exists before the change does.
-  printf '%s %s %s\n' "$irq" "$old" "$new" >>"$RB_STATE/undo" || end 4 journal-write
+  printf '%s %s %s\n' "$irq" "$old" "$new" >>"$RB_STATE/undo" || finish 4 journal-write
   write_irq "$irq" "$new" || {
     err "cannot write irq $irq"
-    end 4 write-failed
+    finish 4 write-failed
   }
   logger -t irqpin "irq $irq $old -> $new" 2>/dev/null || :
   got=$(cat "$RB_PROC/irq/$irq/smp_affinity_list") || got=
   if [ "$got" != "$new" ]; then
     err "irq $irq reads '$got' after the write, wanted '$new'"
-    end 4 verify-failed
+    finish 4 verify-failed
   fi
   echo "applied irq $irq"
   changed=$((changed + 1))
 done <<EOF
 $plan
 EOF
-end 0 applied
+finish 0 applied
 ```
 
 Four decisions are in those lines.
@@ -280,8 +284,8 @@ The `tested=` field is a claim the audit cannot verify; set it from CI after a g
 
 | Quantity | Value | Source |
 |---|---|---|
-| Lab suite | 46 tests, 3 scripts under test, one run on macOS 27.3 under `/bin/sh` (bash 3.2.57 POSIX mode): 46 ok | produced by the lab, 2026-11-29 |
-| Lab size | `cpulist.sh` 87 lines, `irqpin.sh` 226, `rbaudit.sh` 113; tests 115, 390 and 170 lines | `wc -l`, 2026-11-29 |
+| Lab suite | 47 tests across three scripts | Bats TAP plan |
+| Lab size | `cpulist.sh` 87 lines, `irqpin.sh` 234, `rbaudit.sh` 119; tests 115, 400 and 174 lines | `wc -l` |
 | Tool versions of that run | bats 1.14.0, ShellCheck 0.11.0, shfmt 3.14.1; `awk` is the one true awk, `gawk` also ran the awk loop tests | measured 2026-11-29 |
 | `timeout` exit status | 124 on timeout, 125 `timeout` failed, 126 not invokable, 127 not found, 137 if sent KILL | `timeout(1)` man page; macOS `/usr/bin/timeout 1 /bin/sleep 3` printed status 124 (measured) |
 | POSIX shell exit codes | 127 not found, 126 found but not executable, above 128 for a signal death, and "an exit status greater than 255" is allowed | POSIX.1-2024 XCU 2.8.2 |
@@ -296,20 +300,21 @@ The `tested=` field is a claim the audit cannot verify; set it from CI after a g
 
 ## Portability
 
-The lab script is POSIX sh (no arrays, no `local`, no `[[ ]]`, no process substitution); the table says what is proven and by what.
+The lab uses POSIX sh syntax and selects `NO_NOMATCH` when it detects zsh so a scan with no matching files can complete.
+Zsh reserves `end` in both modes, and native zsh makes `status` read-only, so the runbooks use `finish` and `audit_rc` for those names.
 "Matrix" means the shell matrix measurement recorded for this vault, "not run here" means this note has no measurement and the integrator's matrix will decide.
 
 | Environment | What matters for this runbook | Status |
 |---|---|---|
 | POSIX sh | `trap` conditions, `set -u`, `wait` and the deferral rule are specified (XCU 2.12, 2.15); `pipefail` is new in Issue 8 (Austin Group defect 789, change history of `set`), so the lab does not use it | cited |
-| macOS `/bin/sh` (bash 3.2.57 POSIX mode) | the full suite: 46 of 46 passed; deferred trap printed `child-done` then `trap-ran`, exit 143 | measured by the lab |
+| macOS `/bin/sh` (bash 3.2.57 POSIX mode) | the deferred-trap probe printed `child-done` then `trap-ran`, exit 143 | measured by the lab |
 | macOS `bash` 3.2 (`/bin/bash`) | trap probe identical to the line above; bats gotcha: `[[ ]]` does not abort a test (hence `[ ]` everywhere) | measured probe; cited |
 | current bash (5.3 here) | trap probe identical | measured probe |
 | zsh 5.9.2 native | trap probe identical; native zsh does not split unquoted parameters, which is why `rbaudit.sh` reads header fields with `sed` instead of `for word in $header` | measured probe; matrix |
 | zsh `--emulate sh` | trap probe identical; splits like sh | measured probe; matrix |
 | dash | trap probe identical; Debian `sh` is dash 0.5.12 | measured probe (macOS Homebrew dash); matrix |
 | ksh93 | trap probe identical on ksh93u+ 2012-08-01; a signal death is `256 + N`, so a script cannot compare a child's status with 143 | measured probe; matrix |
-| mksh | not run here; non-interactive mksh catches `SIGTERM`, so a `kill` between `fork` and the child's `execve` can be swallowed, which is why the lab's signal test signals from the stub after it has started | matrix |
+| mksh R59 | `EXIT` explicitly returns the interrupted runbook's exit status | measured probe in the Debian matrix |
 | yash | not run here; a signal death is `384 + N`; `<(cmd)` is process redirection, not substitution; the lab does not use it | matrix |
 | posh | not run here; inherits `IFS` from the environment (the lab runs `unset IFS`), aborts on an empty `"$@"` under `set -u`, has no `alias`, does not treat `export` as a declaration utility | matrix |
 | BusyBox ash 1.37.0 | suite not run here; Alpine `sh`; in the Alpine matrix image (where `/usr/bin/logger` is a link to `busybox`) a `logger` stub placed first on `PATH` ran instead of the applet; a build with `CONFIG_FEATURE_SH_STANDALONE` (default `n`) would "use busybox applets in preference to executables in the PATH whenever possible" and bypass the stub (BusyBox `shell/Config.src`) | measured in the Alpine image; cited |
@@ -323,7 +328,7 @@ The lab script is POSIX sh (no arrays, no `local`, no `[[ ]]`, no process substi
 
 The lab is [lab](../labs/20-runbooks-as-tested-scripts/).
 `irqpin.sh` is the runbook, `cpulist.sh` its CPU-list algebra, `rbaudit.sh` the freshness audit; `irqpin.bats`, `cpulist.bats` and `rbaudit.bats` are the suites.
-The excerpts above are byte-identical to the lab files; the two test excerpts below are as well.
+The excerpts above and the two test excerpts below come from the lab files.
 
 The `TERM` test (`irqpin.bats` lines 334 to 360):
 
@@ -418,7 +423,7 @@ exit=5
 ```
 
 (Lines marked `...` repeat the `isolated=` and `irq N:` lines of the first block.)
-The suite's own summary, from the single run (`LAB_SHELL=sh bats --tap`): `1..46` followed by 46 lines beginning `ok`, none `not ok`.
+The host Bats run printed `1..47` followed by 47 lines beginning `ok`.
 
 ## Pitfalls
 
@@ -445,7 +450,7 @@ The suite's own summary, from the single run (`LAB_SHELL=sh bats --tap`): `1..46
 > [!warning] `set -e` that is quietly off
 > Trigger: a runbook relies on `set -e` and a later edit moves a failing command into an `if`, a `&&` list or a `$(...)`.
 > Symptom: POSIX lists those positions as exempt, so the failure is ignored and the script goes on to the next step against a half-changed system; separately, on bash 3.2 a failing `[[ ]]` in a test does not stop the test.
-> Fix: explicit `|| end CODE STATUS` on every step that can fail, one status name each, and `[ ]` in tests.
+> Fix: explicit `|| finish CODE STATUS` on every step that can fail, one status name each, and `[ ]` in tests.
 
 > [!warning] A trap that waits for a foreground command
 > Trigger: `kill -TERM` of a runbook that is inside a long foreground child.
@@ -491,7 +496,7 @@ Require a `check` mode before anything else, because a read-only mode is what le
 Require `plan` and `apply` to share a code path, a cap, a lock, an undo record and a read-back, and require the rollback to have its own test; these are five lines of structure each and they are what the Knight, S3 and GitLab accounts above were missing.
 Keep a human gate on anything irreversible, and make the gate the `--yes` on `apply` after a `plan` that a person read, not a prompt, so that the script stays drivable from a scheduler and a test.
 
-Trade-offs, named plainly: the seams cost indirection in every script (roots, stubs, an `end` function), the suite is larger than the scripts it tests (675 lines of tests against 426 lines of scripts, about 1.6 times), and a green suite buys confidence in the logic and none in the environment.
+Trade-offs, named plainly: the seams cost indirection in every script (roots, stubs, a `finish` function), the suite is larger than the scripts it tests, and a green suite buys confidence in the logic and none in the environment.
 A `tested=` header and an audit make staleness visible, but they are as honest as the process that sets the date.
 
 Use another tool when the procedure needs structured parsing (JSON, YAML, Protobuf), network calls with retries and auth, concurrency across hundreds of hosts, or state that outlives one run; write that in Python or Go and test it with a real framework, and let the shell runbook shrink to the thin command-line glue it is good at.

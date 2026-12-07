@@ -137,7 +137,8 @@ The reproduction exercises the following sequence.
 1. `${0%/*}` removes the shortest suffix matching `/*`; when `$0` has no slash, nothing matches and the expansion is `$0` itself (POSIX.1-2024 XCU 2.6.2, Remove Smallest Suffix Pattern).
 2. `cd` on a name that is a file fails; a failed `cd` is a utility error, so a non-interactive shell "shall not exit" (XCU 2.8.1), and the `&&` skips the `echo`.
 3. The command substitution yields no stdout, leaving `STEAMROOT` empty.
-   In this probe the assignment takes status 1 from the substitution, and execution continues with `-e` disabled (lab test 3).
+   In this probe the assignment takes the failed `cd`'s status from the substitution, and execution continues with `-e` disabled (lab test 3).
+   POSIX only says that status is non-zero: bash, zsh, ksh93 and posh return 1, while dash, BusyBox ash, mksh and yash return 2 (shell matrix, 2026-12), so a review should test for failure, not for 1.
 4. The quoted `"$STEAMROOT/"` expands to `/`, and the unquoted `*` expands the whole word to matching entries directly under `/` (POSIX.1-2024 XCU 2.6.6).
 5. `rm` receives each top-level directory as an ordinary operand and recurses (lab test 2 shows the recorded `argv`).
 
@@ -169,6 +170,7 @@ POSIX.1-2024 XCU 2.15 `set -e` lists them:
 
 - The shell uses the pipeline status for the exit decision, and failure inside a command substitution does not directly terminate the outer shell.
 - Conditions in `while`, `until`, `if`, and `elif`, pipelines beginning with `!`, and non-final commands in an AND-OR list suppress the exit behavior.
+  posh 0.14.1 goes further and also ignores a failing last command, so `set -e; true && false; echo c` prints `c` there (lab test 32, shell matrix, 2026-12).
 - Each subshell applies `-e` to its own commands.
   In `set -e; (false; echo one) | cat; echo two`, the subshell exits before `echo one`, and the outer shell prints `two` (lab test 34).
 

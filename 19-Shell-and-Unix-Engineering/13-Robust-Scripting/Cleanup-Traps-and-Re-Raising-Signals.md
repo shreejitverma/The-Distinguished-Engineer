@@ -87,6 +87,7 @@ The callers that matter do tell them apart:
 
 - A shell that implements Cracauer's "wait and cooperative exit" (WCE) receives the terminal's `SIGINT` too, waits for its foreground child, and then exits itself only if the child died of `SIGINT`; a child that caught `SIGINT` and exited normally is assumed to have handled the interrupt, and the loop continues `(Cracauer, "Proper handling of SIGINT/SIGQUIT")`.
   The lab's `wce-loop.sh` measures this: with a child that runs `trap 'exit 130' INT`, bash and ksh93u+ 2012 start the second iteration after the interrupt; with a child that re-raises, every shell stops (measured on the host, as of 2026-11).
+  ksh93u+m 1.0.10 is not a WCE shell in this test: the loop dies by `SIGINT` after the first iteration even though the child exited 130 (measured in the Debian shell matrix, 2026-12).
 - systemd treats exit code 0 and, for every type except `oneshot`, death by `SIGHUP`, `SIGINT`, `SIGTERM`, or `SIGPIPE` as a clean exit; exit code 143 is a non-zero exit code, so `Restart=on-failure` restarts the unit and its state becomes failed unless `SuccessExitStatus=` lists 143 `(systemd.service(5), Restart= and SuccessExitStatus=)`.
 - GNU make deletes a target whose modification time changed when make itself gets a fatal signal `(make-4.4.1 doc/make.texi, node Interrupts)`, and its own handler is the re-raise pattern in C: it sets the signal to `SIG_DFL`, kills its children with `SIGTERM` when the signal was `SIGTERM`, removes intermediate files, and then calls `kill(make_pid(), sig)`, relying on the fact that "the signal will be unblocked when we return and arrive then to kill us" `(make-4.4.1 src/commands.c, fatal_error_signal)`.
 
@@ -185,7 +186,7 @@ Cells marked "lab" were measured by this note's lab on the macOS host (bash 3.2.
 | Second `TERM` during a disarmed cleanup | discarded (`SIG_IGN`) | discarded (lab) | discarded (lab) | discarded (lab) | discarded (lab) | discarded (lab) | discarded (lab) | discarded (source) | discarded (source) | discarded (source) | discarded (source) |
 | `exit "$?"` after a child died of `TERM` | 143 is a plain exit; above 256 must kill | exited 143 (lab) | exited 143 (lab) | exited 143 (lab) | exited 143 (lab) | exited 143 (lab) | 2012: `$?` 271, signaled (lab); u+m: exited 15 (source, sibling) | exited 143 (source) | `$?` 399; 2.58.1: exited 143 (matrix); 2.59 and later: signaled (source, `NEWS`) | exited 143 (source) | exited 143 (source) |
 | `SIGINT` ignored on entry can be trapped | no | no (lab) | no (lab) | yes, trap runs (lab) | yes (lab) | no, though `trap` still lists it (lab) | no (lab) | no (sibling) | no (sibling) | no (sibling) | no (sibling) |
-| Loop shell continues after a child's `exit 130` on Ctrl-C | not specified | yes, WCE (lab) | yes, WCE (lab) | no (lab) | no (lab) | no (lab) | yes, WCE (lab, 2012) | no (source) | no (source) | no (source) | no (source) |
+| Loop shell continues after a child's `exit 130` on Ctrl-C | not specified | yes, WCE (lab) | yes, WCE (lab) | no (lab) | no (lab) | no (lab) | yes, WCE (lab, 2012); no in 93u+m 1.0.10 (matrix) | no (source) | no (source) | no (source) | no (source) |
 | `kill -l 143` | `TERM` (XCU `kill`) | `TERM` (measured) | `TERM` (measured) | `TERM` (measured) | `TERM` (measured) | `TERM` (measured) | `TERM` (measured) | `TERM` (measured) | `TERM` (measured) | rejected: `unknown signal name 143` (measured) | `TERM` (measured) |
 
 The `kill -l` row was measured by hand on the host and in the matrix images, not by the lab; ksh93u+ 2012, ksh93u+m 1.0.10, and BusyBox ash also map 271 and 399 to `TERM`, yash 2.58.1 maps 399 but rejects 271, zsh and mksh print 271 and 399 unchanged, bash and dash reject both as invalid, and posh 0.14.1 rejects every exit status, so a `kill -l "$rc"` decoder must tolerate failure.
@@ -291,7 +292,7 @@ Run it with `LAB_SHELL=dash bats cleanup-traps.bats` (any shell in the matrix); 
 
 > [!warning] Exiting with 128 + N instead of dying
 > Trigger: `trap 'rm -rf "$tmp"; exit 130' INT` or `exit 143` in a `TERM` trap.
-> Symptom: the parent sees a normal exit; a bash or ksh93 loop over such scripts keeps running after Ctrl-C (lab test "an outer loop keeps going"), a systemd unit stopped with `SIGTERM` is recorded as failed and restarted under `Restart=on-failure`, and `make` reports an ordinary recipe failure instead of an interrupt.
+> Symptom: the parent sees a normal exit; a bash or ksh93u+ 2012 loop over such scripts keeps running after Ctrl-C (lab test "an outer loop keeps going"), a systemd unit stopped with `SIGTERM` is recorded as failed and restarted under `Restart=on-failure`, and `make` reports an ordinary recipe failure instead of an interrupt.
 > Fix: `trap - INT; kill -s INT "$$"` after cleanup, with `exit 130` only as the fallback after the `kill`.
 > Primary source: Cracauer, "Proper handling of SIGINT/SIGQUIT"; systemd.service(5) `SuccessExitStatus=`.
 

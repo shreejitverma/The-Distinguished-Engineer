@@ -11,6 +11,6 @@ case $1 in
   plain) ;;
   *) exit 2 ;;
 esac
-# shellcheck disable=SC2016 # $1 belongs to the inner bash -c, which is the point of the demo
+# shellcheck disable=SC2016,SC2312 # the inner bash expands $1, and PIPESTATUS below reads the xargs status
 printf 'a\nb\n' | "$x" -P 2 -n 1 bash -c 'f "$1"' _ 2>/dev/null | sort
 echo "status=${PIPESTATUS[1]}"

@@ -1,4 +1,5 @@
 #compdef labcmd
+# shellcheck shell=zsh
 # Completion function for the fictitious command `labcmd`.
 # It records what the completion machinery handed it, then completes with _arguments.
 # $LABOUT is the file the lab reads; this function never writes anywhere else.

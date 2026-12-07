@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import json
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import httpx
 import pytest
@@ -45,9 +45,23 @@ from api_labs.f10_asgi_and_starlette_internals.asgi_lifespan_protocol import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator, Callable
 
 COMPLETE_BOTH = ["lifespan.startup.complete", "lifespan.shutdown.complete"]
+
+
+class GranianLifespanState(Protocol):
+    failure_startup: bool
+    interrupt: bool
+    state: dict[str, object]
+    unsupported: bool
+
+    async def startup(self) -> None: ...
+
+    async def shutdown(self) -> None: ...
+
+
+granian_lifespan = cast("Callable[[ASGIApp], GranianLifespanState]", GranianLifespan)
 
 
 def uvicorn_lifespan(app: ASGIApp, mode: str = "on") -> LifespanOn:
@@ -251,7 +265,7 @@ async def test_starlette_stateless_lifespan_starts_on_a_server_without_state_sup
     entered: list[str] = []
 
     @asynccontextmanager
-    async def stateless(app: Starlette) -> AsyncIterator[None]:
+    async def stateless(app: Starlette) -> AsyncGenerator[None]:
         entered.append("in")
         yield
         entered.append("out")
@@ -303,7 +317,7 @@ async def test_lifespan_receives_the_starlette_app_but_a_bare_router_gets_none()
     received: list[object] = []
 
     @asynccontextmanager
-    async def lifespan(app: object) -> AsyncIterator[None]:
+    async def lifespan(app: object) -> AsyncGenerator[None]:
         received.append(app)
         yield
 
@@ -353,13 +367,13 @@ async def test_fastapi_include_router_merges_lifespans_and_the_outer_state_wins(
     events: list[str] = []
 
     @asynccontextmanager
-    async def outer(app: FastAPI) -> AsyncIterator[dict[str, str]]:
+    async def outer(app: FastAPI) -> AsyncGenerator[dict[str, str]]:
         events.append("outer.start")
         yield {"who": "outer", "outer_only": "1"}
         events.append("outer.stop")
 
     @asynccontextmanager
-    async def inner(app: FastAPI) -> AsyncIterator[dict[str, str]]:
+    async def inner(app: FastAPI) -> AsyncGenerator[dict[str, str]]:
         events.append("inner.start")
         yield {"who": "inner", "inner_only": "1"}
         events.append("inner.stop")
@@ -514,19 +528,19 @@ async def test_real_hypercorn_times_out_on_a_silent_app_and_degrades_for_http_on
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_real_granian_interrupts_on_failure_and_clears_state_on_shutdown() -> None:
-    failing = GranianLifespan(build_starlette_app([], fail_startup=True))
+    failing = granian_lifespan(build_starlette_app([], fail_startup=True))
     await failing.startup()
     assert failing.failure_startup is True
     assert failing.interrupt is True
     ok_events: list[str] = []
-    ok = GranianLifespan(build_starlette_app(ok_events))
+    ok = granian_lifespan(build_starlette_app(ok_events))
     await ok.startup()
     assert set(ok.state) == {"pool", "settings"}
     await ok.shutdown()
     assert ok.state == {}
     assert ok.interrupt is False
     assert ok_events == ["startup", "pool.close"]
-    degraded = GranianLifespan(http_only_app())
+    degraded = granian_lifespan(http_only_app())
     await degraded.startup()
     assert degraded.unsupported is True
     assert degraded.interrupt is False
@@ -545,7 +559,7 @@ async def test_servers_advertise_different_lifespan_scopes_to_the_same_probe_app
     await hyper.wait_for_shutdown()
     await hyper_task
     granian_seen: list[Scope] = []
-    granian = GranianLifespan(probe_app(granian_seen))
+    granian = granian_lifespan(probe_app(granian_seen))
     await granian.startup()
     await granian.shutdown()
     manager_seen: list[Scope] = []

@@ -211,20 +211,33 @@ case $mode in
       i=$((i + 1))
     done
     # Parallel paste holds every operand open at once; serial paste opens one at a time.
-    (
-      # shellcheck disable=SC3045 # ulimit -n is XSI in POSIX.1-2024, and every matrix shell has it
-      ulimit -n 20 || exit 99
-      paste f* >parallel.out 2>parallel.err
-      rc=$?
-      n=$(wc -c <parallel.out)
-      echo "parallel: rc=$rc stdout_bytes=$((n))"
-      paste -s f* >serial.out 2>serial.err
-      rc=$?
-      n=$(wc -l <serial.out)
-      echo "serial: rc=$rc lines=$((n))"
-    )
-    # The subshell's own status is 99 only when ulimit failed.
-    echo "subshell=$?"
+    # ulimit is XSI in POSIX.1-2024 and posh has no ulimit builtin, so fall back to util-linux prlimit.
+    # shellcheck disable=SC3045 # ulimit -n is the XSI extension under test; posh takes the prlimit branch
+    if (ulimit -n 20) 2>/dev/null; then
+      limiter='ulimit'
+    elif command -v prlimit >/dev/null 2>&1; then
+      limiter='prlimit'
+    else
+      echo "tcp-probe: neither ulimit nor prlimit can lower RLIMIT_NOFILE here" >&2
+      exit 2
+    fi
+    # limited CMD...: run CMD with at most 20 open descriptors.
+    # shellcheck disable=SC3045 # ulimit -n again, only where the probe above found it
+    limited() {
+      case $limiter in
+        ulimit) (ulimit -n 20 && exec "$@") ;;
+        *) prlimit --nofile=20 "$@" ;;
+      esac
+    }
+    limited paste f* >parallel.out 2>parallel.err
+    rc=$?
+    n=$(wc -c <parallel.out)
+    echo "parallel: rc=$rc stdout_bytes=$((n))"
+    limited paste -s f* >serial.out 2>serial.err
+    rc=$?
+    n=$(wc -l <serial.out)
+    echo "serial: rc=$rc lines=$((n))"
+    echo "limiter=$limiter"
     ;;
 
   longline)

@@ -43,6 +43,15 @@ while IFS= read -r line <&9; do
   late="${late:+$late,}$line"
 done
 exec 9<&-
+# posh 0.14.1 leaves its builtin option parser mid-word after a read -r, so the next wait fails with
+# "invalid option" and a garbage letter; here only unsetting OPTIND resets that parser (assigning
+# OPTIND=1 alone did not, measured in the Debian matrix image). dash refuses "unset OPTIND" with
+# "Illegal number" and exits, so only posh unsets it; OPTIND=1 then restores the value.
+case ${POSH_VERSION-} in
+  ?*) unset OPTIND ;;
+  *) ;;
+esac
+OPTIND=1
 wait "$helper"
 st=$?
 wait # the watchdogs; a bare wait is enough because the helper status is already saved

@@ -406,6 +406,7 @@ AEAD ciphers ignore the MAC list; a negotiated MAC is irrelevant for `chacha20-p
 ## Portability
 
 The lab scripts are `sh` plus `awk` and were run once each, outside the matrix, on the author's macOS host under the shells listed as measured; the other rows await the integrator's matrix.
+Both matrix images (Alpine 3.22 and Debian 13) install the OpenSSH client and server packages, so every test runs across the matrix and `need_openssh` fails loudly if `ssh` or `ssh-keygen` is absent.
 
 | Environment | Behavior | Evidence |
 |---|---|---|

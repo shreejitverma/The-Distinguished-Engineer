@@ -132,8 +132,8 @@ regoff() {
   [ "$status" -eq 0 ]
   case $(lab_libc) in
     darwin) [ "$output" = "(0,3)(0,2)(2,3)" ] ;;
+    musl) [ "$output" = "(0,3)(0,2)(2,3)" ] ;;  # the POSIX answer, as on macOS
     glibc) [ "$output" = "(0,3)(0,1)(1,3)" ] ;; # first viable alternative, not the longest
-    musl) skip "musl result not measured" ;;
     *) false ;;
   esac
 }
@@ -143,8 +143,8 @@ regoff() {
   [ "$status" -eq 0 ]
   case $(lab_libc) in
     darwin) [ "$output" = "(0,2)(1,2)(-1,-1)" ] ;;
-    glibc) [ "$output" = "(0,2)(1,2)(0,1)" ] ;; # stale capture from the first iteration
-    musl) skip "musl result not measured" ;;
+    musl) [ "$output" = "(0,2)(1,2)(-1,-1)" ] ;; # as on macOS
+    glibc) [ "$output" = "(0,2)(1,2)(0,1)" ] ;;  # stale capture from the first iteration
     *) false ;;
   esac
 }
@@ -154,8 +154,7 @@ regoff() {
   [ "$status" -eq 0 ]
   case $(lab_libc) in
     darwin) [ "$output" = "(0,4)(0,2)(2,3)(3,4)" ] ;;
-    glibc) [ "$output" = "(0,4)(0,1)(1,4)(4,4)" ] ;;
-    musl) skip "musl result not measured" ;;
+    glibc | musl) [ "$output" = "(0,4)(0,1)(1,4)(4,4)" ] ;; # musl agrees with glibc here, not macOS
     *) false ;;
   esac
 }
@@ -218,15 +217,20 @@ regoff() {
   esac
 }
 
-@test "awk gsub() with a pattern that can match empty makes three replacements in baaac" {
-  local awk_cmd awks words
+@test "awk gsub() with a pattern that can match empty: three replacements in baaac, four in BusyBox awk" {
+  local awk_cmd awks words expected
   awks=$(lab_awks)
   [ -n "$awks" ]
   while IFS= read -r awk_cmd; do
     IFS=' ' read -r -a words <<<"$awk_cmd"
     # shellcheck disable=SC2016 # the awk program is not shell code
     run_lab_c '"$@" '\''BEGIN { s = "baaac"; n = gsub(/a*/, "X", s); print n, s }'\''' sh "${words[@]}"
-    [ "$output" = "3 XbXcX" ] || {
+    case $(lab_awk_flavor "${words[@]}") in
+      gawk | mawk | onetrue) expected="3 XbXcX" ;; # no empty match right after the aaa match
+      busybox) expected="4 XbXXcX" ;;              # also replaces the empty string between aaa and c
+      *) expected=unknown ;;
+    esac
+    [ "$output" = "$expected" ] || {
       echo "$awk_cmd: $output"
       false
     }

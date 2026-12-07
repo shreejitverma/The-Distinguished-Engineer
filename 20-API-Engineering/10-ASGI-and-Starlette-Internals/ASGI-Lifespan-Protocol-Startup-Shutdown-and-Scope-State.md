@@ -288,7 +288,7 @@ class AppState(TypedDict):
     seen: NotRequired[bool]
 
 @asynccontextmanager
-async def lifespan(app: Starlette) -> AsyncIterator[AppState]:
+async def lifespan(app: Starlette) -> AsyncGenerator[AppState]:
     pool = FakePool(events)
     events.append("startup")
     try:

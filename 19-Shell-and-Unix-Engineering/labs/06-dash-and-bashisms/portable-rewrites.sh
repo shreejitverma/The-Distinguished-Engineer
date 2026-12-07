@@ -98,14 +98,18 @@ contains() {
 
 # first_status CMD1 CMD2: fd 3 keeps the real stdout, fd 4 is the capture channel of the command
 # substitution, so the status of the left side travels around the pipe without PIPESTATUS.
+# POSIX requires a shell to wait only for the last command of a pipeline, and ksh93 does just that,
+# so the wait keeps the substitution open until the left side has written its status.
 first_status() {
   exec 3>&1
   st=$(
     {
       {
+        # shellcheck disable=SC2312 # the next line sends this status around the pipe, the technique under test
         "$1"
         echo "$?" >&4
       } | "$2" >&3
+      wait
     } 4>&1
   )
   exec 3>&-

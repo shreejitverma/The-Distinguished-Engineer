@@ -73,9 +73,15 @@ NOT_BASH='[ -n "${BASH_VERSION-}" ] || { echo "not bash"; exit 3; }'
       [ "${lines[0]}" = "2 args: <a> <b c>" ]
       [ "${lines[1]}" = "same pid as the shell" ]
       ;;
-    bash | zsh | zsh-sh | yash | busybox | posh | mksh | dash)
+    bash | zsh | zsh-sh | yash | busybox | dash)
       [ "$status" -eq 3 ]
       [ "$output" = "no builtin -f" ]
+      ;;
+    # posh 0.14.1 and mksh R59 treat builtin as a special builtin, so its error on -f ends the
+    # non-interactive shell (POSIX XCU 2.8.1) before the || branch can run (measured in both images).
+    posh | mksh)
+      [ "$status" -eq 1 ]
+      [ "$output" = "" ]
       ;;
     *) false ;;
   esac

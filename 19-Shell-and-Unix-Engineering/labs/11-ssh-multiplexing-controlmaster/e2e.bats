@@ -53,11 +53,16 @@ assert_accepted() {
 }
 
 # bg NAME REMOTE_COMMAND [SSH_ARGS...]: run a client in the background, output in NAME.out, status in NAME.rc.
+# The launching shell runs without `run`, with every descriptor on /dev/null: `run` reads its output
+# through a pipe, and the background subshell of mksh and yash keeps a saved copy of the shell's
+# stdout (yash for the redirected subshell, Debian's mksh even after an `exec >file`), so a `run`
+# around it would wait for the whole background job.
 bg() {
   local name=$1 cmd=$2
   shift 2
-  run_lab_c 'l=$1; d=$2; shift 2; ( "$l/sshm.sh" "$d" "$@"; echo $? >"$d/$0.rc" ) >"$d/$0.out" 2>&1 </dev/null &' "$name" "$LABDIR" "$D" "$@" mux "$cmd"
-  [ "$status" -eq 0 ]
+  lab_shell_words
+  "${LAB_SHELL_WORDS[@]}" -c 'l=$1; d=$2; shift 2; ( "$l/sshm.sh" "$d" "$@"; echo $? >"$d/$0.rc" ) >"$d/$0.out" 2>&1 </dev/null &' \
+    "$name" "$LABDIR" "$D" "$@" mux "$cmd" >/dev/null 2>&1 </dev/null 3>&-
 }
 
 file_nonempty() { [ -s "$1" ]; }
@@ -263,6 +268,17 @@ plain" ]
   [ "$output" = 0 ]
 }
 
+# ssh_at_least MAJOR MINOR: the ssh client on PATH is OpenSSH MAJOR.MINOR or later (`ssh -V` prints "OpenSSH_10.0p2 ...").
+ssh_at_least() {
+  local v major minor
+  v=$(ssh -V 2>&1)
+  v=${v#OpenSSH_}
+  major=${v%%.*}
+  minor=${v#*.}
+  minor=${minor%%[!0-9]*}
+  [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
+}
+
 # mux_client: compile the protocol probe once per test.
 mux_client() {
   "${CC:-cc}" -Wall -Wextra -Werror -o "$D/muxclient" "$LABDIR/muxclient.c"
@@ -274,7 +290,12 @@ mux_client() {
   sshm -fN -M mux
   run "$D/muxclient" "$D/cm" hello
   [ "$status" -eq 0 ]
-  [ "$output" = "hello version=4 extension=info" ]
+  # OpenSSH 10.3 added the "info" extension to the master's hello; earlier masters send none
+  if ssh_at_least 10 3; then
+    [ "$output" = "hello version=4 extension=info" ]
+  else
+    [ "$output" = "hello version=4 extension=none" ]
+  fi
 }
 
 @test "MUX_C_ALIVE_CHECK returns the pid that ssh -O check prints" {

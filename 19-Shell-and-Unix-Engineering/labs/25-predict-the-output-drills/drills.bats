@@ -169,9 +169,14 @@ in_posix_mode() {
   expect if-cond 'after-if [0]'
 }
 
-@test "errexit: a failing last AND-OR command or assignment with a failing substitution exits" {
+@test "errexit: a failing last AND-OR command or assignment with a failing substitution exits, except last-and in posh" {
   drill errexit
-  expect last-and ' [1]'
+  case $(lab_shell_family) in
+    # posh 0.14.1 exempts the entire && list from errexit, even its final command.
+    posh) expect last-and 'reached [0]' ;;
+    bash | zsh | zsh-sh | dash | ksh93 | mksh | yash | busybox) expect last-and ' [1]' ;;
+    *) false ;;
+  esac
   expect assign-cmdsub ' [1]'
 }
 
@@ -218,15 +223,22 @@ in_posix_mode() {
   expect pipe-first '1 [0]'
 }
 
-@test "status: pipefail makes the pipeline report the failure when the shell has it" {
-  run_lab_c '(set -o pipefail) 2>/dev/null'
-  has_pipefail=$status
+@test "status: pipefail makes the pipeline report the failure when the shell has it; otherwise set aborts the subshell" {
   drill status
-  if [ "$has_pipefail" -eq 0 ]; then
-    expect pipefail '1 [0]'
-  else
-    expect pipefail '0 [0]'
-  fi
+  case $(lab_shell_family) in
+    bash | zsh | zsh-sh | ksh93 | mksh | yash | busybox) expect pipefail '1 [0]' ;;
+    # set is a special built-in (XCU 2.15), so an unsupported -o pipefail aborts the subshell before false | true runs.
+    posh) expect pipefail ' [1]' ;;
+    dash)
+      want=$(lab_dash_pipefail)
+      if [ "$want" = yes ]; then
+        expect pipefail '1 [0]'
+      else
+        expect pipefail ' [2]'
+      fi
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "status: a child killed by SIGTERM is reported as 128+15, 256+15 in ksh93, 384+15 in yash" {

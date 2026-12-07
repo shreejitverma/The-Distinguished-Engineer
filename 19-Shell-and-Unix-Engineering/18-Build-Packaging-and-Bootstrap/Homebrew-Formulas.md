@@ -305,14 +305,14 @@ case $mode in
     ;;
   env)
     printf '%s\n' "$shebang"
-    for pair in "$@"; do
+    for pair in ${1+"$@"}; do
       printf '%s="%s" ' "${pair%%=*}" "${pair#*=}"
     done
     printf 'exec "%s"  "$@"\n' "$target"
     ;;
   env-quoted)
     printf '%s\n' "$shebang"
-    for pair in "$@"; do
+    for pair in ${1+"$@"}; do
       value=$(sq "${pair#*=}")
       printf '%s=%s ' "${pair%%=*}" "$value"
     done

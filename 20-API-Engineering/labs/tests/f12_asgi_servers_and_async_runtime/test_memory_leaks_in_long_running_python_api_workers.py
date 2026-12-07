@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import gc
 import inspect
+import json
+import subprocess
+import sys
 import sysconfig
 import tracemalloc
 from typing import TYPE_CHECKING
@@ -153,13 +156,26 @@ async def test_cycle_held_generator_keeps_lease_until_the_collector_runs() -> No
 @pytest.mark.unit
 def test_sparse_survivors_pin_pymalloc_arenas() -> None:
     assert not tracemalloc.is_tracing()
-    report = ml.fragment()
+    # A fresh interpreter prevents arenas left by other labs from masking growth.
+    probe = """
+import json
+from dataclasses import asdict
+from api_labs.f12_asgi_servers_and_async_runtime import memory_leaks as ml
+
+report = ml.fragment()
+print(json.dumps([None if report is None else asdict(report), ml.pymalloc_arena_bytes()]))
+"""
+    process = subprocess.run(  # noqa: S603 - Fixed script and current interpreter.
+        [sys.executable, "-c", probe], check=True, capture_output=True, text=True, timeout=10
+    )
+    stats, arena_bytes = json.loads(process.stdout)
     if FREE_THREADED:
         # mimalloc replaces pymalloc: there are no arenas to report
-        assert report is None
-        assert ml.pymalloc_arena_bytes() is None
+        assert stats is None
+        assert arena_bytes is None
         return
-    assert report is not None
+    assert stats is not None
+    report = ml.FragmentationReport(**stats)
     assert report.blocks_sparse * 10 < report.blocks_peak  # over 90% of blocks freed
     assert report.arena_bytes_sparse * 10 >= report.arena_bytes_peak * 9  # arenas kept
     assert report.arena_bytes_freed * 4 < report.arena_bytes_peak  # all freed -> returned

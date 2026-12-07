@@ -122,6 +122,39 @@ class CheckShellLabsTest(unittest.TestCase):
         self.assertIn("suite killed after LAB_SUITE_TIMEOUT=1 seconds", result.stdout)
         self.assertIn("result: FAIL (bats)", result.stdout)
 
+    def test_bats_runs_once_per_lab_with_only_that_labs_tests(self):
+        self.add_lab()
+        self.add(f"{LABS}/other/other.bats", TEST, executable=True)
+        self.add(f"{LABS}/other/more.bats", TEST, executable=True)
+        result = self.run_tool(LAB_JOBS="2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(self.calls("bats")), [
+            f"{LABS}/demo/demo.bats",
+            f"{LABS}/other/more.bats {LABS}/other/other.bats",
+        ])
+
+    def test_a_hung_lab_is_killed_alone_and_named_while_other_labs_still_pass(self):
+        self.add_lab()
+        self.add(f"{LABS}/slow/slow.bats", TEST, executable=True)
+        self.write_exe(self.bin / "bats", f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{self.log}/bats.log"\n'
+                       'case $1 in *slow*) exec /bin/sleep 30 ;; esac\necho "ok 1 x"\n')
+        started = time.monotonic()
+        result = self.run_tool(LAB_SUITE_TIMEOUT="1", LAB_JOBS="2")
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"--- slow\n", result.stdout)
+        self.assertIn("suite killed after LAB_SUITE_TIMEOUT=1 seconds", result.stdout)
+        self.assertNotIn("--- demo", result.stdout)  # the passing lab is not reported
+        self.assertEqual(len(self.calls("bats")), 2)
+
+    def test_lab_jobs_must_be_a_positive_whole_number(self):
+        self.add_lab()
+        for bad in ("0", "-1", "two", "1.5"):
+            result = self.run_tool(LAB_JOBS=bad)
+            self.assertEqual(result.returncode, 2, bad)
+            self.assertIn("LAB_JOBS must be a positive whole number", result.stderr)
+            self.assertEqual(self.calls("bats"), [])
+
     def test_bats_starts_with_default_signal_dispositions_even_if_the_caller_ignored_them(self):
         # A lab that asserts how a shell treats SIGINT and SIGQUIT is only meaningful from a clean start;
         # a gate run from a background job (or a CI step) can inherit both ignored.

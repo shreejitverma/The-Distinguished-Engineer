@@ -235,6 +235,7 @@ The table lists what varies, using lab tests 6, 18, 19, and 20 and the cited sou
 | POSIX sh | runs (POSIX.1-2024 XCU 2.6.5 splits `IFS` results) | implementation-defined (XCU echo) | implementation-defined (XCU echo) | not specified |
 | macOS bash 3.2 as `/bin/sh` | runs, measured | interprets the backslash, lab test 18 | printed as text, lab test 19 | ignored, lab test 20 |
 | bash 5.3 | runs, lab test 6 | prints `a\tb` unchanged, lab test 18 | treated as an option, prints nothing, lab test 19 | sourced, lab test 20 |
+| GNU Bash 5.3 in POSIX mode, `xpg_echo` unset | runs | prints `a\tb` unchanged, lab test 18 | treated as an option, lab test 19 | ignored |
 | zsh native | does not run: no splitting of `${IFS}`, lab test 6 | interprets the backslash, lab test 18 | treated as an option, lab test 19 | ignored, lab test 20 |
 | zsh `--emulate sh` | runs, lab test 6 | prints `a\tb` unchanged, lab test 18 | treated as an option, lab test 19 | ignored, lab test 20 |
 | dash | runs, lab test 6 | interprets the backslash, lab test 18 | treated as an option, lab test 19 | ignored, lab test 20 |
@@ -246,7 +247,9 @@ The table lists what varies, using lab tests 6, 18, 19, and 20 and the cited sou
 
 Measured on this macOS host, 2026-11-29: bash 5.3.15, bash 3.2.57 as `/bin/sh`, dash, zsh 5.9.2 native and with `--emulate sh`, and ksh93u+ 2012-08-01.
 The cells for mksh, yash, posh, BusyBox ash, and ksh93u+m were measured in the shell matrix's Debian 13 and Alpine 3.22 images on 2026-11-29 (mksh R59 in both images, yash 2.58.1 on Alpine, posh 0.14.1 and ksh93u+m 1.0.10 on Debian, BusyBox ash 1.37.0 in both), and lab tests 18 and 19 assert exactly those results; every column agreed between the two images where a shell is present in both.
-The `BASH_ENV` column was measured the same way (only bash 5 printed the injected line, in both images and on the host) and agrees with the vault's [[BASH_ENV-and-ENV]] lab, which asserts that only a non-POSIX-mode, non-`sh`-named bash sources it non-interactively.
+On this host, Apple Bash 3.2 uses XSI `echo` in POSIX mode even though `shopt` reports `xpg_echo` unset.
+GNU Bash 5.3.20 in POSIX mode showed the same XSI behavior when started with `-O xpg_echo`.
+Native Bash is the matrix shell that sources `BASH_ENV` in this test, consistent with the vault's [[BASH_ENV-and-ENV]] lab.
 The reason native zsh differs on `${IFS}` is that zsh does not field split an unquoted parameter expansion unless `SH_WORD_SPLIT` is set, which `--emulate sh` sets; that fact is already established for this vault in [[Zsh-versus-POSIX]].
 Since the CI shell is almost always bash or dash, the zsh difference matters for developers running a CI script locally, not for the runner.
 

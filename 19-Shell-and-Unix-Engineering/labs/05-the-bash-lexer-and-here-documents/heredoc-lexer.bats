@@ -192,6 +192,7 @@ hex() {
       [[ "$output" != *done* ]]
       return 0
       ;;
+    *) ;;
   esac
   [ "$status" -eq 0 ]
   [ "$output" = "done" ]
@@ -332,16 +333,33 @@ hex() {
   esac
 }
 
-@test "a script on standard input is not read ahead of the command that shares the descriptor, except by dash and BusyBox ash" {
+@test "a script on standard input is not read ahead of the command that shares the descriptor, except by dash before 0.5.13 and BusyBox ash" {
+  local family
+  family=$(lab_shell_family)
   printf 'cat\nHELLO\n' >"$BATS_TEST_TMPDIR/stdin.txt"
   run_lab <"$BATS_TEST_TMPDIR/stdin.txt"
-  case $(lab_shell_family) in
+  case $family in
     bash | zsh | zsh-sh | ksh93 | mksh | yash | posh)
       [ "$status" -eq 0 ]
       [ "$output" = HELLO ]
       ;;
-    dash | busybox)
-      # the shell buffered the next line, so cat found end of input and the line ran as a command
+    dash)
+      case $(lab_dash_lineage) in
+        upstream-new)
+          # 0.5.13 reads a pipe byte-wise (or with tee(2)) and seeks back on a file, so cat gets HELLO
+          [ "$status" -eq 0 ]
+          [ "$output" = HELLO ]
+          ;;
+        upstream-old | debian-patch)
+          # dash 0.5.12 and earlier buffered the next line, so cat found EOF and HELLO ran as a command
+          [ "$status" -ne 0 ]
+          [[ "$output" == *"HELLO"*"not found"* ]]
+          ;;
+        *) false ;;
+      esac
+      ;;
+    busybox)
+      # BusyBox ash buffered the next line, so cat found end of input and the line ran as a command
       [ "$status" -ne 0 ]
       [[ "$output" == *"HELLO"*"not found"* ]]
       ;;
@@ -406,6 +424,9 @@ hex() {
       if bash_version_ge 5 1 && ! bash_version_ge 5 2; then
         # 5.1 introduced the pipe but has no compatibility check yet; that arrived in 5.2
         [ "$output" = pipe ]
+      elif bash_version_ge 4 4 && ! bash_version_ge 5 0; then
+        # 4.4 reads BASH_COMPAT from the initial environment and warns that 50 > 44 before using a file
+        [[ "$output" == *"compatibility value out of range"$'\n'file ]]
       else
         [ "$output" = file ]
       fi

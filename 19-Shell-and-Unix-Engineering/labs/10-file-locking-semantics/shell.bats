@@ -60,8 +60,25 @@ free" ]
 }
 
 @test "closing fd 9 for the background child releases the lock with the shell" {
+  release="$BATS_TEST_TMPDIR/release"
+  mkfifo "$release"
   # shellcheck disable=SC2016 # expansions belong to the shell under test
-  run_lab_c '( "$1" lockfd 9 flock; /bin/sleep 2 9>&- >/dev/null 2>&1 & ) 9>>"$2"; "$1" test "$2" flock' x "$PROBE" "$F"
+  run_lab_c '
+    (
+      "$1" lockfd 9 flock || exit
+      (
+        exec 9>&- >/dev/null 2>&1
+        # Exec drops any close-on-exec copies of the descriptor. The program signals after exec.
+        exec /bin/sh -c "$5" child "$3" "$4"
+      ) &
+    ) 9>>"$2"
+    # Wait for the child to close fd 9 before testing, since it starts in the background.
+    while [ ! -e "$3" ]; do sleep 0.1; done
+    "$1" test "$2" flock
+    result=$?
+    printf "done\n" >"$4"
+    exit "$result"
+  ' x "$PROBE" "$F" "$BATS_TEST_TMPDIR/fd-closed" "$release" ': >"$1"; IFS= read -r release <"$2"'
   [ "$status" -eq 0 ]
   [ "$output" = "locked
 free" ]
@@ -150,8 +167,8 @@ free" ]
 
 @test "with-lock.sh releases the lock when SIGTERM ends it" {
   L=$BATS_TEST_TMPDIR/job.lock
-  # shellcheck disable=SC2016 # $PPID belongs to the inner sh: the with-lock.sh process
-  run_lab "$WITH_LOCK" "$L" sh -c 'kill -TERM $PPID; /bin/sleep 1'
+  # shellcheck disable=SC2016 # the child reads the lock holder's PID
+  run_lab "$WITH_LOCK" "$L" sh -c 'owner=$(cat "$1/pid") && kill -TERM "$owner"' child "$L"
   [ "$status" -eq 143 ]
   [ ! -e "$L" ]
 }

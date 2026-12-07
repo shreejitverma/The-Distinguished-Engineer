@@ -7,7 +7,10 @@
 # Flavors: gnu (coreutils fold 9.8+ with multibyte support, fmt 9.10+ with an inclusive
 # -w), gnu-bytes (coreutils fold before 9.8), gnu-pre910 (coreutils fmt before 9.10),
 # bsd (macOS and FreeBSD), busybox, util-linux (column).
-# A flavor a test has no expectation for, or a utility that is not installed, fails.
+# A flavor a test has no expectation for fails.
+# A utility with no implementation installed (no fmt or column in the Alpine image, no column
+# in the Debian image) makes its behavior tests skip with that reason, and the last test asserts
+# the absence through the shell under test, so the matrix counts them as skipped, never as passed.
 
 setup() {
   load ../lib/lab
@@ -71,8 +74,7 @@ check() {
   shift 2
   impls=$(impls_of "$kind")
   if [ -z "$impls" ]; then
-    echo "no $kind implementation is installed"
-    return 1
+    skip "no $kind implementation is installed here (the last test asserts the absence)"
   fi
   while IFS= read -r impl; do
     read -r -a words <<<"$impl"
@@ -239,4 +241,25 @@ check() {
 @test "column on a 3000-byte line: BSD keeps only the bytes after its 2048-character buffer and exits 1" {
   check column column-long-line \
     "bsd=952 5 status=1" "util-linux=3000 5 status=0"
+}
+
+@test "each of fold, fmt and column is installed with a known flavor, or absent: the shell under test cannot find it" {
+  local kind impls impl flavor
+  local -a words
+  for kind in fold fmt column; do
+    impls=$(impls_of "$kind")
+    if [ -n "$impls" ]; then
+      while IFS= read -r impl; do
+        read -r -a words <<<"$impl"
+        flavor=$(flavor_of "$kind" "${words[@]}")
+        echo "$kind: $impl is $flavor"
+        [ "$flavor" != unknown ]
+      done <<<"$impls"
+    else
+      # Absent: neither KIND nor gKIND is on PATH, BusyBox has no such applet, and the shell exits 127.
+      echo "$kind: absent"
+      run_lab_c "$kind </dev/null"
+      [ "$status" -eq 127 ]
+    fi
+  done
 }

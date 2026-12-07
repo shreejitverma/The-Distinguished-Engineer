@@ -11,13 +11,31 @@ set -u
 DD=${DD:-dd}
 
 # dd_ ARG...: run the dd under test with ARGs.
+# ${1+"$@"} rather than "$@": posh 0.14 treats "$@" with no arguments as an unset parameter
+# under set -u, prints "@: parameter not set", and does not run the command.
 dd_() {
-  eval "$DD"' "$@"'
+  eval "$DD"' ${1+"$@"}'
 }
 
 # count_bytes: print the number of bytes on stdin with no padding.
 count_bytes() {
-  wc -c | tr -d ' \t'
+  count=$(wc -c) || return
+  printf '%s\n' "${count##* }"
+}
+
+# dd_bytes ARG...: run the dd under test with ARGs, print how many bytes it wrote,
+# and return the status of dd.
+dd_bytes() {
+  dd_ ${1+"$@"} >"$tmp/out" 2>/dev/null
+  dd_bytes_rc=$?
+  count_bytes <"$tmp/out"
+  return "$dd_bytes_rc"
+}
+
+# nul_bytes FILE: print how many NUL bytes FILE holds.
+nul_bytes() {
+  tr -cd '\000' <"$1" >"$tmp/nuls"
+  count_bytes <"$tmp/nuls"
 }
 
 # dd_flavor: print gnu, uutils, busybox, bsd, or unknown, from how dd
@@ -43,11 +61,22 @@ slow_writer() {
   } 2>/dev/null
 }
 
+# slow_dd FIRST SECOND ARG...: pipe slow_writer FIRST SECOND into the dd under test with ARGs.
+slow_dd() {
+  slow_first=$1
+  slow_second=$2
+  shift 2
+  # shellcheck disable=SC2312 # the pipe from a slow writer is the measurement; dd's status is the pipeline's
+  slow_writer "$slow_first" "$slow_second" | dd_ ${1+"$@"}
+}
+
 # shortread: bytes copied by bs=8 count=1 from a pipe, without and with
 # iflag=fullblock.
 mode_shortread() {
-  plain=$(slow_writer aaaa bbbb | dd_ bs=8 count=1 2>/dev/null | count_bytes)
-  full=$(slow_writer aaaa bbbb | dd_ bs=8 count=1 iflag=fullblock 2>/dev/null | count_bytes)
+  slow_dd aaaa bbbb bs=8 count=1 >"$tmp/out" 2>/dev/null
+  plain=$(count_bytes <"$tmp/out")
+  slow_dd aaaa bbbb bs=8 count=1 iflag=fullblock >"$tmp/out" 2>/dev/null
+  full=$(count_bytes <"$tmp/out")
   printf 'plain=%s fullblock=%s\n' "$plain" "$full"
 }
 
@@ -55,7 +84,7 @@ mode_shortread() {
 recs() {
   label=$1
   shift
-  slow_writer aaaa bbbb | dd_ "$@" 2>"$tmp/err" >/dev/null
+  slow_dd aaaa bbbb ${1+"$@"} 2>"$tmp/err" >/dev/null
   rin=$(sed -n 's/ records in$//p' "$tmp/err")
   rout=$(sed -n 's/ records out$//p' "$tmp/err")
   printf '%s: in=%s out=%s\n' "$label" "$rin" "$rout"
@@ -70,8 +99,8 @@ mode_records() {
 
 # skip: skip=1 with bs=4 on a pipe whose first read is 2 bytes short.
 mode_skip() {
-  plain=$(slow_writer ab cdefgh | dd_ bs=4 skip=1 2>/dev/null)
-  full=$(slow_writer ab cdefgh | dd_ bs=4 skip=1 iflag=fullblock 2>/dev/null)
+  plain=$(slow_dd ab cdefgh bs=4 skip=1 2>/dev/null)
+  full=$(slow_dd ab cdefgh bs=4 skip=1 iflag=fullblock 2>/dev/null)
   printf 'plain=%s fullblock=%s\n' "$plain" "$full"
 }
 
@@ -94,19 +123,19 @@ mode_seek() {
   printf 0123 >"$f"
   dd_ of="$f" bs=1 seek=8 </dev/null 2>/dev/null
   grow=$(count_bytes <"$f")
-  nuls=$(tr -cd '\000' <"$f" | count_bytes)
+  nuls=$(nul_bytes "$f")
   printf 'trunc=%s notrunc=%s grow=%s nuls=%s\n' "$trunc" "$notrunc" "$grow" "$nuls"
 }
 
 # numbers: bytes copied for operands whose syntax the implementations read
 # differently; a rejected operand copies 0 bytes.
 mode_numbers() {
-  octal=$(dd_ if=/dev/zero bs=1 count=010 2>/dev/null | count_bytes)
-  hex=$(dd_ if=/dev/zero bs=0x10 count=1 2>/dev/null | count_bytes)
-  product=$(dd_ if=/dev/zero bs=2x4 count=1 2>/dev/null | count_bytes)
-  big_b=$(dd_ if=/dev/zero bs=1 count=2B 2>/dev/null | count_bytes)
-  word=$(dd_ if=/dev/zero bs=1w count=1 2>/dev/null | count_bytes)
-  zero=$(printf abc | dd_ count=0 2>/dev/null | count_bytes)
+  octal=$(dd_bytes if=/dev/zero bs=1 count=010)
+  hex=$(dd_bytes if=/dev/zero bs=0x10 count=1)
+  product=$(dd_bytes if=/dev/zero bs=2x4 count=1)
+  big_b=$(dd_bytes if=/dev/zero bs=1 count=2B)
+  word=$(dd_bytes if=/dev/zero bs=1w count=1)
+  zero=$(printf abc | dd_bytes count=0)
   printf 'octal=%s hex=%s product=%s B=%s w=%s zero=%s\n' \
     "$octal" "$hex" "$product" "$big_b" "$word" "$zero"
 }
@@ -115,8 +144,9 @@ mode_numbers() {
 mode_conv() {
   swab=$(printf abc | dd_ conv=swab 2>/dev/null)
   ucase=$(printf abc | dd_ conv=ucase 2>/dev/null)
-  padded=$(printf abc | dd_ bs=8 conv=sync 2>/dev/null | count_bytes)
-  nuls=$(printf abc | dd_ bs=8 conv=sync 2>/dev/null | tr -cd '\000' | count_bytes)
+  printf abc | dd_ bs=8 conv=sync >"$tmp/sync" 2>/dev/null
+  padded=$(count_bytes <"$tmp/sync")
+  nuls=$(nul_bytes "$tmp/sync")
   printf 'swab=%s ucase=%s sync=%s/%s\n' "$swab" "$ucase" "$padded" "$nuls"
 }
 
@@ -135,8 +165,12 @@ mode_signal() {
   sig=$1
   mkfifo "$tmp/fifo" || exit 1
   # Start dd itself as the background job (not a function, which would be a
-  # subshell), so $! is the dd process that the signal must reach.
-  eval "$DD"' if="$tmp/fifo" of="$tmp/out" bs=1 2>"$tmp/err" &'
+  # subshell), so $! is the dd process that the signal must reach. The exec
+  # matters in yash 2.58, which runs an asynchronous command that has a
+  # redirection in a forked subshell that forks again for the command, so
+  # without exec $! would name that subshell and the signal would kill it
+  # instead of dd.
+  eval 'exec '"$DD"' if="$tmp/fifo" of="$tmp/out" bs=1 2>"$tmp/err" &'
   pid=$!
   # O_RDWR does not block on open, so a dd that fails to start cannot hang us.
   exec 3<>"$tmp/fifo"
@@ -148,10 +182,11 @@ mode_signal() {
     [ "$tries" -gt 0 ] || break
     /bin/sleep 0.1
   done
-  kill -s "$sig" "$pid" 2>/dev/null
-  /bin/sleep 1
-  exec 3>&-
+  # Bash 3.2 can report the job's death before wait, while running the next command.
   {
+    kill -s "$sig" "$pid"
+    /bin/sleep 1
+    exec 3>&-
     wait "$pid"
     st=$?
   } 2>/dev/null

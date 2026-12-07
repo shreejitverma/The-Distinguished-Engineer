@@ -19,7 +19,7 @@ setup() {
   [ "$output" = "$(printf 'fred mh0123\nbert mh0789')" ]
 }
 
-@test "v1978.sh: the 1978 language behaves identically in every shell" {
+@test "v1978.sh: the 1978 language behaves identically in every shell, except posh rejects 1978 trap 0" {
   run_lab "$LAB/v1978.sh"
   [ "$status" -eq 0 ]
   expected=$(
@@ -54,7 +54,22 @@ setup() {
 16 caret: x ^ y
 EOT
   )
-  [ "$output" = "$expected" ]
+  case $(lab_shell_family) in
+    # posh 0.14.1 rejects the unsigned-integer `trap 0` reset form (POSIX.1-2024 XCU trap),
+    # aborting the subshell at line 71 with `trap: no signals specified` instead of `11 trap reset`.
+    posh)
+      before=${expected%%"11 trap reset"*}
+      after=${expected#*"11 trap reset"}
+      case $output in
+        "${before}"*"trap: no signals specified${after}") ;;
+        *) false ;;
+      esac
+      ;;
+    bash | zsh | zsh-sh | dash | ksh93 | mksh | yash | busybox)
+      [ "$output" = "$expected" ]
+      ;;
+    *) false ;;
+  esac
 }
 
 @test "atstar.sh: \"\$@\" keeps fields, \"\$*\" joins them with the first IFS character" {

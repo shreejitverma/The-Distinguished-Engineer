@@ -19,15 +19,33 @@ render() {
   [ "$status" -eq 0 ]
 }
 
-# startup_family: lab_shell_family, telling bash invoked as sh (bash-sh) from native bash.
+# startup_family: distinguish Bash's POSIX mode and the echo settings it starts with.
 startup_family() {
   local family
-  family=$(lab_shell_family)
-  lab_shell_words
-  if [ "$family" = bash ] && [ "${LAB_SHELL_WORDS[0]##*/}" = sh ]; then
-    family=bash-sh
+  family=$(lab_shell_family) || return 1
+  if [ "$family" != bash ]; then
+    printf '%s\n' "$family"
+    return
   fi
-  printf '%s\n' "$family"
+  run_lab_c '
+    if [ -o posix ]; then
+      # Apple Bash 3.2 uses XSI echo in POSIX mode even when xpg_echo is unset.
+      case "$BASH_VERSION:$OSTYPE" in
+        3.2.*:darwin*) printf "%s\n" bash-sh-xsi; exit ;;
+      esac
+      if shopt -q xpg_echo; then
+        printf "%s\n" bash-sh-xsi
+      else
+        printf "%s\n" bash-sh
+      fi
+    elif shopt -q xpg_echo; then
+      printf "%s\n" bash-xpg
+    else
+      printf "%s\n" bash
+    fi
+  ' >/dev/null
+  [ "$status" -eq 0 ] || return 1
+  printf '%s\n' "$output"
 }
 
 @test "the renderer substitutes a value as plain text and leaves other expressions alone" {
@@ -230,10 +248,10 @@ startup_family() {
   [ "${lines[0]}" = 'a\tb' ]
   raw='a\tb'
   tab=$(printf 'a\tb')
-  # Measured in the matrix images 2026-11-29: ksh93u+ 2012 and ksh93u+m 1.0.10 both print it raw.
+  # GNU Bash's POSIX mode alone leaves backslashes alone; XSI echo expands them.
   case $(startup_family) in
-    bash | zsh-sh | ksh93 | busybox) [ "${lines[1]}" = "$raw" ] ;;
-    bash-sh | dash | zsh | mksh | yash | posh) [ "${lines[1]}" = "$tab" ] ;;
+    bash | bash-sh | zsh-sh | ksh93 | busybox) [ "${lines[1]}" = "$raw" ] ;;
+    bash-xpg | bash-sh-xsi | dash | zsh | mksh | yash | posh) [ "${lines[1]}" = "$tab" ] ;;
     *) false ;;
   esac
 }
@@ -245,14 +263,14 @@ startup_family() {
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = -n ]
   case $(startup_family) in
-    bash | zsh | zsh-sh | dash | ksh93 | mksh | busybox | posh)
+    bash | bash-xpg | bash-sh | zsh | zsh-sh | dash | ksh93 | mksh | busybox | posh)
       [ "${#lines[@]}" -eq 2 ]
       [ "${lines[1]}" = END ]
       ;;
-    bash-sh | yash)
-      # macOS /bin/sh is bash 3.2 built with xpg_echo, and yash 2.58.1 with ECHO_STYLE unset (measured 2026-11-29): -n is text
+    bash-sh-xsi | yash)
       [ "${#lines[@]}" -eq 3 ]
       [ "${lines[1]}" = -n ]
+      [ "${lines[2]}" = END ]
       ;;
     *) false ;;
   esac
@@ -265,12 +283,12 @@ startup_family() {
   run_lab_c 'echo body'
   [ "$status" -eq 0 ]
   case $family in
-    bash)
+    bash | bash-xpg)
       [ "${#lines[@]}" -eq 2 ]
       [ "${lines[0]}" = injected ]
       [ "${lines[1]}" = body ]
       ;;
-    bash-sh | zsh | zsh-sh | dash | mksh | posh | ksh93 | busybox | yash)
+    bash-sh | bash-sh-xsi | zsh | zsh-sh | dash | mksh | posh | ksh93 | busybox | yash)
       [ "$output" = body ]
       ;;
     *) false ;;

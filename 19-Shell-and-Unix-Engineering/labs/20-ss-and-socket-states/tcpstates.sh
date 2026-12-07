@@ -1,19 +1,27 @@
 #!/bin/sh
-# tcpstates.sh: normalize TCP socket listings from /proc/net/tcp, ss, and BSD netstat.
+# tcpstates.sh: normalize TCP socket listings from /proc/net/tcp, ss, BSD netstat, and lsof.
 #
 #   tcpstates.sh name HEX              Linux sk_state code (as in /proc/net/tcp) -> state name
 #   tcpstates.sh canon NAME            a spelling used by ss, netstat, or net-tools -> state name
 #   tcpstates.sh rows SOURCE [FILE]    raw listing (stdin or FILE) -> "STATE LPORT RPORT RECVQ SENDQ" rows
-#   tcpstates.sh snapshot SOURCE       run the live tool for SOURCE, then do the same as rows
+#   tcpstates.sh snapshot SOURCE [PID] run the live tool for SOURCE, then do the same as rows
 #   tcpstates.sh count [FILE]          rows (stdin or FILE) -> "COUNT STATE" histogram
 #
-# SOURCE is proc (/proc/net/tcp), ss (ss -H -tan), or netstat (netstat -an -p tcp).
+# SOURCE is proc (/proc/net/tcp), ss (ss -H -tan), netstat (netstat -an -p tcp),
+# or lsof (lsof -nP -a -p PID -iTCP -Tqs -FfnT, with a required PID for snapshot).
 # The canonical names are the Linux names in include/net/tcp_states.h without the TCP_ prefix.
-# AWK overrides the awk used (it may be two words, such as "busybox awk");
-# the programs stay inside the POSIX awk subset.
+# AWK overrides the awk used (a command plus an optional argument, such as "busybox awk").
+# The programs stay inside the POSIX awk subset.
 
-# shellcheck disable=SC2016,SC2086,SC2248 # awk programs are not shell; $AWK is unquoted so "busybox awk" splits into two words
+# shellcheck disable=SC2016 # awk programs are not shell
 AWK=${AWK:-awk}
+
+run_awk() {
+  case $AWK in
+    *' '*) "${AWK%% *}" "${AWK#* }" "$@" ;;
+    *) "$AWK" "$@" ;;
+  esac
+}
 
 # Shared awk prelude: state names indexed by Linux sk_state value, hex decoding, canonical spellings.
 PRELUDE='
@@ -52,7 +60,7 @@ function port(s, sep,   n, a) {
 '
 
 usage() {
-  echo "usage: tcpstates.sh name HEX | canon NAME | rows SOURCE [FILE] | snapshot SOURCE | count [FILE]" >&2
+  echo "usage: tcpstates.sh name HEX | canon NAME | rows SOURCE [FILE] | snapshot SOURCE [PID] | count [FILE]" >&2
   exit 2
 }
 
@@ -63,7 +71,7 @@ rows() {
   case $src in
     proc)
       # Columns per tcp4_seq_show in net/ipv4/tcp_ipv4.c: sl local rem st tx_queue:rx_queue ...
-      $AWK "$PRELUDE"'
+      run_awk "$PRELUDE"'
         BEGIN { init() }
         $1 ~ /^[0-9]+:$/ {
           split($2, l, ":"); split($3, r, ":"); split($5, q, ":")
@@ -72,13 +80,28 @@ rows() {
       ;;
     ss)
       # ss -H -tan: State Recv-Q Send-Q Local:Port Peer:Port [process]
-      $AWK "$PRELUDE"'
+      run_awk "$PRELUDE"'
         NF >= 5 { printf "%s %s %s %s %s\n", canon($1), port($4, ":"), port($5, ":"), $2, $3 }' "$@"
       ;;
     netstat)
       # BSD netstat -an -p tcp: Proto Recv-Q Send-Q Local Foreign (state), ports after the last dot
-      $AWK "$PRELUDE"'
+      run_awk "$PRELUDE"'
         $1 ~ /^tcp/ && NF >= 6 { printf "%s %s %s %s %s\n", canon($NF), port($4, "[.]"), port($5, "[.]"), $2, $3 }' "$@"
+      ;;
+    lsof)
+      # lsof -FfnT emits one field per line and starts each descriptor with f.
+      run_awk "$PRELUDE"'
+        function emit(   n, ends) {
+          if (name == "" || state == "" || recvq == "" || sendq == "") return
+          n = split(name, ends, "->")
+          printf "%s %s %s %s %s\n", canon(state), port(ends[1], ":"), (n == 2 ? port(ends[2], ":") : 0), recvq, sendq
+        }
+        /^f/    { emit(); name = state = recvq = sendq = "" }
+        /^n/    { name = substr($0, 2) }
+        /^TST=/ { state = substr($0, 5) }
+        /^TQR=/ { recvq = substr($0, 5) }
+        /^TQS=/ { sendq = substr($0, 5) }
+        END     { emit() }' "$@"
       ;;
     *) usage ;;
   esac
@@ -87,11 +110,11 @@ rows() {
 case ${1-} in
   name)
     [ $# -eq 2 ] || usage
-    $AWK -v h="$2" "$PRELUDE"'BEGIN { init(); print hexname(h) }'
+    run_awk -v h="$2" "$PRELUDE"'BEGIN { init(); print hexname(h) }'
     ;;
   canon)
     [ $# -eq 2 ] || usage
-    $AWK -v n="$2" "$PRELUDE"'BEGIN { print canon(n) }'
+    run_awk -v n="$2" "$PRELUDE"'BEGIN { print canon(n) }'
     ;;
   rows)
     [ $# -ge 2 ] || usage
@@ -99,17 +122,32 @@ case ${1-} in
     rows "$@"
     ;;
   snapshot)
-    [ $# -eq 2 ] || usage
+    [ $# -ge 2 ] || usage
     case $2 in
-      proc) rows proc /proc/net/tcp ;;
-      ss) ss -H -tan | rows ss ;;
-      netstat) netstat -an -p tcp | rows netstat ;;
+      proc)
+        [ $# -eq 2 ] || usage
+        rows proc /proc/net/tcp
+        exit $?
+        ;;
+      ss)
+        [ $# -eq 2 ] || usage
+        listing=$(ss -H -tan) || exit $?
+        ;;
+      netstat)
+        [ $# -eq 2 ] || usage
+        listing=$(netstat -an -p tcp) || exit $?
+        ;;
+      lsof)
+        [ $# -eq 3 ] || usage
+        listing=$(lsof -nP -a -p "$3" -iTCP -Tqs -FfnT) || exit $?
+        ;;
       *) usage ;;
     esac
+    printf '%s\n' "$listing" | rows "$2"
     ;;
   count)
     shift
-    $AWK '{ n[$1]++ } END { for (s in n) printf "%d %s\n", n[s], s }' "$@" | sort -k2
+    run_awk '{ n[$1]++ } END { for (s in n) printf "%d %s\n", n[s], s }' "$@" | sort -k2
     ;;
   *) usage ;;
 esac

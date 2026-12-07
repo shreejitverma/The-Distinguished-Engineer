@@ -232,16 +232,19 @@ def marked_sync_wrapped(app: ASGIApp) -> ASGIApp:
     return inspect.markcoroutinefunction(sync_wrapped(app))
 
 
-def classify_interface(app: object) -> dict[str, str]:
+def classify_interface(app: ASGIApp | type[LegacyASGI2App]) -> dict[str, str]:
     """Report how asgiref, uvicorn (interface='auto'), and Hypercorn classify an app object."""
-    from asgiref.compatibility import is_double_callable
+    from asgiref.compatibility import (
+        is_double_callable,  # pyright: ignore[reportUnknownVariableType]  # untyped parameter
+    )
     from hypercorn.utils import is_asgi
     from uvicorn.config import Config
 
+    is_double = cast("Callable[[object], bool]", is_double_callable)
     config = Config(app=app, interface="auto", log_config=None, lifespan="off")
     config.load()
     return {
-        "asgiref": "double" if is_double_callable(app) else "single",
+        "asgiref": "double" if is_double(app) else "single",
         "uvicorn": config.interface,
         "hypercorn": "asgi" if is_asgi(app) else "wsgi",
     }

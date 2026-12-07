@@ -88,7 +88,15 @@ direct() {
 @test "script: data given as argv to sh -s crosses unquoted and never executes" {
   cd "$BATS_TEST_TMPDIR"
   : >a.txt
-  local s expected
+  local s expected family
+  family=$(lab_shell_family)
+  if [ "$family" = posh ]; then
+    # posh 0.14.1 has no -s option, so it cannot take a script on stdin and argv at once
+    run_lab "$HOP" script 'p=$1; shift; "$p" "$@"' "$SHOWARGS" plain
+    [ "$status" -eq 1 ]
+    [[ $output == *"-s: unknown option" ]]
+    return
+  fi
   for s in "${NASTY[@]}" 'x; echo INJECTED'; do
     expected=$(direct "$s")
     run_lab "$HOP" script 'p=$1; shift; "$p" "$@"' "$SHOWARGS" "$s"
@@ -247,7 +255,9 @@ echo "fails:$fails"'
   posh_fails="fails:<a
 b><a	b><a b
 >"
-  case $(lab_shell_family) in
+  local family
+  family=$(lab_shell_family)
+  case $family in
     bash)
       case $(lab_shell_version) in
         3.2*) [ "$output" = "fails:<~><~root>" ] ;; # bash 3.2.57 leaves a leading tilde unquoted
@@ -259,7 +269,7 @@ b><a	b><a b
     mksh | posh)
       # neither shell has a printf builtin, so the external printf decides (GNU supports %q, BusyBox does not)
       if [ "$gnu_printf" = yes ]; then
-        if [ "$(lab_shell_family)" = mksh ]; then
+        if [ "$family" = mksh ]; then
           [ "$output" = "fails:<{a,b}>" ] # GNU leaves {a,b} unquoted and mksh brace-expands it
         else
           [ "$output" = "$posh_fails" ] # GNU emits $'\n' for a newline or tab, which posh cannot read
@@ -298,7 +308,7 @@ b>" ]
 }
 
 @test "a 100000-byte argument crosses a quoted hop and a stdin script of over 600000 bytes runs" {
-  local big size
+  local big size family
   big=$(awk 'BEGIN { for (i = 0; i < 100000; i++) printf "a" }')
   [ "${#big}" -eq 100000 ]
   run_lab "$HOP" quoted "$SHOWARGS" "$big"
@@ -307,7 +317,15 @@ b>" ]
   awk 'BEGIN { for (i = 0; i < 30000; i++) print ": padding padding padding"; print "echo script-done" }' >"$BATS_TEST_TMPDIR/big.sh"
   size=$(wc -c <"$BATS_TEST_TMPDIR/big.sh")
   [ "$size" -gt 600000 ]
-  run_lab -s <"$BATS_TEST_TMPDIR/big.sh"
+  family=$(lab_shell_family)
+  if [ "$family" = posh ]; then
+    # posh rejects -s (exit 1, "-s: unknown option"), but with no operand it reads the script from stdin
+    run_lab -s <"$BATS_TEST_TMPDIR/big.sh"
+    [ "$status" -eq 1 ]
+    run_lab <"$BATS_TEST_TMPDIR/big.sh"
+  else
+    run_lab -s <"$BATS_TEST_TMPDIR/big.sh"
+  fi
   [ "$status" -eq 0 ]
   [ "$output" = "script-done" ]
 }

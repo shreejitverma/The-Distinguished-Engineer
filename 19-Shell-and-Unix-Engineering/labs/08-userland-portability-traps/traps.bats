@@ -84,7 +84,14 @@ userland_flavor() {
   run_lab "$PROBE" which_builtin "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "which_finds_disk_binary=yes" ]
-  [ "${lines[1]}" = "command_v_finds_builtin=yes" ]
+  case $(lab_shell_family) in
+    yash)
+      # echo is a yash "substitutive built-in": it runs as a builtin only when /bin/echo exists,
+      # and command -v reports that path instead of the bare name.
+      [ "${lines[1]}" = "command_v_finds_builtin=no" ]
+      ;;
+    *) [ "${lines[1]}" = "command_v_finds_builtin=yes" ] ;;
+  esac
 }
 
 @test "stat format divergence across userlands" {

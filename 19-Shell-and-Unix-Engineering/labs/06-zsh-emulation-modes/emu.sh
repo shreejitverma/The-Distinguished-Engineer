@@ -67,7 +67,7 @@ case ${1-} in
     zsh_binary
     for n in sh ksh bash zsh dash csh fish xyz; do
       # shellcheck disable=SC3038 # exec -a is zsh syntax and this mode runs only when emulate exists
-      out=$(exec -a "$n" "$zsh_bin" -f -c emulate)
+      out=$(ZDOTDIR=$here exec -a "$n" "$zsh_bin" -f -c emulate) || exit "$?"
       printf '%s:%s\n' "$n" "$out"
     done
     ;;
@@ -89,9 +89,11 @@ x="a b"; set -- $x; echo "$(emulate) ifs=${#IFS} path=$s split=$#"'
     ;;
   lists)
     need_emulate
-    p=$(emulate -l sh | wc -l)
-    r=$(emulate -lR sh | wc -l)
-    echo "$((p + 0)) $((r + 0))"
+    changed=$(emulate -l sh) || exit "$?"
+    all=$(emulate -lR sh) || exit "$?"
+    p=$(printf '%s' "$changed" | awk 'END { print NR + 0 }') || exit "$?"
+    r=$(printf '%s' "$all" | awk 'END { print NR + 0 }') || exit "$?"
+    echo "$p $r"
     ;;
   frag)
     need_emulate
