@@ -228,6 +228,7 @@ The kernel document also warns that it does not stop privilege changes that do n
 A process that creates a user namespace with `CLONE_NEWUSER` or `unshare(2)`, or joins one with `setns(2)`, starts with a full capability set in the new namespace and no capabilities in the previous one, and `set_cred_user_ns()` sets `pP = pE = pB = ` the full set and `pI = pA = ` empty.
 `execve(2)` then recomputes everything, so the process keeps its power only if its uid inside the namespace is 0 (after the uid map is written) or the file has a nonempty inheritable mask (user_namespaces(7), "Capabilities").
 The lab's `userns` mode does exactly that sequence unprivileged and checks that, after the exec, the effective set equals the bounding set, which is the root branch of the formula observed on a real kernel.
+Ubuntu 24.04 is the exception the lab also asserts: with `kernel.apparmor_restrict_unprivileged_userns` on, `unshare(CLONE_NEWUSER)` succeeds but moves the task to AppArmor's `unprivileged_userns` profile, the sets read inside the new namespace are empty, and writing the uid or gid map is refused (`userns=partial`; measured on the GitHub `ubuntu-24.04` runner on 2026-12-07).
 The ownership rule means the namespace creator's euid in the parent namespace has all capabilities in it.
 File-related bits (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER`, `CAP_FSETID`) need the file's uid and gid to be mapped in the namespace, and `CAP_FOWNER` needs only the uid mapped (user_namespaces(7), "Operation of file-related capabilities").
 The wider treatment of namespaces is in [[Namespaces-from-the-Shell-unshare-and-nsenter]].
@@ -366,7 +367,7 @@ get_after_exec=0
 ```
 
 `get_before_set` can be 1 when the harness already runs with `no_new_privs`; the test does not assert it for `nnp`.
-In the `userns` mode the expected output is either `userns=denied errno=EPERM` (a seccomp or sysctl policy refuses `CLONE_NEWUSER`) or `userns=ok`, followed by `exec_uid=0` and `exec_eff_equals_bnd=yes`, which is the root branch of the `execve(2)` formula observed on a real kernel.
+In the `userns` mode the expected output is `userns=denied errno=EPERM` (a seccomp or sysctl policy refuses `CLONE_NEWUSER`), `userns=partial` with empty sets (Ubuntu 24.04's AppArmor restriction), or `userns=ok`, followed by `exec_uid=0` and `exec_eff_equals_bnd=yes`, which is the root branch of the `execve(2)` formula observed on a real kernel.
 
 ## Pitfalls
 
