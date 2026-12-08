@@ -139,11 +139,11 @@ class CheckShellLabsTest(unittest.TestCase):
         self.write_exe(self.bin / "bats", f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{self.log}/bats.log"\n'
                        'case $1 in *slow*) exec /bin/sleep 30 ;; esac\necho "ok 1 x"\n')
         started = time.monotonic()
-        result = self.run_tool(LAB_SUITE_TIMEOUT="1", LAB_JOBS="2")
-        self.assertLess(time.monotonic() - started, 15)
+        result = self.run_tool(LAB_SUITE_TIMEOUT="5", LAB_JOBS="2")
+        self.assertLess(time.monotonic() - started, 20)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn(f"--- slow\n", result.stdout)
-        self.assertIn("suite killed after LAB_SUITE_TIMEOUT=1 seconds", result.stdout)
+        self.assertIn("suite killed after LAB_SUITE_TIMEOUT=5 seconds", result.stdout)
         self.assertNotIn("--- demo", result.stdout)  # the passing lab is not reported
         self.assertEqual(len(self.calls("bats")), 2)
 

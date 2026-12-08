@@ -228,6 +228,7 @@ The kernel document also warns that it does not stop privilege changes that do n
 A process that creates a user namespace with `CLONE_NEWUSER` or `unshare(2)`, or joins one with `setns(2)`, starts with a full capability set in the new namespace and no capabilities in the previous one, and `set_cred_user_ns()` sets `pP = pE = pB = ` the full set and `pI = pA = ` empty.
 `execve(2)` then recomputes everything, so the process keeps its power only if its uid inside the namespace is 0 (after the uid map is written) or the file has a nonempty inheritable mask (user_namespaces(7), "Capabilities").
 The lab's `userns` mode does exactly that sequence unprivileged and checks that, after the exec, the effective set equals the bounding set, which is the root branch of the formula observed on a real kernel.
+Ubuntu 24.04 is the exception the lab also asserts: with `kernel.apparmor_restrict_unprivileged_userns` on, `unshare(CLONE_NEWUSER)` succeeds but moves the task to AppArmor's `unprivileged_userns` profile, the sets read inside the new namespace are empty, and writing the uid or gid map is refused (`userns=partial`; measured on the GitHub `ubuntu-24.04` runner on 2026-12-07).
 The ownership rule means the namespace creator's euid in the parent namespace has all capabilities in it.
 File-related bits (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER`, `CAP_FSETID`) need the file's uid and gid to be mapped in the namespace, and `CAP_FOWNER` needs only the uid mapped (user_namespaces(7), "Operation of file-related capabilities").
 The wider treatment of namespaces is in [[Namespaces-from-the-Shell-unshare-and-nsenter]].
@@ -275,7 +276,7 @@ The unit-file mechanics belong to [[systemd-Units-for-Scripts]]; the cgroup side
 | Linux kernel | the full model above | kernel sources and man pages cited above |
 | macOS | no Linux capabilities, no `/proc/PID/status`; `capmask.sh proc` prints `procfs: unavailable` and the C probe prints `unsupported` | lab tests "proc decoding reports the five sets on Linux and says unavailable elsewhere" and the probe tests, run on macOS 2026-11-29 |
 | FreeBSD and other BSDs | not run here; capabilities(7) says no standard governs capabilities and the Linux design derives from the withdrawn POSIX.1e draft | capabilities(7), "STANDARDS" |
-| Linux in a container | bounding set and effective set come from the runtime (Docker default is 14 bits); a restrictive seccomp policy can deny `unshare(CLONE_NEWUSER)`, and the probe's `userns` test accepts either result | moby and containerd sources; the test asserts both arms |
+| Linux in a container | bounding set and effective set come from the runtime (Docker default is 14 bits); a restrictive seccomp policy can deny `unshare(CLONE_NEWUSER)`, and the probe's `userns` test asserts `ok`, `partial` (Ubuntu 24.04 AppArmor), and `denied` | moby and containerd sources; the test asserts all three arms |
 | POSIX sh, macOS bash 3.2 (POSIX mode) | `capmask.sh` decode, encode, exec model, and `proc` give identical output | all 35 bats tests passed under `/bin/sh` (bash 3.2.57) on macOS, 2026-11-29 |
 | `/bin/bash` (also 3.2.57 here), native zsh, dash, macOS `ksh` | `decode` and `encode` output identical to the above when run by hand; `exec` vectors identical under `/bin/sh`, native zsh, and dash | hand-run 2026-11-29 before the final reformat, not bats-asserted; no bash newer than 3.2 was run |
 | current bash, `zsh --emulate sh`, ksh93u+m, mksh, yash, posh, BusyBox ash | not run for this lab; no output from these shells is claimed | none |
@@ -366,7 +367,7 @@ get_after_exec=0
 ```
 
 `get_before_set` can be 1 when the harness already runs with `no_new_privs`; the test does not assert it for `nnp`.
-In the `userns` mode the expected output is either `userns=denied errno=EPERM` (a seccomp or sysctl policy refuses `CLONE_NEWUSER`) or `userns=ok`, followed by `exec_uid=0` and `exec_eff_equals_bnd=yes`, which is the root branch of the `execve(2)` formula observed on a real kernel.
+In the `userns` mode the expected output is `userns=denied errno=EPERM` (a seccomp or sysctl policy refuses `CLONE_NEWUSER`), `userns=partial` with empty sets (Ubuntu 24.04's AppArmor restriction), or `userns=ok`, followed by `exec_uid=0` and `exec_eff_equals_bnd=yes`, which is the root branch of the `execve(2)` formula observed on a real kernel.
 
 ## Pitfalls
 
